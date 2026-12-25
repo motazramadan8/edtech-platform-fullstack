@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -51,23 +52,36 @@ class TrackEventView(APIView):
             # A client cannot write into another user's session.
             return Response({'detail': 'invalid session'}, status=status.HTTP_400_BAD_REQUEST)
 
-        created_events = []
-        for ev in serializer.validated_data['events']:
-            if ev['event_type'] == 'idle_end':
-                idle = ev.get('metadata', {}).get('idle_duration', 0)
-                if isinstance(idle, (int, float)) and 0 < idle < 86400:
-                    session.total_idle_seconds += int(idle)
-            elif ev['event_type'] == 'page_view':
-                session.page_views += 1
-            elif ev['event_type'] == 'session_end':
-                session.ended_at = timezone.now()
-            created_events.append(BehaviorEvent(
-                session=session, user=request.user, session_key=session_id, event_type=ev['event_type'],
-                page=ev.get('page', ''), metadata=ev.get('metadata', {}), timestamp=ev['timestamp'],
-            ))
-        BehaviorEvent.objects.bulk_create(created_events)
-        session.save()
-        return Response({'received': len(created_events)}, status=status.HTTP_201_CREATED)
+        events = serializer.validated_data['events']
+        with transaction.atomic():
+            # The app keeps what it is not sure arrived and sends it again: an event counts once, by its id. The lock
+            # makes two requests with the same events wait for each other, so the session's counters stay right too.
+            session = BehaviorSession.objects.select_for_update().get(pk=session.pk)
+            ids = {ev['event_id'] for ev in events if ev['event_id']}
+            known = set(BehaviorEvent.objects.filter(user=request.user, event_id__in=ids)
+                        .values_list('event_id', flat=True)) if ids else set()
+            created_events = []
+            for ev in events:
+                if ev['event_id']:
+                    if ev['event_id'] in known:
+                        continue
+                    known.add(ev['event_id'])
+                if ev['event_type'] == 'idle_end':
+                    idle = ev.get('metadata', {}).get('idle_duration', 0)
+                    if isinstance(idle, (int, float)) and 0 < idle < 86400:
+                        session.total_idle_seconds += int(idle)
+                elif ev['event_type'] == 'page_view':
+                    session.page_views += 1
+                elif ev['event_type'] == 'session_end':
+                    session.ended_at = timezone.now()
+                created_events.append(BehaviorEvent(
+                    session=session, user=request.user, session_key=session_id, event_type=ev['event_type'],
+                    page=ev.get('page', ''), metadata=ev.get('metadata', {}), timestamp=ev['timestamp'],
+                    event_id=ev['event_id'],
+                ))
+            BehaviorEvent.objects.bulk_create(created_events, ignore_conflicts=True)
+            session.save()
+        return Response({'received': len(events)}, status=status.HTTP_201_CREATED)
 
 
 class BehaviorSessionViewSet(ReadOnlyModelViewSet):

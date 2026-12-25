@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useUiVersion } from '@/lib/uiVersion'
+import { useExamRunning, useUiVersion } from '@/lib/uiVersion'
 
 const config = vi.hoisted(() => ({ value: { data: undefined as unknown, isError: false, isSuccess: false } }))
 vi.mock('@/services/configApi', () => ({ useClientConfigQuery: () => config.value }))
@@ -50,8 +50,8 @@ describe('UiVersionProvider', () => {
     expect(screen.getByText('version:v1')).toBeInTheDocument()
   })
 
-  // The config query gives up after its timeout and one retry (services/configApi.ts) and then errors.
-  it('falls back to v1 when the config fails (both tries), instead of loading forever', () => {
+  // The config query gives up after three tries (services/configApi.ts) and then errors.
+  it('falls back to v1 when the config fails (all tries), instead of loading forever', () => {
     const view = render(app('/dashboard'))
     expect(screen.getByText('version:loading')).toBeInTheDocument()
     setConfig({ data: undefined, isError: true, isSuccess: false })
@@ -78,6 +78,38 @@ describe('UiVersionProvider', () => {
     expect(screen.getByText('version:v1')).toBeInTheDocument()
     setConfig({ data: undefined, isError: false, isSuccess: false })
     view.rerender(app('/dashboard'))
+    expect(screen.getByText('version:v1')).toBeInTheDocument()
+  })
+
+  function Exam({ running }: { running: boolean }) { useExamRunning(running); return <Probe /> }
+  const exam = (running: boolean) => (
+    <MemoryRouter initialEntries={['/courses/1/assessments/2']}><UiVersionProvider><Exam running={running} /></UiVersionProvider></MemoryRouter>
+  )
+  const FAILED = { data: undefined, isError: true, isSuccess: false }
+  const V2 = { data: { flags: { ui_v2: true } }, isError: false, isSuccess: true }
+
+  it('a v1 that stands in for a failed config gives way to a late answer before the exam starts', () => {
+    setConfig(FAILED)
+    const view = render(exam(false))
+    expect(screen.getByText('version:v1')).toBeInTheDocument()
+    setConfig(V2)
+    view.rerender(exam(false))
+    expect(screen.getByText('version:v2')).toBeInTheDocument()
+  })
+
+  it('but never once the exam is running', () => {
+    setConfig(FAILED)
+    const view = render(exam(true))
+    setConfig(V2)
+    view.rerender(exam(true))
+    expect(screen.getByText('version:v1')).toBeInTheDocument()
+  })
+
+  it('and a v1 the server chose is still held on an exam page', () => {
+    setConfig({ data: { flags: {} }, isError: false, isSuccess: true })
+    const view = render(exam(false))
+    setConfig(V2)
+    view.rerender(exam(false))
     expect(screen.getByText('version:v1')).toBeInTheDocument()
   })
 })

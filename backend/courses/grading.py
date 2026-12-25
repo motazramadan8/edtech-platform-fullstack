@@ -231,13 +231,23 @@ def _recorded_sitting(user, assessment, course, claimed):
             .select_related('attempt').order_by('-started_at', '-id').first())
 
 
+def _submitted_meanwhile(user, assessment, course, claimed, opened):
+    """The start of this sitting when another submit of it finished after this one arrived, or None. A submit that names no
+    sitting belongs to the start that was open when it arrived (`opened`)."""
+    if claimed is not None:
+        return _recorded_sitting(user, assessment, course, claimed)
+    return AssessmentStart.objects.filter(pk=opened, attempt__isnull=False).select_related('attempt').first()
+
+
 def submit_attempt(*, user, assessment, course, data):
     # I4: the same sitting submitted again (second tab, double click, retry after a network drop) returns the recorded
     # attempt and its grade: nothing is created, no attempt is used up. Decided before anything else, so a duplicate
     # can never fail on the answers it carries (e.g. a speaking recording that has since been used).
-    done = _recorded_sitting(user, assessment, course, _claimed_start(data))
+    claimed = _claimed_start(data)
+    done = _recorded_sitting(user, assessment, course, claimed)
     if done is not None:
         return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
+    opened = _open_starts(user, assessment, course).values_list('pk', flat=True).first()
     parsed, duration = parse_submission(data)
     links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices') \
         .filter(question__is_active=True)
@@ -252,16 +262,24 @@ def submit_attempt(*, user, assessment, course, data):
         try:
             speaking_plan = speaking.prepare_records(user, assessment, result, parsed)
         except speaking.SpeakingError as exc:
+            done = _submitted_meanwhile(user, assessment, course, claimed, opened)   # its recording was used a moment ago
+            if done is not None:
+                return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
             raise ValidationError({'answers': exc.message})
     with transaction.atomic():
+        # One submit at a time per student. The same sitting submitted twice at the same moment (two tabs whose time ends
+        # together, a retry while the first request still runs): the second one waited here, and gets the first one's
+        # attempt. PostgreSQL would otherwise skip the start the first one took, and this would become a second attempt.
+        type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
+        done = _submitted_meanwhile(user, assessment, course, claimed, opened)
+        if done is not None:
+            return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
         start = _open_starts(user, assessment, course).select_for_update().first()
         from .assessment_rules import ATTEMPTS_USED_UP, attempts_used, start_refusal
         if assessment.max_attempts:
-            # Serialise this student's submits so two tabs (or an old expired start reused after a newer one)
-            # cannot both pass the count; the row lock is held until this transaction ends.
-            type(user).objects.select_for_update().filter(pk=user.pk).first()
+            # The student's row is locked: two tabs (or an old expired start reused after a newer one) cannot both pass.
             if attempts_used(user, assessment, course) >= assessment.max_attempts:
                 newest = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course)
                           .order_by('-submitted_at').values_list('submitted_at', flat=True).first())

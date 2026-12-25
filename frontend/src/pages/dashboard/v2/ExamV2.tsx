@@ -329,7 +329,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
 
 export function ExamActiveV2({
   title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onPaused, onTrySubmit,
-  submitError, serverError, submitting, timerFmt, timeLeft,
+  submitError, locked, serverError, sendAction, submitting, timerFmt, timeLeft,
 }: {
   title: string;
   isExam: boolean;
@@ -343,7 +343,11 @@ export function ExamActiveV2({
   onPaused?: (questionId: number, on: boolean) => void;
   onTrySubmit: () => void;
   submitError: number[] | null;
+  /** the time is up: the question can be read, not answered */
+  locked?: boolean;
   serverError: string | null;
+  /** beside that message: send now, or the link to the results */
+  sendAction?: ReactNode;
   submitting: boolean;
   timerFmt: string | null;
   timeLeft: number | null;
@@ -388,7 +392,7 @@ export function ExamActiveV2({
 
       {(serverError || submitting) && (
         <div role="status" className={cn("rounded-2xl px-4 py-3 text-[14px]", serverError ? "bg-ui-bad-bg text-ui-bad" : "bg-ui-sunken text-ui-ink-soft")}>
-          {serverError ?? t("quiz.grading")}
+          {serverError ?? t("quiz.grading")} {sendAction}
         </div>
       )}
 
@@ -405,6 +409,7 @@ export function ExamActiveV2({
       <div className="flex flex-col items-start gap-5 lg:flex-row">
         <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
           {current && (
+            <div data-exam-question inert={locked}>
             <QuestionCardV2
               key={current.id}
               question={current}
@@ -417,6 +422,7 @@ export function ExamActiveV2({
               onPaused={onPaused}
               onNext={last ? undefined : () => onNavigate(Math.min(questions.length - 1, currentIdx + 1))}
             />
+            </div>
           )}
           <div className="flex items-center justify-between gap-3">
             <Button variant="outline" onClick={() => onNavigate(Math.max(0, currentIdx - 1))} disabled={currentIdx === 0}>

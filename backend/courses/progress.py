@@ -1,10 +1,16 @@
 """Lecture watch progress, lesson completion and study time (v2 screens; API only).
 
-The player sends a heartbeat every ~15 s while a lecture plays: POST .../lectures/<id>/progress/ {"position": s}.
-Credit is the smaller of the wall time since the last heartbeat, the forward movement of the position and
-MAX_CREDIT_SECONDS, so seeking ahead, pausing or a fast client earn nothing. Watched seconds are capped at the
-lecture's duration. A lecture counts as complete when it is marked done (POST .../complete/) or when at least
-AUTO_COMPLETE_RATIO of a known duration was watched. Study time per local day (StudyDay) feeds the weekly goal.
+The player sends a heartbeat every ~15 s while a lecture plays, when it stops and when the student leaves:
+POST .../lectures/<id>/progress/ {"position": s, "segments": [[from, to], ...]}: the parts it played since its last beat.
+
+Watched seconds are the video COVERED (Supervisor, 25 Dec 2026): the played parts are merged, so every second of the
+video counts once, at any speed up to 2x; a part that was skipped does not count. Video is believed out of a balance
+(LectureProgress.watch_credit): time passing on the server adds MAX_RATE seconds per second, played video takes from it.
+The first beat starts it at 0, so all that is ever believed is at most MAX_RATE times the time since then, however many
+beats a client sends. What is left over (up to CARRY_SECONDS) covers beats that arrive unevenly. A lecture is complete when
+it is marked done (POST .../complete/) or when at least AUTO_COMPLETE_RATIO of a known duration is covered. Study time per
+local day (StudyDay) feeds the weekly goal: it is the student's real time, so playing at 2x or again is not multiplied.
+Every beat is kept as received (WatchBeat).
 
 Mark lesson done (§24): one notion of done, LectureProgress.completed_at, which every dashboard counts;
 completed_by records how it was set ('watch' | 'student'; '' for rows completed before the field existed). The
@@ -12,15 +18,20 @@ student may undo their own mark (DELETE .../complete/) as long as the watch rule
 anyway; a completion by watching (or an older one) stays. A student mark that the watching later reaches becomes
 a watch completion (completed_at unchanged).
 """
+import math
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 
-from .models import LectureProgress, StudyDay
+from .models import LectureProgress, StudyDay, WatchBeat
 
-MAX_CREDIT_SECONDS = 30
+MAX_RATE = 2
+CARRY_SECONDS = 10       # of the balance, kept for the next beat
+MAX_GAP_SECONDS = 300    # a beat accounts for at most this much real time (lost beats are sent again with the next one)
+MAX_SEGMENTS = 100       # in one beat
+MAX_PARTS = 500          # stored per lecture
 AUTO_COMPLETE_RATIO = 0.9
 MAX_POSITION_SECONDS = 24 * 3600
 
@@ -49,25 +60,82 @@ def _row(user, course_id, lecture_id):
     return row
 
 
-def heartbeat(user, course_id, lecture, position, now=None):
+def parse_segments(raw):
+    """The request's `segments` as [[from, to], ...], None when absent; ValueError when it is not that."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or len(raw) > MAX_SEGMENTS:
+        raise ValueError
+    out = []
+    for item in raw:
+        if not isinstance(item, list) or len(item) != 2:
+            raise ValueError
+        for x in item:
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or not 0 <= x <= MAX_POSITION_SECONDS:   # NaN too
+                raise ValueError
+        if item[0] > item[1]:
+            raise ValueError
+        out.append([round(float(item[0]), 1), round(float(item[1]), 1)])
+    return out
+
+
+def merge(parts):
+    out = []
+    for a, b in sorted(parts):
+        if out and a <= out[-1][1]:   # only what overlaps or touches: a gap is never credited
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    while len(out) > MAX_PARTS:   # never in real use; the shortest part is given up, never a gap filled in
+        out.remove(min(out, key=lambda p: p[1] - p[0]))
+    return out
+
+
+def _length(parts):
+    return sum(b - a for a, b in parts)
+
+
+def _believed(parts, limit):
+    """The parts, in the order they were played, up to `limit` seconds of video."""
+    out = []
+    for a, b in parts:
+        b = min(b, math.floor(round((a + limit) * 10, 6)) / 10)   # down to 0.1 s, as the parts are sent
+        if b <= a:   # an empty part, or nothing left
+            continue
+        out.append([a, b])
+        limit -= b - a
+    return out
+
+
+def heartbeat(user, course_id, lecture, position, segments=None, now=None):
     now = now or timezone.now()
     position = max(0, min(int(position), MAX_POSITION_SECONDS))
     duration = lecture.duration_seconds or None
     with transaction.atomic():
         row = _row(user, course_id, lecture.pk)
-        credit = 0
+        WatchBeat.objects.create(user=user, course_id=course_id, lecture_id=lecture.pk, created_at=now,
+                                 position=position, segments=segments)
+        wall = 0
         if row.last_heartbeat_at is not None:
-            wall = (now - row.last_heartbeat_at).total_seconds()
+            wall = max(0, min((now - row.last_heartbeat_at).total_seconds(), MAX_GAP_SECONDS))
+        limit = row.watch_credit + wall * MAX_RATE
+        if segments is None:   # only a position: played through from the last one, or a seek (then nothing is known)
             moved = position - row.last_position_seconds
-            if wall > 0 and moved > 0:
-                credit = int(min(wall, moved, MAX_CREDIT_SECONDS))
+            segments = ([[row.last_position_seconds, position]]
+                        if row.last_heartbeat_at is not None and 0 < moved <= limit + 1 else [])   # whole seconds
+        played = _believed(segments, limit)
+        row.watch_credit = min(CARRY_SECONDS, max(0, limit - _length(played)))
         if duration:
-            credit = max(0, min(credit, duration - row.watched_seconds))
-        row.watched_seconds += credit
+            played = [[a, min(b, duration)] for a, b in played if a < duration]
+        studied = round(min(wall, _length(played)))
+        row.covered = merge(row.covered + played)
+        # never below an earlier value (rows written before `covered` existed)
+        row.watched_seconds = max(row.watched_seconds, round(_length(row.covered)))
         row.last_position_seconds = position
-        row.max_position_seconds = max(row.max_position_seconds, position)
+        row.max_position_seconds = max(row.max_position_seconds, min(position, duration or position))
         row.last_heartbeat_at = now
-        fields = ['watched_seconds', 'last_position_seconds', 'max_position_seconds', 'last_heartbeat_at']
+        fields = ['covered', 'watch_credit', 'watched_seconds', 'last_position_seconds', 'max_position_seconds',
+                  'last_heartbeat_at']
         if _watched_enough(row, duration):
             if row.completed_at is None:
                 row.completed_at = now
@@ -77,8 +145,8 @@ def heartbeat(user, course_id, lecture, position, now=None):
                 row.completed_by = LectureProgress.COMPLETED_BY_WATCH  # a student mark the watching reached
                 fields.append('completed_by')
         row.save(update_fields=fields)
-        if credit:
-            _add_study_seconds(user, timezone.localdate(now), credit)
+        if studied:
+            _add_study_seconds(user, timezone.localdate(now), studied)
     return row
 
 

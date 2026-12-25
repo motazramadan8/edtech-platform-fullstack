@@ -9,7 +9,8 @@ from io import StringIO
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
+from django.db import DatabaseError
 from django.utils import timezone
 
 from core.testing import BaseAPITest, Factory
@@ -159,6 +160,112 @@ class RecordingTests(_Base):
         self.assertEqual(got['total_points'], '4.40')
         self.assertTrue(got['evaluation'])
 
+    def _service_says(self, **answer):
+        """One recording, then the real client reads this JSON from GET /v1/assessments/{id}."""
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        real = reviewer.ReviewerClient('https://ai.test', 'k')
+        body = json.dumps({'id': sa.remote_id, 'attempt_id': sa.attempt_key, 'error': '', **answer}).encode()
+        with mock.patch.object(real._http, 'request', return_value=mock.Mock(status=200, data=body)):
+            changed = services.refresh(sa, real)
+        sa.refresh_from_db()
+        return sa, changed
+
+    REAL = {'scores': {'accuracy': 90, 'fluency': 85, 'completeness': 100, 'overall': 91, 'prosody': None},
+            'word_errors': [{'word': 'been', 'type': 'omission', 'index': 2, 'explanation': 'الكلمة دي ناقصة.'}],
+            'evaluation': 'أداء ممتاز.', 'transcript': 'I have studying English', 'billed_seconds': 6.4}
+
+    def test_the_real_services_answer_with_the_result_at_the_top_level(self):
+        sa, changed = self._service_says(status='done', locale='en-US', **self.REAL)
+        self.assertEqual((changed, sa.status, sa.recording_seconds), (True, 'ready', 6))
+        self.assertEqual(sa.result['scores'], {'accuracy': 0.9, 'fluency': 0.85, 'completeness': 1.0})
+        self.assertEqual(sa.result['points'], {'accuracy': '2.70', 'fluency': '1.70', 'completeness': '1.00'})
+        self.assertEqual((sa.result['evaluation'], sa.result['transcript']), ('أداء ممتاز.', 'I have studying English'))
+        self.assertEqual(sa.result['word_errors'][0]['word'], 'been')
+
+    def test_the_same_result_under_result_is_read_too(self):
+        sa, _ = self._service_says(status='done', result=self.REAL)
+        self.assertEqual((sa.status, sa.result['points']['accuracy']), ('ready', '2.70'))
+
+    def test_real_zeros_are_a_result(self):
+        zeros = {'accuracy': 0, 'fluency': 0, 'completeness': 0, 'overall': 0}
+        sa, _ = self._service_says(status='done', **{**self.REAL, 'scores': zeros})
+        self.assertEqual((sa.status, sa.result['points']['accuracy']), ('ready', '0.00'))
+
+    def test_done_without_usable_scores_is_never_a_zero_and_heals_on_the_next_refresh(self):
+        for scores in (None, {}, {'accuracy': 90, 'fluency': 85}, {'accuracy': '', 'fluency': 85, 'completeness': 100}):
+            with self.subTest(scores=scores), self.assertLogs('speaking.services', 'ERROR'):
+                SpeakingAttempt.objects.all().delete()
+                sa, changed = self._service_says(status='done', **{**self.REAL, 'scores': scores})
+                self.assertEqual((changed, sa.status, sa.result), (False, 'pending', {}))
+        self.assertFalse(self.finish(sa))   # asked again only after two minutes
+        with mock.patch('django.utils.timezone.now', return_value=timezone.now() + timedelta(minutes=3)):
+            self.assertTrue(self.finish(sa))
+        self.assertEqual((sa.status, sa.error), ('ready', ''))
+
+    def test_nan_and_infinite_numbers_are_not_scores_and_never_reach_the_database(self):
+        for bad in (float('nan'), float('inf'), float('-inf'), 10 ** 400):
+            with self.subTest(bad=bad), self.assertLogs('speaking.services', 'ERROR'):
+                SpeakingAttempt.objects.all().delete()
+                sa, _ = self._service_says(status='done', **{**self.REAL, 'scores': {**self.REAL['scores'], 'fluency': bad}})
+                self.assertEqual((sa.status, sa.result), ('pending', {}))
+        SpeakingAttempt.objects.all().delete()
+        sa, _ = self._service_says(status='done', **{**self.REAL, 'billed_seconds': float('nan'),
+                                                     'word_errors': [{'word': 'been', 'type': 'omission', 'score': float('inf')}]})
+        self.assertEqual((sa.status, sa.result['billed_seconds'], sa.result['word_errors'][0]['score']), ('ready', None, None))
+
+    def test_text_that_postgres_cannot_keep_is_cleaned(self):
+        sa, _ = self._service_says(status='done', **{**self.REAL, 'transcript': 'I have\x00 been \ud800here', 'evaluation': '\x00جيد',
+                                                     'word_errors': [{'wo\x00rd': 'be\x00en', 'type': 'omission'}]})
+        self.assertEqual((sa.status, sa.result['transcript'], sa.result['evaluation'], sa.result['word_errors']),
+                         ('ready', 'I have been here', 'جيد', [{'word': 'been', 'type': 'omission'}]))
+        SpeakingAttempt.objects.all().delete()
+        sa, _ = self._service_says(status='failed', error='bad\x00 audio')
+        self.assertEqual((sa.status, sa.error), ('failed', 'bad audio'))
+
+    def test_a_recording_that_cannot_be_saved_does_not_stop_the_others(self):
+        self.record()
+        self.record()
+        bad, good = SpeakingAttempt.objects.order_by('id')
+        for sa in (bad, good):
+            self.fake.finish(sa.attempt_key)
+        real = SpeakingAttempt.save
+
+        def save(sa, *args, **kwargs):
+            if sa.pk == bad.pk:
+                raise DatabaseError('refused')
+            return real(sa, *args, **kwargs)
+        with mock.patch.object(SpeakingAttempt, 'save', save), self.assertLogs('speaking.services', 'ERROR'):
+            self.assertEqual(services.refresh_pending()[:2], (2, 1))
+        self.assertEqual(list(SpeakingAttempt.objects.order_by('id').values_list('status', flat=True)), ['pending', 'ready'])
+
+    def test_a_service_that_never_sends_scores_is_asked_ever_more_rarely_and_logged_once(self):
+        self.record()
+        self.record()
+        bad, good = SpeakingAttempt.objects.order_by('id')
+        self.fake.finish(bad.attempt_key, result={'scores': None})
+        start, asked = timezone.now(), []
+        real = self.fake.get_assessment
+        with mock.patch.object(self.fake, 'get_assessment', side_effect=lambda i: (asked.append(i), real(i))[1]), \
+                self.assertLogs('speaking.services', 'ERROR') as logs:
+            for minute in range(0, 24 * 60, 2):   # the cron job for a whole day
+                with mock.patch('django.utils.timezone.now', return_value=start + timedelta(minutes=minute)):
+                    services.refresh_pending(limit=1)
+        self.assertEqual(len(logs.output), 1)
+        self.assertLess(asked.count(bad.remote_id), 32)      # not 720
+        self.assertGreater(asked.count(bad.remote_id), 20)   # and never given up
+        self.assertGreater(asked.count(good.remote_id), 600)   # with limit=1 the newer recording still gets its turn
+        bad.refresh_from_db()
+        self.assertEqual((bad.status, bad.result), ('pending', {}))
+
+    def test_the_fake_service_answers_with_exactly_the_real_services_keys(self):
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        real = {'id', 'attempt_id', 'status', 'locale', 'scores', 'word_errors', 'evaluation', 'transcript', 'billed_seconds', 'error'}
+        self.assertEqual(set(self.fake.get_assessment(sa.remote_id)), real)
+        self.fake.finish(sa.attempt_key)
+        self.assertEqual(set(self.fake.get_assessment(sa.remote_id)), real)
+
     def test_no_personal_data_reaches_the_service(self):
         self.record()
         call = self.fake.calls[0]
@@ -232,13 +339,47 @@ class RecordingTests(_Base):
         self.client.post(f'{self.base}/start/')
         self.assertEqual(self.submit(first.pk).status_code, 400)   # the old recording is not selectable
         r = self.record()   # attempts are counted per exam run: a fresh budget
-        self.assertEqual((r.status_code, r.json()['attempt_no'], r.json()['attempts_left']), (201, 2, 1))
+        self.assertEqual((r.status_code, r.json()['attempt_no'], r.json()['attempts_left']), (201, 1, 1))
         second = SpeakingAttempt.objects.get(attempt_no=2)
         self.assertEqual(self.submit().status_code, 201)
         second.refresh_from_db()
         first.refresh_from_db()
         self.assertEqual(second.exam_attempt.pk, AssessmentAttempt.objects.latest('id').pk)
         self.assertNotEqual(first.exam_attempt_id, second.exam_attempt_id)
+
+    def second_sitting(self):
+        self.record(attempt_no=1)
+        self.submit()
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+
+    def test_the_second_take_of_a_retake_is_a_new_recording(self):
+        self.second_sitting()
+        one = self.record(attempt_no=1)   # the app numbers the takes of each sitting from 1
+        two = self.record(attempt_no=2)
+        self.assertEqual((one.status_code, two.status_code), (201, 201))
+        self.assertNotEqual(one.json()['id'], two.json()['id'])
+        self.assertEqual((one.json()['attempt_no'], two.json()['attempt_no'], two.json()['attempts_left']), (1, 2, 0))
+        self.assertEqual(self.client.get(f"{self.rec_url}{two.json()['id']}/").json()['attempt_no'], 2)
+
+    def test_a_resend_in_a_retake_is_not_charged_twice(self):
+        self.second_sitting()
+        one = self.record(attempt_no=1)
+        sent = len(self.fake.calls)
+        again = self.record(attempt_no=1)   # the answer was lost
+        self.assertEqual((again.status_code, again.json()['id']), (200, one.json()['id']))
+        self.assertEqual(len(self.fake.calls), sent)
+
+    def test_staff_see_the_attempt_numbers_of_the_sitting(self):
+        self.second_sitting()
+        self.record(attempt_no=1)
+        self.submit()
+        attempt = AssessmentAttempt.objects.latest('id')
+        self.client.force_authenticate(self.superuser)
+        records = self.client.get(f'/api/dashboard/exam-review/attempts/{attempt.pk}/').json()['records']
+        info = next(r for r in records if r['id'] == self.q.pk)['speaking']
+        self.assertEqual((info['attempt_no'], [(a['attempt_no'], a['used']) for a in info['attempts']]),
+                         (1, [(1, True), (2, False)]))
 
     def test_one_quota_call_per_submit(self):
         q2 = Question.objects.create(question_type='SPEAKING', text='Second', default_marks=6)
@@ -418,6 +559,45 @@ class ExamSubmitTests(_Base):
         bad = self.client.post(f'/api/dashboard/exam-review/attempts/{attempt.pk}/grade/', {
             'answers': [{'question_id': self.q.pk, 'criteria_points': {'accuracy': '9'}}]}, format='json')
         self.assertEqual(bad.status_code, 400)
+
+    def test_a_result_that_arrives_during_the_submit_still_gives_its_marks(self):
+        sa = self.ready_recording()
+        self.fake.finish(sa.attempt_key)
+        real, asked = self.fake.get_assessment, []
+
+        def submitted_meanwhile(remote_id):
+            asked.append(remote_id)
+            if len(asked) == 1:
+                self.assertEqual(self.submit(sa.pk).status_code, 201)
+            return real(remote_id)
+        with mock.patch.object(self.fake, 'get_assessment', submitted_meanwhile):
+            services.refresh(sa, self.fake)
+        attempt = AssessmentAttempt.objects.get()
+        self.assertEqual(SpeakingAttempt.objects.get().exam_attempt_id, attempt.pk)
+        self.assertEqual((attempt.review_status, attempt.final_marks), ('REVIEWED', Decimal('5.40')))
+
+    def test_a_result_that_arrived_after_the_submit_read_the_recording(self):
+        sa = self.ready_recording()
+        self.fake.finish(sa.attempt_key)
+        real = services.prepare_records
+
+        def ready_meanwhile(*args):
+            plan = real(*args)
+            services.refresh(SpeakingAttempt.objects.get(), self.fake)
+            return plan
+        with mock.patch.object(services, 'prepare_records', ready_meanwhile):
+            self.submit(sa.pk)
+        attempt = AssessmentAttempt.objects.get()
+        self.assertEqual((attempt.review_status, attempt.final_marks), ('REVIEWED', Decimal('5.40')))
+
+    def test_a_resent_recording_that_is_already_scored_gives_its_marks(self):
+        self.fake.fail_with = reviewer.ReviewerError('status 500')
+        sa = self.ready_recording()
+        self.submit(sa.pk)
+        self.fake.fail_with, self.fake.auto_done = None, True   # the service had it all along
+        self.assertEqual(services.refresh_pending()[2], 1)
+        attempt = AssessmentAttempt.objects.get()
+        self.assertEqual((attempt.review_status, attempt.final_marks), ('REVIEWED', Decimal('5.40')))
 
     def test_failed_recording_waits_for_the_teacher(self):
         sa = self.ready_recording()
@@ -873,6 +1053,179 @@ class SyncCommandTests(_Base):
         with OFF:
             call_command('sync_speaking', stdout=out)
         self.assertIn('off', out.getvalue())
+
+
+@ON
+class HealZeroResultsTests(_Base):
+    """speaking_heal_zero_results: what the old fault stored is made right, and nothing else."""
+    ZERO = {'scores': {'accuracy': 0.0, 'fluency': 0.0, 'completeness': 0.0},
+            'points': {'accuracy': '0.00', 'fluency': '0.00', 'completeness': '0.00'},
+            'transcript': '', 'evaluation': '', 'word_errors': [], 'billed_seconds': None}
+
+    def setUp(self):
+        super().setUp()
+        with ON:   # the class decorator covers the tests, not setUp
+            self.the_fault()
+
+    def the_fault(self):
+        self.record()
+        self.sa = SpeakingAttempt.objects.get()
+        self.submit(self.sa.pk)
+        self.fake.finish(self.sa.attempt_key)
+        # exactly what the fault did: a ready 0, settled and finalized by nobody
+        self.sa.refresh_from_db()
+        self.sa.status, self.sa.result = 'ready', dict(self.ZERO)
+        self.sa.save()
+        services.settle(self.sa)
+        self.attempt = AssessmentAttempt.objects.get()
+        self.assertEqual((self.attempt.review_status, self.attempt.final_marks), ('REVIEWED', Decimal('1.00')))
+
+    def heal(self, *args):
+        out = StringIO()
+        call_command('speaking_heal_zero_results', *args, stdout=out)
+        return out.getvalue()
+
+    def everything(self):
+        return [list(m.objects.order_by('pk').values()) for m in (SpeakingAttempt, AnswerReview, AssessmentAttempt)]
+
+    def test_without_apply_nothing_is_written_and_the_real_outcome_is_shown(self):
+        before = self.everything()
+        out = self.heal()
+        self.assertEqual(self.everything(), before)
+        self.assertIn('DRY RUN', out)
+        self.assertIn('mark 0.00 -> 4.40, grade 14.3% -> 77.1%', out)
+        self.assertIn('would heal 1', out)
+
+    def test_apply_writes_the_real_result_and_keeps_the_old_one(self):
+        with mock.patch('notifications.services.exam_graded') as notify:
+            self.assertIn('healed 1', self.heal('--apply'))
+        notify.assert_not_called()
+        self.sa.refresh_from_db()
+        self.attempt.refresh_from_db()
+        self.assertEqual(self.sa.result['points'], {'accuracy': '2.40', 'fluency': '1.00', 'completeness': '1.00'})
+        old = self.sa.result['superseded']
+        self.assertEqual({k: old[k] for k in self.ZERO}, self.ZERO)
+        self.assertEqual((old['marks_awarded'], old['final_marks'], old['final_pct']), ('0.00', '1.00', 14.3))
+        review = AnswerReview.objects.get()
+        self.assertEqual((review.marks_awarded, review.reviewed_by, bool(review.feedback)), (Decimal('4.40'), None, True))
+        self.assertEqual((self.attempt.final_marks, self.attempt.final_pct), (Decimal('5.40'), 77.1))
+        before = self.everything()
+        self.assertIn('found 0', self.heal('--apply'))   # a second run changes nothing
+        self.assertEqual(self.everything(), before)
+
+    def test_a_persons_mark_is_never_changed(self):
+        teacher = Factory.staff(roles=('Teacher',))
+        AnswerReview.objects.update(reviewed_by=teacher)   # the teacher gave this 0
+        AssessmentAttempt.objects.update(reviewed_by=teacher)
+        before = self.everything()[1:]
+        self.assertIn('mark kept', self.heal('--apply'))
+        self.assertEqual(self.everything()[1:], before)
+        self.sa.refresh_from_db()
+        self.assertEqual(self.sa.result['points']['accuracy'], '2.40')   # the teacher now sees the real AI result
+
+    def test_a_mark_whose_teacher_was_deleted_is_a_persons_mark(self):
+        AnswerReview.objects.update(marks_awarded='2.00')
+        before = self.everything()[1:]
+        self.assertIn('mark kept', self.heal('--apply'))
+        self.assertEqual(self.everything()[1:], before)
+
+    def untouched(self, said):
+        before = self.everything()[1:]
+        self.assertIn(said, self.heal('--apply'))
+        self.assertEqual(self.everything()[1:], before)
+
+    def grade(self, teacher, **item):
+        self.client.force_authenticate(teacher)
+        r = self.client.post(f'/api/dashboard/exam-review/attempts/{self.attempt.pk}/grade/', {
+            'answers': [{'question_id': self.q.pk, 'marks_awarded': '0', **item}], 'finalize': True}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_the_plain_zero_of_a_teacher_deleted_since_stays(self):
+        teacher = Factory.staff(roles=('Teacher',))
+        with mock.patch('django.utils.timezone.now', return_value=timezone.now() + timedelta(hours=5)):
+            self.grade(teacher)
+        teacher.delete()
+        self.assertIsNone(AnswerReview.objects.get().reviewed_by_id)
+        self.untouched('mark kept')
+
+    def test_the_zero_points_of_a_teacher_deleted_since_stay(self):
+        teacher = Factory.staff(roles=('Teacher',))
+        self.grade(teacher, criteria_points={'accuracy': '0', 'fluency': '0', 'completeness': '0'})   # the same minute
+        teacher.delete()
+        self.untouched('mark kept')
+
+    def test_a_zero_given_before_the_ai_answered_stays(self):
+        AnswerReview.objects.update(updated_at=timezone.now() - timedelta(hours=2))
+        self.untouched('mark kept')
+
+    def test_a_grade_confirmed_by_a_teacher_deleted_since_is_listed(self):
+        AssessmentAttempt.objects.update(reviewed_at=timezone.now() + timedelta(hours=5))
+        self.untouched('check it by hand')
+        AssessmentAttempt.objects.update(reviewed_at=self.attempt.reviewed_at)
+        AnswerReview.objects.create(attempt=self.attempt, question_id=self.mcq.pk, marks_awarded=1)
+        SpeakingAttempt.objects.update(result=dict(self.ZERO))
+        self.untouched('check it by hand')
+
+    def test_a_deleted_teachers_mark_on_the_other_speaking_question_confirms_the_grade(self):
+        other = SpeakingAttempt.objects.create(user=self.student, course=self.course, assessment=self.exam, question_id=999,
+                                               attempt_no=1, attempt_key='other', status='ready', remote_id='gone',
+                                               result=dict(self.ZERO), exam_attempt=self.attempt)
+        later = timezone.now() + timedelta(hours=5)
+        AssessmentAttempt.objects.update(reviewed_at=later, answers=[*self.attempt.answers, {
+            'id': 999, 'type': 'SPEAKING', 'marks': '6.00', 'is_correct': None, 'speaking': {'recording_id': other.pk}}])
+        review = AnswerReview.objects.create(attempt=self.attempt, question_id=999, marks_awarded=5)
+        AnswerReview.objects.filter(pk=review.pk).update(updated_at=later)
+        self.untouched('check it by hand')
+
+    def test_the_fault_long_ago_with_the_result_ready_before_the_submit_is_healed(self):
+        old = timezone.now() - timedelta(days=3)
+        SpeakingAttempt.objects.update(updated_at=old - timedelta(minutes=20))
+        AssessmentAttempt.objects.update(submitted_at=old, reviewed_at=old)
+        AnswerReview.objects.update(updated_at=old)
+        self.assertIn('grade 14.3% -> 77.1%', self.heal('--apply'))
+
+    def test_a_grade_a_person_confirmed_is_listed_not_changed(self):
+        AssessmentAttempt.objects.update(reviewed_by=Factory.staff(roles=('Teacher',)))
+        before = self.everything()[1:]
+        self.assertIn('check it by hand', self.heal('--apply'))
+        self.assertEqual(self.everything()[1:], before)
+
+    def test_an_exam_that_still_waits_for_a_teacher_stays_open(self):
+        AssessmentAttempt.objects.update(review_status='PENDING', final_marks=None, final_pct=None)
+        self.heal('--apply')
+        self.attempt.refresh_from_db()
+        self.assertEqual((AnswerReview.objects.get().marks_awarded, self.attempt.review_status, self.attempt.final_marks),
+                         (Decimal('4.40'), 'PENDING', None))
+
+    def test_what_it_never_touches(self):
+        zeros = {'accuracy': 0, 'fluency': 0, 'completeness': 0, 'overall': 0}
+        cases = {
+            'the service says 0 too': lambda: self.fake.finish(self.sa.attempt_key, result={**self.fake.result, 'scores': zeros}),
+            'no usable scores': lambda: self.fake.finish(self.sa.attempt_key, result={'scores': None}),
+            'did not answer': lambda: setattr(self.fake, 'fail_with', reviewer.ReviewerError('status 500')),
+            'found 0': lambda: SpeakingAttempt.objects.update(result={**self.ZERO, 'evaluation': 'صوت غير واضح'}),
+        }
+        for said, arrange in cases.items():
+            with self.subTest(said):
+                self.fake.fail_with = None
+                arrange()
+                before = self.everything()
+                self.assertIn(said, self.heal('--apply'))
+                self.assertEqual(self.everything(), before)
+
+    def test_a_recording_the_student_did_not_choose_changes_no_mark(self):
+        AssessmentAttempt.objects.update(answers=[{**r, 'speaking': {'recording_id': 0}} if r['id'] == self.q.pk else r
+                                                  for r in self.attempt.answers])
+        before = self.everything()[1:]
+        self.assertIn('not an exam answer', self.heal('--apply'))
+        self.assertEqual(self.everything()[1:], before)
+
+    def test_off_or_not_configured(self):
+        with OFF:
+            self.assertIn('off', self.heal('--apply'))
+        self.fake = None
+        with self.assertRaises(CommandError):
+            self.heal()
 
 
 @ON

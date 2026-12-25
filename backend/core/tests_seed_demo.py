@@ -84,6 +84,18 @@ class SeedDemoTests(TestCase):
         self.assertLessEqual({'PENDING', 'REVIEWED'},
                              set(AssessmentAttempt.objects.filter(user__in=users).values_list('review_status', flat=True)))
 
+    def test_in_video_questions_can_be_edited_in_the_studio(self):
+        """An exam question can never be an in-video one, so the studio refuses every edit of such a checkpoint."""
+        from interactive.models import LectureCheckpoint
+        from interactive.services import question_in_assessment, validate_checkpoint
+        rows = list(LectureCheckpoint.objects.select_related('lecture', 'question'))
+        self.assertTrue(rows)
+        for cp in rows:
+            self.assertFalse(question_in_assessment(cp.question), cp.question.text)
+            self.assertGreater(cp.question.choices.filter(is_correct=True).count(), 0)
+            validate_checkpoint(lecture=cp.lecture, at_seconds=cp.at_seconds, question=cp.question, on_wrong=cp.on_wrong,
+                                exclude_id=cp.pk)
+
     def test_made_up_data_only(self):
         ids = demo.demo_user_ids()
         for ph in User.objects.filter(pk__in=ids).values_list('phone_number', flat=True):
@@ -224,7 +236,7 @@ class SeedDemoTests(TestCase):
         self.assertFalse(pending.is_approved)
 
     def test_seed_coverage_finds_no_empty_page(self):
-        with features(*released_keys(), 'ai_speaking'):
+        with features(*released_keys(), 'ai_speaking', 'vstream_video'):
             cov = Coverage().run()
             out = StringIO()
             call_command('seed_coverage', stdout=out)
@@ -256,6 +268,22 @@ class SeedDemoTests(TestCase):
         self.assertFalse(DemoRecord.objects.exists())
         self.assertTrue(User.objects.filter(pk=self.real_student.pk).exists())
         self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
+
+    def test_remove_clears_only_the_demo_vstream_library(self):
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        demo_library, real_library = '00000000-0000-4000-8000-00000000de30', '11111111-1111-4111-8111-111111111111'
+        VStreamVideo.objects.create(uuid='real-video', library_uuid=real_library, title='Real')
+        VStreamVideo.objects.create(uuid='no-library')   # an empty library is not the demo one
+        VStreamUsageSnapshot.objects.create(library_uuid=real_library, date=timezone.localdate(), fetched_at=timezone.now())
+        VStreamWebhookEvent.objects.create(event_id='evt_real', library_uuid=real_library)
+        models = (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent)
+        for model in models:
+            self.assertTrue(model.objects.filter(library_uuid=demo_library).exists(), model.__name__)
+        call_command('seed_demo', '--remove', stdout=StringIO())
+        for model in models:
+            self.assertFalse(model.objects.filter(library_uuid=demo_library).exists(), model.__name__)
+            self.assertEqual(model.objects.filter(library_uuid=real_library).count(), 1, model.__name__)
+        self.assertTrue(VStreamVideo.objects.filter(uuid='no-library').exists())
 
     def test_the_demo_purge_applies_on_a_full_seed(self):
         from core.tests_purge_uat_demo import run

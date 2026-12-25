@@ -100,6 +100,15 @@ def _container(c):
     return item
 
 
+def _ui(stats):
+    """{'student_v2', 'staff_v2'} from the backend, or None (unknown) unless both are real booleans: never a guess."""
+    ui = stats.get('ui')
+    if not isinstance(ui, dict):
+        return None
+    out = {k: ui.get(k) for k in ('student_v2', 'staff_v2')}
+    return out if all(isinstance(v, bool) for v in out.values()) else None
+
+
 def build_report(*, server, stream, seq, captured, host, snapshot, stats, version):
     """One report (without send-time fields, which `to_wire` sets)."""
     snap = snapshot or {}
@@ -113,6 +122,8 @@ def build_report(*, server, stream, seq, captured, host, snapshot, stats, versio
             seen.add((c['image'], c['digest']))
             images.append({'name': c['image'], 'digest': c['digest']})
     database = stats.get('database')
+    # `release.ui` (edtech-report/3) leaves the server only once the vendored schema knows it: `conform`
+    # drops it under /2, whose panel would refuse the whole report.
     raw = {
         'schema': rs.SCHEMA, 'server': server, 'stream': stream, 'seq': seq,
         'sent_at': utc_stamp(captured), 'age_s': 0, 'late': False,
@@ -124,7 +135,7 @@ def build_report(*, server, stream, seq, captured, host, snapshot, stats, versio
         'jobs': stats.get('jobs'),
         'security': security if snapshot else None,
         'backups': snap.get('backups') or [],
-        'release': {'version': version, 'images': images, 'features': None},
+        'release': {'version': version, 'images': images, 'features': None, 'ui': _ui(stats)},
         'business': stats.get('business'),
     }
     report = conform(rs.REPORT, raw)
