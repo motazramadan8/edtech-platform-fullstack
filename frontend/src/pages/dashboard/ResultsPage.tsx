@@ -51,7 +51,7 @@ function AttemptRow({ a }: { a: FamilyAttempt }) {
               {isExam ? t('results.exam') : t('results.quiz')}
             </span>
             <span className="text-sm font-bold text-foreground truncate" dir="auto">{a.title}</span>
-            <ReviewStatusBadge status={a.review_status} pending={a.pending_count} />
+            <ReviewStatusBadge status={a.review_status} pending={a.pending_count} byAi={a.graded_by_ai} />
           </div>
           <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
             {a.course_title && <span dir="auto">{a.course_title}</span>}

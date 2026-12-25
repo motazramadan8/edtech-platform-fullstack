@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.feature_entitlements import is_feature_enabled, module_fields, module_on
-from courses.grading import attempt_grade, family_attempt_summary, family_records, summarize
+from courses.grading import attempt_grade, family_attempt_summary, family_records, graded_by_ai, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt
 from project.pagination import OptionalPagination
@@ -56,7 +56,8 @@ def results_overview(user, *, limit=200):
         'avg_pct': round(sum(grades) / len(grades), 1) if grades else None,
         'best_pct': max(grades) if grades else None,
         'pending_reviews': sum(1 for a in attempts if a.review_status == AssessmentAttempt.REVIEW_PENDING),
-        'graded_by_teacher': sum(1 for a in attempts if a.review_status == AssessmentAttempt.REVIEW_REVIEWED),
+        'graded_by_teacher': sum(1 for a in attempts if a.review_status == AssessmentAttempt.REVIEW_REVIEWED
+                                 and not graded_by_ai(a)),
         'trend': [{'title': a.assessment.title, 'submitted_at': a.submitted_at, 'pct': g}
                   for a, g in reversed(list(zip(attempts[:20], grades[:20])))],
         'strengths': insights['strengths'],

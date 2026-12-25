@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WAV_RATE, capSeconds, clock, encodeWav, resample, toMono, markWords, minutesText, pointsPct, pointsText, trimRange, usedUpFrom } from './speaking'
+import { WAV_RATE, capSeconds, clock, encodeWav, resample, toMono, markTranscript, minutesText, pointsPct, pointsText, trimRange, usedUpFrom } from './speaking'
 
 describe('speaking helpers', () => {
   it('shows points with at most one decimal and no trailing zero', () => {
@@ -18,13 +18,26 @@ describe('speaking helpers', () => {
     expect(minutesText(12)).toBe('12')
     expect(minutesText(8.46)).toBe('8.5')
   })
-  it('marks the words to practise, ignoring case and punctuation', () => {
-    const w = markWords('I would like a table, please.', [{ word: 'Table' }, { word: 'please' }])
-    expect(w.filter((x) => x.bad).map((x) => x.word)).toEqual(['table,', 'please.'])
+  const marked = (...args: Parameters<typeof markTranscript>) =>
+    markTranscript(...args).map((w) => (w.missing ? `-${w.word}` : w.error ? `*${w.word}` : w.word)).join(' ')
+  it('marks the wrong words in what was heard, ignoring case and punctuation', () => {
+    expect(marked('I would like a table, please.', 'i would like a table please', [{ word: 'Table' }, { word: 'please' }])).toBe('i would like a *table *please')
   })
   it('marks only the listed position when the error carries an index', () => {
-    const w = markWords('the table and the table', [{ word: 'table', index: 4 }])
-    expect(w.map((x) => x.bad)).toEqual([false, false, false, false, true])
+    expect(marked('the table and the table', 'the table and the table', [{ word: 'table', index: 4 }])).toBe('the table and the *table')
+  })
+  it('shows what was said in place of a wrong word, and a word left out where it belongs', () => {
+    expect(marked('Practising English every day makes you a more confident speaker.', 'Practicing English every day make you more confidence speaker.',
+      [{ word: 'makes', index: 4 }, { word: 'a', type: 'omission', index: 6 }, { word: 'confident', index: 8 }]))
+      .toBe('Practicing English every day *make you -a more *confidence speaker.')
+  })
+  it('an extra word is marked by its text; an index that points elsewhere is not trusted', () => {
+    expect(marked('I like tea', 'I really like tea', [{ word: 'really', type: 'insertion', index: 1 }])).toBe('I *really like tea')
+  })
+  it('without a transcript the reference text is shown, without a reference the transcript', () => {
+    expect(marked('I like tea', '', [{ word: 'tea', index: 2 }])).toBe('I like *tea')
+    expect(marked('', 'I like tea', [{ word: 'tea', index: 2 }])).toBe('I like *tea')
+    expect(marked('', '', undefined)).toBe('')
   })
   it('points to a percentage', () => {
     expect(pointsPct(3, 4)).toBe(75)

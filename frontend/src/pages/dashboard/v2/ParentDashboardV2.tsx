@@ -361,7 +361,7 @@ function Attempt({ attempt }: { attempt: ParentAssessmentScore }) {
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="flex flex-wrap items-center gap-2">
           <Chip tone={isExam ? 'accent' : 'primary'}>{isExam ? t('quiz.typeExam') : t('parent.quiz')}</Chip>
-          <ReviewChip status={attempt.review_status} pending={attempt.pending_count} />
+          <ReviewChip status={attempt.review_status} pending={attempt.pending_count} byAi={attempt.graded_by_ai} />
         </span>
         <span className="truncate text-[15.5px] font-bold text-ui-ink" dir="auto">{attempt.title}</span>
         <span className="flex flex-wrap items-center gap-3 text-[13px] text-ui-ink-muted">

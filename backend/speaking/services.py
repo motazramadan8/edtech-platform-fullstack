@@ -91,7 +91,7 @@ def normalize_result(raw, config):
         scores[name] = round(value, 4)
         points[name] = str(_q(Decimal(str(value)) * Decimal(str(config.criteria_points.get(name, 0) or 0))))
     return {'scores': scores, 'points': points, 'transcript': str(raw.get('transcript') or '')[:2000],
-            'evaluation': str(raw.get('evaluation') or '')[:1000],
+            'evaluation': str(raw.get('evaluation') or '')[:5000],
             'word_errors': raw.get('word_errors') if isinstance(raw.get('word_errors'), list) else [],
             'billed_seconds': raw.get('billed_seconds')}
 
@@ -512,6 +512,21 @@ def recent_recordings(user, limit=10):
              'status': r.status, 'recording_seconds': r.recording_seconds} for r in rows]
 
 
+def word_errors(sa):
+    """The recording's wrong words: the word, its type, its place in the reference text and its explanation (the service
+    may call that `evaluation`). Nothing else the service sends goes to a student or parent."""
+    out = []
+    for w in sa.result.get('word_errors') or []:
+        if not isinstance(w, dict) or not isinstance(w.get('word'), str):
+            continue
+        item = {k: w[k] for k in ('word', 'type', 'index') if w.get(k) is not None}
+        text = w['explanation'] if 'explanation' in w else w.get('evaluation')
+        if text and isinstance(text, str):
+            item['explanation'] = text
+        out.append(item)
+    return out
+
+
 def recording_payload(sa, config, *, attempts_left_=None):
     number = sitting_number(sa, current_rows(sa.user, sa.assessment_id, sa.question_id))
     out = {'id': sa.pk, 'status': sa.status, 'attempt_no': number, 'recording_seconds': sa.recording_seconds,
@@ -522,7 +537,7 @@ def recording_payload(sa, config, *, attempts_left_=None):
         out.update(points=sa.result.get('points', {}), total_points=str(_q(total_points(sa.result.get('points', {})))),
                    max_points=str(_q(total_points(config.criteria_points))),
                    evaluation=sa.result.get('evaluation', ''), transcript=sa.result.get('transcript', ''),
-                   word_errors=sa.result.get('word_errors', []))
+                   word_errors=word_errors(sa))
     elif sa.status == STATUS_FAILED:
         out['error'] = sa.error
     return out
@@ -658,8 +673,8 @@ def settle(sa, *, finalize=True):
     from courses.models import AssessmentAttempt
     with transaction.atomic():
         locked = AssessmentAttempt.objects.select_for_update().get(pk=attempt.pk)
-        wrote = _write_auto_review(locked, sa.question_id, awarded_marks(sa, rec.get('marks') or '0'),
-                                   sa.result.get('evaluation', ''))
+        # the AI's evaluation is shown from the recording (enrich_records), never as the teacher's comment
+        wrote = _write_auto_review(locked, sa.question_id, awarded_marks(sa, rec.get('marks') or '0'), '')
         if finalize and wrote:   # a person's review of this question is theirs to finalize
             maybe_finalize(locked)
 
@@ -742,10 +757,10 @@ def attempts_payload(rows, config):
 
 def enrich_records(attempt, records, *, staff, request=None):
     """HOOK (family_records / staff review detail): add what a SPEAKING answer shows. Students: status, points,
-    evaluation (+ the teacher's `decision` of an out-of-minutes answer, which is in the stored snapshot). Staff: also
-    transcript, word errors (each with `explanation` when the service sent one), the signed audio url, the override
-    input and, for the review screen (docs/AI_SPEAKING_LMS.md):
-      reference_text, max_attempts      from the question's SpeakingConfig;
+    evaluation, transcript, word errors (each with `explanation` when the service sent one) and the reference text (+ the
+    teacher's `decision` of an out-of-minutes answer, which is in the stored snapshot). Staff: also the signed audio url,
+    the override input and, for the review screen (docs/AI_SPEAKING_LMS.md):
+      max_attempts                      from the question's SpeakingConfig (with reference_text, when there is no recording);
       duration_seconds                  length of the shown recording (`recording_seconds`: the service's billed_seconds
                                         once its result is in, the uploaded WAV's length before that);
       attempts                          see `attempts_payload` (this student's recordings of the question in this run);
@@ -778,28 +793,24 @@ def enrich_records(attempt, records, *, staff, request=None):
             continue
         config = configs.get(sa.question_id)
         pts = sa.result.get('points', {})
+        if r.get('feedback') and r['feedback'] == sa.result.get('evaluation'):
+            r['feedback'] = ''   # older reviews kept a copy of the AI's text here: it is not the teacher's comment
         info = r['speaking'] = dict(info)   # never touch the stored snapshot
         if run is not None:   # older snapshots hold the number across sittings
             info['attempt_no'] = sitting_number(sa, [x for x in run if x.question_id == sa.question_id])
         info.update(status=sa.status, points=pts, evaluation=sa.result.get('evaluation', ''),
-                    max_points=config.criteria_points if config else {})
+                    max_points=config.criteria_points if config else {},
+                    transcript=sa.result.get('transcript', ''), word_errors=word_errors(sa))
+        if config is not None:
+            info['reference_text'] = config.reference_text
         if staff:
             path = f'/api/dashboard/speaking/audio/{audio_token(sa, request.user.pk if request is not None else 0)}/'
-            word_errors = []
-            for w in sa.result.get('word_errors', []):
-                w = dict(w) if isinstance(w, dict) else w
-                if isinstance(w, dict):
-                    text = w.pop('evaluation', None) if 'explanation' not in w else None
-                    if text and isinstance(text, str):
-                        w['explanation'] = text
-                word_errors.append(w)
             info.update(audio_url=request.build_absolute_uri(path) if request is not None else path,
-                        transcript=sa.result.get('transcript', ''), word_errors=word_errors,
                         override_points=sa.override_points, duration_seconds=sa.recording_seconds,
                         minutes_used_seconds=minutes_used, minutes_ran_out=bool(info.get('minutes_used_up')),
                         attempts=attempts_payload([x for x in run if x.question_id == sa.question_id], config))
             if config is not None:
-                info.update(reference_text=config.reference_text, max_attempts=config.max_attempts)
+                info['max_attempts'] = config.max_attempts
     return records
 
 

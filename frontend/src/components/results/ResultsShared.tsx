@@ -5,13 +5,14 @@
  */
 import { CheckCircle, Clock, EyeOff, MessageSquareText, MinusCircle, StickyNote, TrendingDown, TrendingUp, XCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { SpeakingFeedback } from '@/components/speaking/SpeakingFeedback'
 import { uiLocale } from '@/lib/format'
 import i18n from '@/i18n'
 import type { AttemptAnswerRecord, FamilyNote, ReviewStatus, TopicAccuracy } from '@/types/api'
 
 const isAr = () => i18n.language === 'ar'
 
-export function ReviewStatusBadge({ status, pending = 0 }: { status?: ReviewStatus; pending?: number }) {
+export function ReviewStatusBadge({ status, pending = 0, byAi = false }: { status?: ReviewStatus; pending?: number; byAi?: boolean }) {
   const { t } = useTranslation()
   if (!status) return null
   if (status === 'PENDING') {
@@ -21,7 +22,7 @@ export function ReviewStatusBadge({ status, pending = 0 }: { status?: ReviewStat
       </span>
     )
   }
-  if (status === 'REVIEWED') {
+  if (status === 'REVIEWED' && !byAi) {
     return (
       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
         <CheckCircle className="w-3 h-3" /> {t('results.gradedByTeacher')}
@@ -105,6 +106,8 @@ export function AnswerReviewList({ records }: { records: AttemptAnswerRecord[] }
                 {qa.needs_review && <p className="text-[11px] text-gold mt-2">{t('results.notGradedYet')}</p>}
               </div>
             )}
+
+            {qa.speaking && <div className="ps-6 empty:hidden"><SpeakingFeedback speaking={qa.speaking} /></div>}
 
             {qa.feedback && (
               <div className="ps-6">

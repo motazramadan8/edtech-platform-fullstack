@@ -6,13 +6,13 @@ import { formatPrice } from '@/lib/format'
 import type { CourseList, ReviewStatus } from '@/types/api'
 
 /** The review status of a result, as ReviewStatusBadge shows it on the current screens. */
-export function ReviewChip({ status, pending = 0 }: { status?: ReviewStatus; pending?: number }) {
+export function ReviewChip({ status, pending = 0, byAi = false }: { status?: ReviewStatus; pending?: number; byAi?: boolean }) {
   const { t } = useTranslation()
   if (!status) return null
   if (status === 'PENDING') {
     return <Chip tone="warn"><Clock aria-hidden="true" className="h-3.5 w-3.5" />{t('results.waitingForTeacher', { count: pending || 1 })}</Chip>
   }
-  if (status === 'REVIEWED') {
+  if (status === 'REVIEWED' && !byAi) {
     return <Chip tone="good"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />{t('results.gradedByTeacher')}</Chip>
   }
   return <Chip tone="neutral">{t('results.autoGraded')}</Chip>

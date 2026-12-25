@@ -131,7 +131,7 @@ function AttemptCard({ a }: { a: FamilyAttempt }) {
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className="flex flex-wrap items-center gap-2">
             <Chip tone={isExam ? 'accent' : 'primary'}>{isExam ? t('results.exam') : t('results.quiz')}</Chip>
-            <ReviewChip status={a.review_status} pending={a.pending_count} />
+            <ReviewChip status={a.review_status} pending={a.pending_count} byAi={a.graded_by_ai} />
           </span>
           <span className="truncate text-[15.5px] font-bold text-ui-ink" dir="auto">{a.title}</span>
           <span className="flex flex-wrap items-center gap-3 text-[13px] text-ui-ink-muted">

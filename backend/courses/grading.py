@@ -521,6 +521,14 @@ def family_records(attempt):
     return records
 
 
+def graded_by_ai(attempt):
+    """The grade is final and no person had a part in it: every manual answer was a Speaking one the AI marked. Needs a
+    Speaking answer, so a review whose teacher's account was deleted (reviewed_by empty too) stays the teacher's."""
+    return (attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED and attempt.reviewed_by_id is None
+            and any(isinstance(r, dict) and r.get('type') == 'SPEAKING' for r in attempt.answers or [])
+            and not any(r.reviewed_by_id for r in attempt.answer_reviews.all()))
+
+
 def family_attempt_summary(attempt):
     """One row of the "My results" list / parent exam list."""
     reviewed = attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED
@@ -542,6 +550,7 @@ def family_attempt_summary(attempt):
                              else attempt.marks_awarded or 0),
         'total_marks': fmt(attempt.total_marks) if attempt.total_marks is not None else None,
         'review_status': attempt.review_status,
+        'graded_by_ai': graded_by_ai(attempt),
         'pending_count': pending,
         'teacher_feedback': attempt.teacher_feedback,
         'reviewed_at': attempt.reviewed_at,

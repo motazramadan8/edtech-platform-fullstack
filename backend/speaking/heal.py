@@ -80,7 +80,7 @@ def _regrade(sa, attempt, rec):
         return 'mark and grade kept: a person confirmed this exam with the 0, check it by hand', {}
     old = {'marks_awarded': str(review.marks_awarded)}
     review.marks_awarded = services.awarded_marks(sa, rec.get('marks') or '0')
-    review.feedback = sa.result.get('evaluation', '')
+    review.feedback = ''   # the AI's text shows under the AI's name, never as the teacher's comment
     review.save(update_fields=['marks_awarded', 'feedback', 'updated_at'])
     note = f"mark {old['marks_awarded']} -> {review.marks_awarded}"
     if final:

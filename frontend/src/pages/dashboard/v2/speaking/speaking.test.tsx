@@ -183,6 +183,8 @@ describe('result', () => {
     expect(document.querySelector('[data-speaking-score]')).toHaveTextContent('8/10')
     expect(screen.getByText('قراءتك واضحة.')).toBeTruthy()
     expect(screen.getByText('table')).toHaveClass('text-ui-bad')
+    fireEvent.click(screen.getByText('table'))
+    expect(document.querySelector('[data-word-explanation]')).toHaveTextContent('table: This word was not clear. Practise it again.')
     expect(screen.getByRole('button', { name: 'Try again · 2 left' })).toBeTruthy()
   })
 
@@ -317,7 +319,7 @@ describe('after the exam is submitted (QA SP2)', () => {
     answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
     card(withRec, vi.fn(), undefined, undefined, true)
     await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
-    expect(buttons()).toEqual([])
+    expect(buttons()).toEqual(['table', 'please'])   // only the wrong words, which open their explanation
     cleanup()
     card(withRec)   // the same recording inside the exam: attempts are left
     expect(await screen.findByRole('button', { name: /Try again/ })).toBeTruthy()

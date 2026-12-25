@@ -843,6 +843,7 @@
   "results": {
     "allResults": "All exams and quizzes",
     "answersHidden": "Correct answers are hidden for this exam.",
+    "aiEvaluation": "AI evaluation",
     "autoGraded": "Auto-graded",
     "average": "Average grade",
     "best": "Best grade",
@@ -975,6 +976,10 @@
     "micError": "We could not use your microphone. Check that it is connected, then try again.",
     "score": "Score",
     "wordsToPractise": "Words in red need practice",
+    "heard": "What the AI heard. The words in red need practice",
+    "tapWord": "Tap a red word to see what was wrong.",
+    "wordUnclear": "This word was not clear. Practise it again.",
+    "wordMissing": "You left this word out.",
     "skipNext": "Skip to next question",
     "recordingDisabled": "Recording is disabled until renewal.",
     "status": {
