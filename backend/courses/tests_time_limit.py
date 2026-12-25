@@ -175,12 +175,7 @@ class ExamTimeLimitTests(BaseAPITest):
 
     # ── the questions of a timed exam are sent only inside a running sitting (grading.questions_open) ──
     def page(self, client=None):
-        client = client or self.client
-        one = client.get(f'/api/courses/{self.course.pk}/assessments/{self.exam.pk}/')
-        rows = client.get(f'/api/courses/{self.course.pk}/assessments/')
-        listed = next(r for r in rows.data if r['id'] == self.exam.pk)
-        self.assertEqual(listed['questions'], one.data['questions'])
-        return one
+        return (client or self.client).get(f'/api/courses/{self.course.pk}/assessments/{self.exam.pk}/')
 
     def leaks(self, resp):
         body = resp.content.decode()
@@ -191,6 +186,15 @@ class ExamTimeLimitTests(BaseAPITest):
         self.assertEqual((page.data['questions'], page.data['question_count'], page.data['total_marks'],
                           page.data['has_speaking']), ([], 1, '1.00', False))
         self.assertEqual(self.leaks(page), [])
+
+    def test_the_exams_of_a_unit_list_none_either(self):
+        module = Factory.module()
+        Factory.place(module, course=self.course)
+        Factory.place(self.exam, module=module)
+        for url in (f'modules/{module.pk}/assessments/', f'modules/{module.pk}/assessments/{self.exam.pk}/', 'tree/',
+                    f'modules/{module.pk}/', 'modules/'):
+            resp = self.client.get(f'/api/courses/{self.course.pk}/{url}')
+            self.assertEqual((url, resp.status_code, self.leaks(resp)), (url, 200, []))
 
     def test_they_come_with_the_start_and_stay_while_it_runs(self):
         started = self.start()

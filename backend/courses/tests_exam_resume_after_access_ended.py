@@ -147,7 +147,8 @@ class ExamSittingLockAddedMidwayTests(BaseAPITest):
         self.lock()
         self.assertEqual(self.client.get(self.url('')).status_code, 200)
         self.assertEqual(self.client.post(self.url('start/'), {}, format='json').status_code, 200)
-        self.assertEqual(self.client.post(self.url('submit/'), {'answers': {}}, format='json').status_code, 201)
+        answers = {str(self.exam.questions.get().pk): {'selected_choice_ids': []}}
+        self.assertEqual(self.client.post(self.url('submit/'), {'answers': answers}, format='json').status_code, 201)
         # the sitting is now submitted: the lock applies again
         self.assertEqual(self.client.get(self.url('')).status_code, 403)
 
