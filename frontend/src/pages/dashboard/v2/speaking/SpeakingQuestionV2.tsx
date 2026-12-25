@@ -56,7 +56,8 @@ function renewDate(iso: string | null | undefined): string | null {
   return d.toLocaleDateString(uiLocale(), { day: 'numeric', month: currentLanguage() === 'ar' ? 'long' : 'short' })
 }
 
-function UsedUpBanner({ date, policy }: { date: string | null; policy?: SpeakingPolicy }) {
+/** `kept`: the student already has an answer to this question, so only another try is closed (no policy applies). */
+function UsedUpBanner({ date, policy, kept }: { date: string | null; policy?: SpeakingPolicy; kept?: boolean }) {
   const { t } = useTranslation()
   return (
     <section role="status" data-speaking-used-up className="flex items-start gap-3 rounded-[20px] bg-ui-warn-bg p-5 text-ui-warn">
@@ -64,9 +65,10 @@ function UsedUpBanner({ date, policy }: { date: string | null; policy?: Speaking
       <div className="flex flex-col gap-1.5">
         <h2 className="m-0 text-[16px] font-bold">{t('speaking.usedUp.title')}</h2>
         <p className="m-0 text-[13.5px] leading-relaxed">
-          {date ? t('speaking.usedUp.body', { date }) : t('speaking.usedUp.bodyNoDate')} {t('speaking.usedUp.seen')}
+          {date ? t('speaking.usedUp.body', { date }) : t('speaking.usedUp.bodyNoDate')} {!kept && t('speaking.usedUp.seen')}
         </p>
-        {policy && <p data-speaking-policy={policy} className="m-0 text-[13.5px] font-bold leading-relaxed">{t(POLICY_KEY[policy])}</p>}
+        {kept && <p data-speaking-kept className="m-0 text-[13.5px] font-bold leading-relaxed">{t('speaking.usedUp.kept')}</p>}
+        {policy && !kept && <p data-speaking-policy={policy} className="m-0 text-[13.5px] font-bold leading-relaxed">{t(POLICY_KEY[policy])}</p>}
       </div>
     </section>
   )
@@ -123,7 +125,9 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const policy = usedUp?.out_of_minutes_policy ?? cfg.out_of_minutes_policy
 
   const showRecorder = !submitted && !locked && (!rec || retrying)
-  const canRetry = !submitted && attemptsLeft > 0
+  // an answer is in, but there are no minutes for another try: say so and do not offer one
+  const noRetake = !submitted && !retrying && settled && attemptsLeft > 0 && (usedUp !== null || lockedByUsage)
+  const canRetry = !submitted && attemptsLeft > 0 && !noRetake
   const recording = recorder.state === 'recording'
   const recorded = recorder.state === 'recorded'
   const status = locked ? <StatusChip tone="warn">{t('speaking.status.paused')}</StatusChip>
@@ -150,7 +154,10 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
       onChange({ selectedIds: [], text: '', recordingId: res.id })
     } catch (e) {
       const used = usedUpFrom(e)
-      if (used) setUsedUp(used)
+      if (used) {
+        setUsedUp(used)
+        if (rec) { setRetrying(false); setPlaying(false); setPlayedAt(0); recorder.reset() }   // back to the answer that counts
+      }
       else setSendError(e instanceof EncodeError ? 'encode' : isExamSubmitted(e) ? 'submitted' : 'send')
     } finally {
       setSending(false)
@@ -174,7 +181,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
 
   return (
     <>
-      {locked && <UsedUpBanner date={date} policy={policy} />}
+      {(locked || noRetake) && <UsedUpBanner date={date} policy={policy} kept={noRetake} />}
       <Card data-speaking-card={rec && !retrying ? rec.status : locked ? 'locked' : 'answer'} className="flex flex-col gap-4 p-5 sm:p-[22px]">
         <div className="flex items-start gap-3">
           <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-ui-primary text-sm font-bold text-ui-on-primary">{index + 1}</span>

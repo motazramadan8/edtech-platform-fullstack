@@ -2250,6 +2250,7 @@
     "speaking": "نطق",
     "attemptOf": "المحاولة {{n}} من {{total}}",
     "aiScore": "الـ AI {{score}}",
+    "aiNotScored": "الـ AI ما قيّمش التسجيل ده",
     "minutesUsed": "الدقايق المستخدمة لحد دلوقتي: {{time}}",
     "recording": "التسجيل",
     "play": "شغّل",
