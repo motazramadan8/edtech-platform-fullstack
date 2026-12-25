@@ -2,7 +2,7 @@ from django.contrib import admin, messages
 
 from core.feature_entitlements import GatedAdminMixin, is_feature_enabled
 
-from .models import Enrollment, Cart, CartItem, Order, OrderCourseClosed, OrderItem
+from .models import Enrollment, Cart, CartItem, Order, OrderCourseClosed, OrderItem, OrderNotPending
 from .choices import ORDER_STATUS_PAID
 
 
@@ -51,7 +51,10 @@ class OrderAdmin(GatedAdminMixin, admin.ModelAdmin):
         approved = 0
         for order in queryset.exclude(status=ORDER_STATUS_PAID):
             try:
-                order.mark_paid()
+                order.approve()
+            except OrderNotPending:
+                self.message_user(request, f'الطلب {order.reference} ملغي، لم يُفعَّل.', level=messages.ERROR)
+                continue
             except OrderCourseClosed as closed:
                 self.message_user(request, f'الطلب {order.reference} لم يُفعَّل: انتهى موعد الاشتراك في {closed}.',
                                   level=messages.ERROR)
