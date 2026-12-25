@@ -995,7 +995,8 @@
       "title": "Your speaking minutes are used up",
       "body": "Speaking questions are paused until your minutes renew on {{date}}.",
       "bodyNoDate": "Speaking questions are paused until your minutes renew.",
-      "seen": "Your teacher can see this. Other questions work as usual. An answer you had already started was still checked."
+      "seen": "Your teacher can see this. Other questions work as usual. An answer you had already started was still checked.",
+      "kept": "Your last recording stays as your answer to this question."
     },
     "policy": {
       "remove_from_total": "This question is removed from the exam total, so your score is not affected.",
