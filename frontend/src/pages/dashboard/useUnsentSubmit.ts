@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { examDraftKey, removeExamDraft, type DraftScope } from "@/lib/examDraft";
 import { sendProblem, type SendProblem } from "@/lib/submitRetry";
-import { dropUnsent, loadUnsent, sameSitting, type UnsentSubmit } from "@/lib/unsentExam";
+import { dropUnsent, loadUnsent, sameSitting, sendFinal, type UnsentSubmit } from "@/lib/unsentExam";
 
 /** What the start screen says about the answers of the sitting before (lib/unsentExam.ts). */
 export type UnsentState =
@@ -52,7 +52,7 @@ export function useUnsentSubmit(scope: DraftScope, look: boolean, send: (body: U
     };
     setBusy(true);
     try {
-      await send(waiting);
+      await sendFinal(at, waiting, send);
       over();
       setFail(null);
       setEnd({ kind: "sent" });

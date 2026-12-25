@@ -577,6 +577,59 @@ class ExamSubmitTests(_Base):
                         sa.refresh_from_db()
                         self.assertEqual(sa.exam_attempt_id, resp.json()['id'])
 
+    def test_an_unusable_recording_is_named_so_the_rest_can_be_sent(self):
+        resp = self.submit(999_999)
+        self.assertEqual((resp.status_code, resp.json()['code'], str(resp.json()['question_id'])),
+                         (400, 'bad_recording', str(self.q.pk)))
+        self.assertEqual(self.submit().status_code, 201)
+
+    def taken_meanwhile(self, recording_id):
+        """prepare_records, with another submit taking that recording right after the first time it is read."""
+        other = AssessmentAttempt.objects.create(user=self.student, assessment=self.exam, course=self.course, score=0,
+                                                 total_scoreable=0, score_pct=0, answers=[], duration_seconds=1,
+                                                 submitted_at=timezone.now() - timedelta(hours=1))
+        AssessmentAttempt.objects.filter(pk=other.pk).update(submitted_at=timezone.now() - timedelta(hours=1))
+        real = services.prepare_records
+
+        def prepare(*args):
+            plan = real(*args)
+            SpeakingAttempt.objects.filter(pk=recording_id).update(exam_attempt=other)
+            return plan
+        return mock.patch.object(services, 'prepare_records', prepare)
+
+    def test_the_recording_is_linked_before_the_students_lock_is_released(self):
+        """Seen from the moment after the transaction: another sitting waiting for the lock must find it taken."""
+        sa = self.record().json()['id']
+        seen = []
+
+        def settle(attempt, plan):
+            seen.append(SpeakingAttempt.objects.get(pk=sa).exam_attempt_id == attempt.pk)
+        with mock.patch.object(services, 'settle_after_submit', settle):
+            self.assertEqual(self.submit(sa).status_code, 201)
+        self.assertEqual(seen, [True])
+
+    def test_a_named_recording_that_another_submit_took_meanwhile_is_refused(self):
+        taken = self.record().json()['id']
+        with self.taken_meanwhile(taken):
+            resp = self.submit(taken)
+        self.assertEqual((resp.status_code, resp.json()['code']), (400, 'bad_recording'))
+        self.assertEqual(AssessmentAttempt.objects.count(), 1)
+
+    def test_the_server_chooses_again_when_the_latest_was_taken_meanwhile(self):
+        first, latest = (self.record().json()['id'] for _ in range(2))
+        with self.taken_meanwhile(latest):
+            resp = self.submit()
+        self.assertEqual(resp.status_code, 201, resp.json())
+        mine = AssessmentAttempt.objects.latest('id')
+        self.assertEqual(SpeakingAttempt.objects.get(pk=first).exam_attempt_id, mine.pk)
+        self.assertNotEqual(SpeakingAttempt.objects.get(pk=latest).exam_attempt_id, mine.pk)
+
+    def test_a_submit_whose_only_recording_was_taken_meanwhile_keeps_the_rest(self):
+        with self.taken_meanwhile(self.record().json()['id']):
+            resp = self.submit()
+        self.assertEqual(resp.status_code, 201, resp.json())
+        self.assertIsNone(AssessmentAttempt.objects.latest('id').answers[0]['speaking']['recording_id'])
+
     def test_a_chosen_recording_must_be_the_students_own(self):
         self.assertEqual(self.submit(999999).status_code, 400)
         self.assertFalse(AssessmentAttempt.objects.exists())

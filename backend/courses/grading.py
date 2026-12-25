@@ -19,6 +19,7 @@ took is unknown. (Next release: refused. It is accepted for pages opened before 
 A timed exam's questions are sent only inside a running sitting (`questions_open`): with the start answer, and with the
 exam while that sitting runs. Before it the student sees the number of questions, the marks and the rules.
 """
+import unicodedata
 import re
 import logging
 from datetime import timedelta
@@ -307,18 +308,46 @@ def _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key
     return done and (done.attempt, _recorded_result(done.attempt, late=done.submitted_late))
 
 
+# Blank although Unicode calls them letters or symbols: the Hangul fillers and the empty Braille pattern.
+_BLANK = '\u115f\u1160\u3164\uffa0\u2800'
+
+
+def _visible(char):
+    """Not a space, a control or format character, a bare mark (accent, variation selector) or a blank."""
+    return unicodedata.category(char)[0] not in 'CZM' and char not in _BLANK
+
+
 def _answered(record):
     """Does this graded record hold an answer: a choice of the question, some text, or a recording?"""
     if record['type'] == 'SPEAKING':
         return bool((record.get('speaking') or {}).get('recording_id'))
-    return bool(record['selected_ids'] or record['text_answer'].strip())
+    return bool(record['selected_ids'] or any(_visible(c) for c in record['text_answer']))
+
+
+def _speaking_refusal(exc):
+    """With the code and the question, so the page can send the other answers without that recording."""
+    return ValidationError({'answers': exc.message, 'code': exc.code, **exc.extra})
 
 
 def submit_attempt(*, user, assessment, course, data):
+    since = None
+    while True:   # again only when another sitting took a recording that the server had chosen: each round has one less
+        try:
+            return _submit_attempt(user, assessment, course, data, since)
+        except _ChooseAgain as exc:
+            since = exc.since
+
+
+class _ChooseAgain(Exception):
+    def __init__(self, since):
+        self.since = since
+
+
+def _submit_attempt(user, assessment, course, data, since=None):
     # I4: the same sitting submitted again (second tab, double click, retry after a network drop) returns the recorded
     # attempt and its grade: nothing is created, no attempt is used up. Decided before anything else, so a duplicate
     # can never fail on the answers it carries (e.g. a speaking recording that has since been used).
-    arrived = timezone.now()
+    arrived = since[0] if since else timezone.now()
     claimed = _claimed_start(data)
     done = _recorded_sitting(user, assessment, course, claimed)
     if done is not None:
@@ -327,7 +356,7 @@ def submit_attempt(*, user, assessment, course, data):
     named = _recorded_key(user, assessment, course, key, claimed)
     if named is not None:   # before looking for an open start: an old abandoned one would be taken for this sitting
         return named
-    opened = _open_starts(user, assessment, course).values_list('pk', flat=True).first()
+    opened = since[1] if since else _open_starts(user, assessment, course).values_list('pk', flat=True).first()
     parsed, duration = parse_submission(data)
     links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices') \
         .filter(question__is_active=True)
@@ -346,7 +375,7 @@ def submit_attempt(*, user, assessment, course, data):
             done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)   # its recording was used just now
             if done is not None:
                 return done
-            raise ValidationError({'answers': exc.message})
+            raise _speaking_refusal(exc)
     with transaction.atomic():
         # One submit at a time per student. The same sitting submitted twice at the same moment (two tabs whose time ends
         # together, a retry while the first request still runs): the second one waited here, and gets the first one's
@@ -355,15 +384,23 @@ def submit_attempt(*, user, assessment, course, data):
         done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)
         if done is not None:
             return done
+        if speaking_plan:
+            try:
+                speaking.refuse_taken(speaking_plan)
+            except speaking.TakenMeanwhile:
+                raise _ChooseAgain((arrived, opened))   # out of the lock: choosing may ask the service for the minutes
+            except speaking.SpeakingError as exc:
+                raise _speaking_refusal(exc)
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
         # The one this submit names, if it is still open: answers sent long after their time must not take a newer sitting.
         opens = _open_starts(user, assessment, course).select_for_update()
         start = (opens.filter(started_at=claimed).first() if claimed is not None else None) or opens.first()
-        from .assessment_rules import ATTEMPTS_USED_UP, attempts_used, start_refusal
+        from .assessment_rules import ATTEMPTS_USED_UP, NEWER_SITTING, attempts_used, start_refusal
         if assessment.max_attempts:
             # The student's row is locked: two tabs (or an old expired start reused after a newer one) cannot both pass.
-            if attempts_used(user, assessment, course) >= assessment.max_attempts:
+            used = attempts_used(user, assessment, course)
+            if used >= assessment.max_attempts:
                 newest = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course)
                           .order_by('-submitted_at').values_list('submitted_at', flat=True).first())
                 # Refuse only a start that predates the latest submission (an old expired start reused after a
@@ -371,6 +408,12 @@ def submit_attempt(*, user, assessment, course, data):
                 # the student was answering: its answers are kept.
                 if start is None or (newest is not None and start.started_at <= newest):
                     raise StartRefused(ATTEMPTS_USED_UP)
+            elif used + 1 == assessment.max_attempts and start is not None and assessment.time_limit:
+                # A forgotten tab whose time is long over must not take the last attempt from the sitting the student is
+                # in now. The page keeps these answers and sends them again later: they count if that one is never handed in.
+                newer = opens.filter(started_at__gt=start.started_at).first()
+                if now > deadline(start, assessment) and newer is not None and now <= deadline(newer, assessment):
+                    raise StartRefused(NEWER_SITTING)
         if start is None and assessment.time_limit:
             if not any(_answered(record) for record in result['records']):
                 # Nothing was started and nothing answered: there is no work to keep, and no attempt is used up.
@@ -415,6 +458,8 @@ def submit_attempt(*, user, assessment, course, data):
             if late:
                 logger.info('late exam submission accepted and marked late: attempt=%s start=%s',
                             attempt.pk, start.pk)
+        if speaking_plan:   # before the lock is released: no other sitting can take these recordings from here on
+            speaking.link_recordings(attempt, speaking_plan)
     if speaking_plan:
         speaking.settle_after_submit(attempt, speaking_plan)
     result['late'] = late
