@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils'
 import type { CourseTree, TreeNode } from '@/types/api'
 import { lectureCounts, leafPath, leaves, nextAfter, unitOf, type Leaf } from './lectureOutline'
 import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'
+import { WatchProgressProvider } from '@/components/video/WatchProgressProvider'
 import { PlaybackRenewal } from '@/components/video/PlaybackRenewal'
 import { watermarkText } from '@/lib/watermark'
 import { formatClock } from '@/lib/format'
@@ -113,6 +114,7 @@ export default function LecturePageV2() {
         {lecture && (
           <div className="flex flex-wrap items-start gap-6">
             <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
+              <WatchProgressProvider courseId={cId} lectureId={lecture.id} progress={lecture.progress}>
               <PlaybackRenewal courseId={cId} lectureId={lecture.id}>
                 {chaptersOn || questionsOn ? (
                   <InteractiveLecturePlayer
@@ -129,6 +131,7 @@ export default function LecturePageV2() {
                   <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} raisedWatermark />
                 )}
               </PlaybackRenewal>
+              </WatchProgressProvider>
 
               {lecture.progress && <MarkDoneV2 courseId={cId} lectureId={lecture.id} progress={lecture.progress} />}
 
