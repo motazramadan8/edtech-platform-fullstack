@@ -14,6 +14,7 @@ import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
+import { sendProblem, type SendProblem } from "@/lib/submitRetry";
 import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
@@ -682,7 +683,8 @@ export default function AssessmentPage() {
   const [startTime, setStartTime] = useState<number>(0);
   const [submitResult, setResult] = useState<AssessmentAttemptResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
+  /** the last submit did not go through (lib/submitRetry.ts) */
+  const [sendFail, setSendFail] = useState<SendProblem | null>(null);
   // The server refused the start call itself (exam closed, attempts used up in another tab): its reason, shown on
   // the start screen. The question form is never shown for a sitting the server did not open.
   const [startRefusal, setStartRefusal] = useState<{ code: string | null; detail: string } | null>(null);
@@ -727,7 +729,6 @@ export default function AssessmentPage() {
   const handleSubmit = useCallback(async () => {
     if (submitting) return;
     setSubmitError(null);
-    setServerError(null);
     setSubmitting(true);
     const duration = Math.round((Date.now() - startTime) / 1000);
     const payload: Record<number, { selected_choice_ids: number[]; text_answer: string; recording_id?: number }> = {};
@@ -746,16 +747,19 @@ export default function AssessmentPage() {
       }).unwrap();
       if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
       setDraftKey(null);
+      setSendFail(null);
       setResult(res);
       const named = examQuestions.map((q) => q.speaking?.latest_recording_id);
       setSentRecordings((prev) => [...prev, ...[...named, ...Object.values(answers).map((a) => a.recordingId)].filter((id) => id != null)]);
       setPhase("submitted");
-    } catch {
-      setServerError(t('quiz.sendFailed'));
+    } catch (error) {
+      setSendFail((before) => sendProblem(error, before, expired));
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, startTime, answers, examQuestions, draftKey, startedAt, submitAssessment, cId, aId, t]);
+  }, [submitting, expired, startTime, answers, examQuestions, draftKey, startedAt, submitAssessment, cId, aId]);
+  const submitNow = useRef(handleSubmit);
+  useEffect(() => { submitNow.current = handleSubmit; });
 
   // Autosave: every change to the answers (and review marks) of the open start is kept in this browser, so a
   // reload or a return restores them (lib/examDraft.ts). Nothing is saved before the server start answers.
@@ -764,13 +768,15 @@ export default function AssessmentPage() {
     saveExamDraft(draftKey, { answers, marked });
   }, [phase, draftKey, answers, marked]);
 
-  // Timer expiry force-submits regardless of completion. The submit runs as a timer callback (next tick), not
-  // synchronously inside the effect; handleSubmit's own `submitting` guard prevents a double submit.
+  // Timer expiry force-submits regardless of completion, as a timer callback (next tick), not synchronously inside the
+  // effect; handleSubmit's own `submitting` guard prevents a double submit. When it fails, the wait before the next try
+  // grows, and a refusal ends it: never one request after another (a whole class's time ends in the same second).
   useEffect(() => {
-    if (!expired || phase !== "active") return;
-    const id = setTimeout(handleSubmit, 0);
+    if (!expired || phase !== "active" || submitting) return;
+    if (sendFail?.kind === "refused" && sendFail.afterTime) return;
+    const id = setTimeout(() => void submitNow.current(), sendFail?.kind === "retry" ? sendFail.waitMs : 0);
     return () => clearTimeout(id);
-  }, [expired, phase, handleSubmit]);
+  }, [expired, phase, submitting, sendFail]);
 
   function handleStart() {
     if (!configReady || starting) return;
@@ -781,6 +787,7 @@ export default function AssessmentPage() {
     setCurrentIdx(0);
     setAnswers({});
     setMarked({});
+    setSendFail(null);
     setSubmitError(null);
     setStartTime(Date.now());
     startCall.current = openSitting(waits);
@@ -873,6 +880,7 @@ export default function AssessmentPage() {
   }
 
   function handleAnswerChange(questionId: number, answer: Answer) {
+    if (expired) return;   // the time is up: every try sends the answers as they were then
     setAnswers((prev) => ({ ...prev, [questionId]: answer }));
     if (submitError) setSubmitError(null);
   }
@@ -882,6 +890,10 @@ export default function AssessmentPage() {
   }
 
   function handleTrySubmit() {
+    if (expired) {
+      void handleSubmit();   // nothing can be answered any more: send what there is
+      return;
+    }
     const questions = withoutSent(examQuestions, sentRecordings);
     const unansweredNums = questions
       .map((q, i) => ({ q, i }))
@@ -903,6 +915,17 @@ export default function AssessmentPage() {
   const status = loadError && "status" in loadError ? loadError.status : null;
   const refused = typeof status === "number" && status >= 400 && status < 500;
   const failed = isError && (!assessment || (refused && !submitResult));
+
+  const resending = expired && sendFail?.kind === "retry";
+  const serverError = !sendFail || (submitting && !resending) ? null
+    : resending ? t('quiz.sendRetrying')
+    : (sendFail.kind === "refused" && sendFail.message) || t('quiz.sendFailed');
+  const sendAction = resending
+    ? <button type="button" data-send-now disabled={submitting} onClick={() => void handleSubmit()} className="font-bold underline cursor-pointer disabled:cursor-default disabled:opacity-60">
+        {submitting ? t('quiz.sendingNow') : t('quiz.sendNow')}
+      </button>
+    : serverError && sendFail?.kind === "refused" && sendFail.handedIn
+      ? <Link to="/results" className="font-bold underline">{t('quiz.myResults')}</Link> : null;
 
   if (isLoading && v2) {
     return (
@@ -1028,7 +1051,9 @@ export default function AssessmentPage() {
               confirmStart={confirmStart}
               onTrySubmit={handleTrySubmit}
               submitError={submitError}
+              locked={expired}
               serverError={serverError}
+              sendAction={sendAction}
               submitting={submitting}
               timerFmt={timerFmt}
               timeLeft={timeLeft}
@@ -1159,7 +1184,7 @@ export default function AssessmentPage() {
       {/* ACTIVE */}
       {phase === "active" && (serverError || submitting) && (
         <div className={`mb-4 rounded-xl p-3 text-sm ${serverError ? "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400" : "bg-accent text-muted-foreground"}`}>
-          {serverError ?? t('quiz.grading')}
+          {serverError ?? t('quiz.grading')} {sendAction}
         </div>
       )}
       {phase === "active" && (
@@ -1274,6 +1299,7 @@ export default function AssessmentPage() {
 
             {/* Current question */}
             {currentQuestion && (
+              <div data-exam-question inert={expired}>
               <QuestionCard
                 key={currentQuestion.id}
                 question={currentQuestion}
@@ -1284,6 +1310,7 @@ export default function AssessmentPage() {
                 onChange={(a) => handleAnswerChange(currentQuestion.id, a)}
                 onMark={() => handleToggleMark(currentQuestion.id)}
               />
+              </div>
             )}
 
             {/* Navigation */}
