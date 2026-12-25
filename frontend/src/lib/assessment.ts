@@ -6,9 +6,23 @@ interface Answer {
   recordingId?: number;
 }
 
+/** The server already holds a recording of the open sitting (made on another device, or before this browser was cleared).
+ *  A submit that names no recording is graded on the newest one (speaking/services.py prepare_records). */
+export function hasSavedRecording(q: Question): boolean {
+  return q.question_type === "SPEAKING" && q.speaking?.latest_recording_id != null;
+}
+
+/** The questions of a new sitting without the recordings already sent in an earlier one: the exam in the cache may still
+ *  name them until it is read again after the submit. */
+export function withoutSent(questions: Question[], sent: readonly number[]): Question[] {
+  if (sent.length === 0) return questions;
+  return questions.map((q) => (q.speaking?.latest_recording_id != null && sent.includes(q.speaking.latest_recording_id)
+    ? { ...q, speaking: { ...q.speaking, latest_recording_id: null, attempts_made: 0 } } : q));
+}
+
 export function isQuestionAnswered(q: Question, answer: Answer | undefined): boolean {
+  if (q.question_type === "SPEAKING") return answer?.recordingId !== undefined || hasSavedRecording(q);
   if (!answer) return false;
-  if (q.question_type === "SPEAKING") return answer.recordingId !== undefined;
   if (q.question_type === "SHORT_ANSWER") return answer.text.trim() !== "";
   return answer.selectedIds.length > 0;
 }

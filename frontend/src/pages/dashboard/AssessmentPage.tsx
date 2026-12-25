@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { AccessProblem } from '@/components/LockedNotice';
 import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy';
 import { watermarkText } from "@/lib/watermark";
@@ -9,16 +9,17 @@ import {
 } from "lucide-react";
 import { useGetAssessmentDirectQuery, useGetCourseQuery, useGetCourseTreeQuery, useStartAssessmentMutation, useSubmitAssessmentMutation } from "@/services/coursesApi";
 import { FocusShellV2 } from "@/components/dashboard/v2/FocusShellV2";
+import { SpeakingBlocked } from "./SpeakingBlocked";
 import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
-import { sendProblem, type SendProblem } from "@/lib/submitRetry";
-import { useUiVersion } from "@/lib/uiVersion";
+import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
+import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
 import type { Question } from "@/types/api";
-import { canSubmitWithout, finalResult, isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
+import { canSubmitWithout, finalResult, isQuestionAnswered, withoutSent, scoreQuestion, withReview } from "@/lib/assessment";
 import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
 import { useTranslation } from "react-i18next";
 import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
@@ -362,6 +363,11 @@ function QuestionCard({
         </div>
       )}
 
+      {/* SPEAKING: these screens have no recorder (SpeakingBlocked) */}
+      {question.question_type === "SPEAKING" && !submitted && (
+        <p className="text-sm text-muted-foreground leading-relaxed">{t(hasAnswer ? 'quiz.speakingSaved' : 'quiz.speakingNoRecorder')}</p>
+      )}
+
       {/* MCQ / TRUE_FALSE */}
       {(question.question_type === "MCQ" || question.question_type === "TRUE_FALSE") && (
         <div className="space-y-2">
@@ -473,6 +479,7 @@ function StartScreen({
   attemptsLeft,
   blocked,
   refusal,
+  notice,
   onStart,
 }: {
   title: string;
@@ -487,6 +494,8 @@ function StartScreen({
   blocked?: boolean;
   /** the server's reason when the start call itself was refused (shown; Start is disabled, no questions) */
   refusal?: string | null;
+  /** stands in place of the Start button: the exam cannot be started on these screens */
+  notice?: ReactNode;
   onStart: () => void;
 }) {
   const isExam = type === "EXAM";
@@ -549,13 +558,13 @@ function StartScreen({
 
       {blocked && lastAttempt && !refusal && <p className="text-xs text-muted-foreground">{t('quiz.blocked.attemptsUsedUp')}</p>}
       {refusal && <p data-start-refused role="alert" className="text-sm font-semibold text-[var(--status-bad)]">{refusal}</p>}
-      <button
+      {notice ?? <button
         onClick={onStart}
         disabled={blocked || !!refusal}
         className="w-full py-3.5 rounded-xl bg-atlantic text-concrete-white font-bold text-base hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {lastAttempt ? t('quiz.last.again') : t('quiz.start')}
-      </button>
+      </button>}
     </div>
   );
 }
@@ -674,6 +683,11 @@ export default function AssessmentPage() {
   // The redesigned screens (ui_v2): the same state, timer, submit and review below, drawn by ExamV2. The
   // version is held while the exam is open (lib/uiVersion.ts), so the screens never swap mid-exam.
   const v2 = useUiVersion() === "v2";
+  useExamRunning(phase !== "start");
+  // The student chose to finish a running exam on the current screens, which have no recorder (SpeakingBlocked).
+  // Speaking recordings sent with an earlier sitting on this page: they never answer the next one (lib/assessment.ts).
+  const [sentRecordings, setSentRecordings] = useState<number[]>([]);
+  const [goOnWithout, setGoOnWithout] = useState(false);
   // v2 only: the course tree names the exam's unit (Exam board chip and breadcrumb); the course page's call, cached
   const { data: tree } = useGetCourseTreeQuery(cId, { skip: !v2 || !assessment });
   const unitNode = tree && assessment ? unitOfLeaf(tree, "assessment", assessment.id) : null;
@@ -692,11 +706,14 @@ export default function AssessmentPage() {
     phase === "active" ? serverClock : null,
   );
 
+  const finalDuration = useRef<number | null>(null);
   const handleSubmit = useCallback(async () => {
     if (submitting) return;
     setSubmitError(null);
     setSubmitting(true);
-    const duration = Math.round((Date.now() - startTime) / 1000);
+    // Once the time is up the exam took what it took: every later try sends the same number.
+    const took = Math.round((Date.now() - startTime) / 1000);
+    const duration = expired ? (finalDuration.current ??= took) : took;
     const payload: Record<number, { selected_choice_ids: number[]; text_answer: string; recording_id?: number }> = {};
     for (const [qid, ans] of Object.entries(answers)) {
       // a Speaking answer is the recording the student chose (AI Speaking Reviewer); no other answer carries the key
@@ -715,13 +732,15 @@ export default function AssessmentPage() {
       setDraftKey(null);
       setSendFail(null);
       setResult(res);
+      const named = (assessment?.questions ?? []).map((q) => q.speaking?.latest_recording_id);
+      setSentRecordings((prev) => [...prev, ...[...named, ...Object.values(answers).map((a) => a.recordingId)].filter((id) => id != null)]);
       setPhase("submitted");
     } catch (error) {
       setSendFail((before) => sendProblem(error, before, expired));
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, expired, startTime, answers, draftKey, startedAt, submitAssessment, cId, aId]);
+  }, [submitting, expired, startTime, answers, assessment, draftKey, startedAt, submitAssessment, cId, aId]);
   const submitNow = useRef(handleSubmit);
   useEffect(() => { submitNow.current = handleSubmit; });
 
@@ -751,6 +770,7 @@ export default function AssessmentPage() {
     setSendFail(null);
     setSubmitError(null);
     setStartTime(Date.now());
+    finalDuration.current = null;
     // Server start record (the server enforces the time limit from it). Fire-and-forget: the page does not wait
     // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour).
     // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
@@ -802,6 +822,7 @@ export default function AssessmentPage() {
   }, []);
 
   function handleRetry() {
+    setGoOnWithout(false);
     setDraftKey(null);
     setStartedAt(null);
     setResult(null);
@@ -834,10 +855,10 @@ export default function AssessmentPage() {
       void handleSubmit();   // nothing can be answered any more: send what there is
       return;
     }
-    const questions = assessment?.questions ?? [];
+    const questions = withoutSent(assessment?.questions ?? [], sentRecordings);
     const unansweredNums = questions
       .map((q, i) => ({ q, i }))
-      .filter(({ q }) => !isQuestionAnswered(q, answers[q.id]) && !canSubmitWithout(q, paused[q.id]))
+      .filter(({ q }) => !isQuestionAnswered(q, answers[q.id]) && !canSubmitWithout(q, paused[q.id] || !v2))
       .map(({ i }) => i + 1);
 
     if (unansweredNums.length > 0) {
@@ -859,6 +880,11 @@ export default function AssessmentPage() {
       </button>
     : serverError && sendFail?.kind === "refused" && sendFail.handedIn
       ? <Link to="/results" className="font-bold underline">{t('quiz.myResults')}</Link> : null;
+
+  // The exam is read again after a submit. When that read fails (network, server down) the exam already here stays, and
+  // so does the result: the marks are saved. Only a refusal (locked, expired, gone) closes the page, and never over the
+  // result just given.
+  const failed = isError && isRefusal(loadError) && !submitResult;
 
   if (isLoading && v2) {
     return (
@@ -884,7 +910,7 @@ export default function AssessmentPage() {
 
   // An exam that is being answered is never closed by a failed read, whatever its status: the submit's own answer decides
   // (access may end at the same moment, and the server still takes the answers of a running sitting).
-  const closed = !assessment || (isError && phase !== "active");
+  const closed = !assessment || (failed && phase !== "active");
   if (closed && (lockedByOf(loadError) || accessExpiredOf(loadError))) {
     return <DashboardLayout><AccessProblem courseId={cId} error={loadError} v2={v2} /></DashboardLayout>;
   }
@@ -916,13 +942,21 @@ export default function AssessmentPage() {
   }
 
   const result = finalResult(submitResult, assessment.last_attempt);
-  const questions = withReview(assessment.questions ?? [], result);
+  const questions = phase === "submitted"
+    ? withReview(assessment.questions ?? [], result) : withoutSent(withReview(assessment.questions ?? [], result), sentRecordings);
   const correct = result?.score ?? 0;
   const total = result?.total_scoreable ?? 0;
   const rewriteCount = questions.filter((q) => q.question_type === "SHORT_ANSWER").length;
   const answeredCount = questions.filter((q) => isQuestionAnswered(q, answers[q.id])).length;
   const isExam = assessment.assessment_type === "EXAM";
   const currentQuestion = questions[currentIdx];
+
+  // Only the redesigned screens can draw a Speaking question. The current ones are shown when ui_v2 is off, and also when
+  // the config request failed (lib/uiVersion.ts): such an exam could be started but never answered or submitted, with its
+  // timer running. So it is not started at all; one that is already running may be finished without the recorder.
+  const speakingNotice = configReady && !v2 && !goOnWithout && questions.some((q) => q.question_type === "SPEAKING")
+    ? <SpeakingBlocked courseId={cId} onContinue={assessment.availability?.can_resume ? () => { setGoOnWithout(true); handleStart(); } : undefined} />
+    : null;
 
   if (v2) {
     const crumbs = [
@@ -1058,6 +1092,7 @@ export default function AssessmentPage() {
           attemptsLeft={assessment.availability?.attempts_left}
           blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start && !assessment.availability.can_resume}
           refusal={startRefusal?.detail}
+          notice={speakingNotice}
           onStart={handleStart}
         />
       )}
