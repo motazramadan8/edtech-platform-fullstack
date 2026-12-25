@@ -339,7 +339,7 @@ class PacksView(_NeedsClient):
 
 
 class ExtraRequestsView(_NeedsClient):
-    """GET/POST /api/dashboard/speaking/extra-requests/ {pack_id or minutes, note, key}: asks Khatwa for more minutes; nothing is charged."""
+    """GET/POST /api/dashboard/speaking/extra-requests/ {pack_id or minutes, price_usd, note, key}: asks Khatwa for more minutes; nothing is charged."""
 
     def get(self, request):
         client = self.client()
@@ -362,6 +362,9 @@ class ExtraRequestsView(_NeedsClient):
                          if (p['id'] == pack_id if pack_id else p['minutes'] == minutes)), None)
             if pack is None:
                 return Response({'minutes': 'الباقة دي مش متاحة. اختار باقة من القائمة.'}, status=400)
+            seen = request.data.get('price_usd')   # what the person was shown; the service stores today's price
+            if seen is not None and seen != pack['price_usd']:
+                return Response({'price_usd': 'سعر الباقة اتغيّر. راجع السعر الجديد وابعت الطلب تاني.'}, status=400)
             return Response(client.request_extra(pack['minutes'], note, pack_id=pack['id'],
                                                  key=key if EXTRA_KEY.fullmatch(key) else None),
                             status=status.HTTP_201_CREATED)

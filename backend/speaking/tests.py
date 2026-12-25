@@ -859,7 +859,9 @@ class StaffTests(_Base):
         self.assertEqual((again.json()['id'], len(self.fake.extra)), (first.json()['id'], 1))
         # a dashboard from before sends only the minutes: the pack of that size; a size not offered is refused
         self.assertEqual(self.client.post(extra, {'minutes': 250}, format='json').json()['pack_id'], 'small')
-        for bad in ({'minutes': 1000}, {'pack_id': 'gone', 'minutes': 250}, {}):
+        # a price that changed after the window opened is said, not stored behind the person's back
+        self.assertEqual(self.client.post(extra, {**body, 'price_usd': 12.5, 'key': 'click-0002'}, format='json').status_code, 201)
+        for bad in ({'minutes': 1000}, {'pack_id': 'gone', 'minutes': 250}, {}, {**body, 'price_usd': 10, 'key': 'click-0003'}):
             self.assertEqual(self.client.post(extra, bad, format='json').status_code, 400, bad)
 
     def test_no_packs_set_yet_offers_the_standard_sizes_without_a_price(self):

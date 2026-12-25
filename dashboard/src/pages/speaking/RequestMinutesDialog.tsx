@@ -18,7 +18,7 @@ const packKey = (p: SpeakingPack) => p.id ?? String(p.minutes);
 const newKey = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, "0")).join("");
 
 export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
-  const { data, isLoading } = useGetSpeakingPacksQuery();
+  const { data, isLoading, refetch } = useGetSpeakingPacksQuery(undefined, { refetchOnMountOrArgChange: true });
   const packs = data?.results ?? [];
   const [send, { isLoading: sending }] = useCreateSpeakingExtraRequestMutation();
   const [picked, setPicked] = useState<string | null>(null);
@@ -34,10 +34,13 @@ export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void;
     try {
       const what = `${packKey(pack)}|${note.trim()}`;
       if (sent.current.what !== what) sent.current = { what, key: newKey() };
-      await send({ pack_id: pack.id ?? undefined, minutes: pack.minutes, note: note.trim() || undefined, key: sent.current.key }).unwrap();
+      await send({ pack_id: pack.id ?? undefined, minutes: pack.minutes, note: note.trim() || undefined, key: sent.current.key, price_usd: pack.price_usd ?? undefined }).unwrap();
       onSent();
       onClose();
-    } catch (e) { setError(apiErrorMessage(e, t("aiSpeaking.failed"))); }
+    } catch (e) {
+      setError(apiErrorMessage(e, t("aiSpeaking.failed")));
+      if ((e as { status?: unknown }).status === 400) void refetch();   // the pack is gone or its price changed: show today's list
+    }
   }
 
   return (

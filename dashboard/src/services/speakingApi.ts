@@ -134,7 +134,7 @@ export const speakingApi = baseApi.injectEndpoints({
       query: () => "dashboard/speaking/extra-requests/",
       providesTags: ["Speaking"],
     }),
-    createSpeakingExtraRequest: build.mutation<SpeakingExtraRequest, { pack_id?: string; minutes: number; note?: string; key?: string }>({
+    createSpeakingExtraRequest: build.mutation<SpeakingExtraRequest, { pack_id?: string; minutes: number; note?: string; key?: string; price_usd?: number | string }>({
       query: (body) => ({ url: "dashboard/speaking/extra-requests/", method: "POST", body }),
       invalidatesTags: ["Speaking"],
     }),

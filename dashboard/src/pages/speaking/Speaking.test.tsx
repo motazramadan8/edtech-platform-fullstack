@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
   updates: [] as unknown[],
   limits: [] as unknown[],
   requests: [] as unknown[],
+  refuse: null as unknown,
+  refetch: vi.fn(),
   grades: [] as unknown[],
   attempt: undefined as unknown,
 }));
@@ -43,7 +45,8 @@ vi.mock("@/services/academicApi", async (orig) => ({
 }));
 vi.mock("@/services/speakingApi", async (orig) => {
   const real = await orig<Record<string, unknown>>();
-  return stubHooks(real, {
+  const packs = { results: [{ id: "a", minutes: 1000, price_usd: 30 }, { id: "b", minutes: 5000, price_usd: 150 }] };
+  return { ...stubHooks(real, {
     // the REAL shapes of backend/speaking (views.py, services.py), copied from its tests and serializers
     useGetSpeakingEstimateQuery: undefined,
     useGetSpeakingPoolQuery: { limit_minutes: 20000, used_minutes: 7420, remaining_minutes: 12580, resets_on: "2027-01-14" },
@@ -53,19 +56,18 @@ vi.mock("@/services/speakingApi", async (orig) => {
       { user_id: 2, name: "Omar Fixture", used_minutes: 5, limit_minutes: 20, remaining_minutes: 15 },
     ] },
     useListSpeakingExtraRequestsQuery: { results: [{ id: "6f1c", ms: 300000000, status: "pending", note: "", cycle_start: null, created_at: "2026-12-20T10:00:00Z", decided_at: null }] },
-    useGetSpeakingPacksQuery: { results: [{ id: "a", minutes: 1000, price_usd: 30 }, { id: "b", minutes: 5000, price_usd: 150 }] },
   }, {
     useUpdateSpeakingSettingsMutation: vi.fn((b: unknown) => { h.updates.push(b); return { unwrap: async () => ({}) }; }),
     useSetSpeakingStudentLimitMutation: vi.fn((b: unknown) => { h.limits.push(b); return { unwrap: async () => ({}) }; }),
-    useCreateSpeakingExtraRequestMutation: vi.fn((b: unknown) => { h.requests.push(b); return { unwrap: async () => ({}) }; }),
-  });
+    useCreateSpeakingExtraRequestMutation: vi.fn((b: unknown) => { h.requests.push(b); return { unwrap: async () => { if (h.refuse) throw h.refuse; return {}; } }; }),
+  }), useGetSpeakingPacksQuery: () => ({ data: packs, isLoading: false, refetch: h.refetch }) };
 });
 
 const TEACHER: StaffMe = { id: 2, full_name: "Fixture Teacher", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions: ["courses.view_course", "courses.change_course"] };
 const wrap = (ui: React.ReactNode, version: UiVersion = "v2", path = "/") => render(
   <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}><MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter></StaffUiContext.Provider>,
 );
-afterEach(() => { cleanup(); h.enabled = true; h.me = TEACHER; h.saves = []; h.updates = []; h.limits = []; h.requests = []; h.grades = []; h.attempt = undefined; });
+afterEach(() => { cleanup(); h.enabled = true; h.me = TEACHER; h.saves = []; h.updates = []; h.limits = []; h.requests = []; h.refuse = null; h.refetch.mockClear(); h.grades = []; h.attempt = undefined; });
 
 describe("the estimate helpers (screen 56)", () => {
   it("9 words read in about 6 s; an attempt adds a few seconds, never over the limit", () => {
@@ -192,8 +194,19 @@ describe("the AI minutes page (screens 57 and 58)", () => {
     expect(within(dialog).getByText("5,000 min for $150.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Finals start next week." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Send request" }));
-    await waitFor(() => expect(h.requests).toEqual([{ pack_id: "b", minutes: 5000, note: "Finals start next week.", key: expect.stringMatching(/^[0-9a-f]{32}$/) }]));
+    await waitFor(() => expect(h.requests).toEqual([{ pack_id: "b", minutes: 5000, note: "Finals start next week.", key: expect.stringMatching(/^[0-9a-f]{32}$/), price_usd: 150 }]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("a refused pack (gone, or another price): says why, reads the list again and stays open", async () => {
+    h.refuse = { status: 400, data: { price_usd: "The price changed." } };
+    page();
+    fireEvent.click(screen.getAllByRole("button", { name: /Request more minutes/ })[0]);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send request" }));
+    expect(await within(dialog).findByText("The price changed.")).toBeInTheDocument();
+    expect(h.refetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("a pack without a price shows no price", () => {
