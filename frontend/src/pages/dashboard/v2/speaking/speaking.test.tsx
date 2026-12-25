@@ -26,6 +26,7 @@ vi.mock('./useRecorder', () => ({ useRecorder: () => h.recorder }))
 
 import i18n from '@/i18n'
 import { SpeakingQuestionV2 } from './SpeakingQuestionV2'
+import type { ExamAnswer } from '../ExamV2'
 import { MyUsagePageV2 } from '../MyUsagePageV2'
 
 const QUESTION: Question = {
@@ -43,9 +44,11 @@ type Call = { method: string; url: string; attemptNo?: string | null }
 let calls: Call[] = []
 // the attempt_no of each upload body, read where it is built (a FormData is opaque once it is a Request)
 const sentAttemptNos: (string | null)[] = []
+const sentTakeIds: string[] = []
 const realAppend = FormData.prototype.append
 FormData.prototype.append = function (this: FormData, name: string, ...rest: unknown[]) {
   if (name === 'attempt_no') sentAttemptNos.push(String(rest[0]))
+  if (name === 'take_id') sentTakeIds.push(String(rest[0]))
   return (realAppend as (...a: unknown[]) => void).call(this, name, ...rest)
 } as typeof FormData.prototype.append
 let answers: Record<string, { status: number; body: unknown }> = {}
@@ -63,13 +66,13 @@ const store = () => configureStore({
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
-function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void) {
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void, sittingStart?: string, answer?: ExamAnswer) {
   return render(
     <Provider store={store()}>
       <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
         <Routes>
           <Route path="/courses/:courseId/assessments/:assessmentId" element={
-            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} />} />
+            <SpeakingQuestionV2 question={q} index={1} answer={answer} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} sittingStart={sittingStart} />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -103,7 +106,7 @@ describe('recorder', () => {
   it('idle: the reference text, the hint with attempts and the cap, record enabled, send disabled', async () => {
     card()
     expect(await screen.findByText('Read this sentence aloud')).toBeTruthy()
-    expect(screen.getByText('Attempt 1 of 3 · up to 30 s. Silence at the start and end is trimmed.')).toBeTruthy()
+    expect(screen.getByText('Attempt 1 of 3 · up to 30 s.')).toBeTruthy()
     expect(document.querySelector('[data-speaking-reference]')).toHaveTextContent('I would like to book a table for two, please.')
     fireEvent.click(screen.getByRole('button', { name: 'Record' }))
     expect(h.recorder.start).toHaveBeenCalled()
@@ -155,6 +158,58 @@ describe('a retry after a lost response', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send for review' }))
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2))
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.attemptNo)).toEqual(['2', '2'])
+    const [a, b] = sentTakeIds.slice(-2)
+    expect(a).toMatch(/^[0-9a-f]{32}$/)
+    expect(b).toBe(a)
+    // "Record again" makes new audio: it is a new take, never a resend of the one that was lost
+    h.recorder.blob = new Blob(['y'], { type: 'audio/webm' })
+    fireEvent.click(screen.getByRole('button', { name: 'Record again' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(3))
+    expect(sentTakeIds.at(-1)).not.toBe(a)
+  })
+  it('every attempt was used by takes whose answers were lost: shows the last one and makes it the answer', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    answers[`POST ${BASE}`] = { status: 403, body: { code: 'max_attempts', latest_recording_id: 91 } }
+    answers[`GET ${BASE}91/`] = { status: 200, body: { ...RESULT, attempts_left: 0 } }
+    const onChange = vi.fn()
+    card(QUESTION, onChange)
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
+    expect(screen.getByText('You have used all your attempts for this question.')).toBeTruthy()
+    expect(onChange).toHaveBeenCalledWith({ selectedIds: [], text: '', recordingId: 91 })
+  })
+  it('a recording of the sitting before is neither shown nor made the answer', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } }
+    const onChange = vi.fn()
+    card(q, onChange, undefined, undefined, false, undefined, '2026-12-20T10:00:01Z')   // RESULT was made at 10:00:00
+    await waitFor(() => expect(calls.some((c) => c.url === `${BASE}91/`)).toBe(true))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(document.querySelector('[data-speaking-result]')).toBeNull()
+    expect(document.querySelector('[data-speaking-recorder]')).toBeTruthy()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+  it('a recording of the sitting before that already became the answer is taken out of it', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    const onChange = vi.fn()
+    card(QUESTION, onChange, undefined, undefined, false, undefined, '2026-12-20T10:00:01Z', { selectedIds: [], text: '', recordingId: 91 })
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ selectedIds: [], text: '' }))
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+  it('a recording the page finds on load becomes the answer, once; a submitted card changes nothing', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } }
+    const onChange = vi.fn()
+    card(q, onChange)
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1))
+    cleanup()
+    const after = vi.fn()
+    card(q, after, undefined, undefined, true)
+    await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
+    expect(after).not.toHaveBeenCalled()
   })
 })
 
