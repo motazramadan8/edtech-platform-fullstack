@@ -13,6 +13,7 @@ let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
 let rules: Record<string, unknown> = {}; // optional assessment rules (#105)
 let submitExtra: Record<string, unknown> = {}; // overrides of the submit answer
+let refreshFails: false | number | string = false; // the read after the submit fails (the cached exam stays)
 let startResult: unknown = {}; // what the start request resolves with (RTK shape: { data } or { error })
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
@@ -41,7 +42,8 @@ vi.mock("@/services/coursesApi", () => ({
       { placement_id: 2, kind: "assessment", order: 2, item: { id: 10, title: "Quiz" }, children: [] }] }] } }),
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
-    isError: false,
+    isError: refreshFails && submitCalls.length > 0,
+    error: refreshFails && submitCalls.length > 0 ? { status: refreshFails } : undefined,
     data: {
       id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
@@ -81,7 +83,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; refreshFails = false; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -539,8 +541,8 @@ describe("a Speaking question on the current screens (ui_v2 off, or the config r
   it.each([[7, "quiz.speakingSaved"], [null, "quiz.speakingNoRecorder"]])("a running exam can be finished there (recording on the server: %s)", async (latest, note) => {
     rules = { questions: [running(latest)], availability: RESUME };
     render(quiz("v1"));
-    fireEvent.click(screen.getByRole("button", { name: "quiz.speakingContinue" }));
-    fireEvent.click(screen.getByRole("button", { name: /quiz\.start/ }));
+    fireEvent.click(screen.getByRole("button", { name: "quiz.speakingContinue" }));   // straight into the exam: it is running
+    expect(startCalls).toHaveLength(1);
     await act(async () => {});
     expect(screen.getByText(note)).toBeTruthy();
     fireEvent.click(submitButton());
@@ -579,5 +581,30 @@ describe("a Speaking question on the current screens (ui_v2 off, or the config r
     fireEvent.click(screen.getByRole("button", { name: /quiz\.(start|last\.again)/ })); await act(async () => {});
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(1);
+  });
+});
+
+describe("the exam cannot be read again after an accepted submit", () => {
+  const submitted = async (version: "v1" | "v2", status: number | string) => {
+    refreshFails = status;
+    render(quiz(version));
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.start/ })); await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+  };
+  it.each([["v1", "FETCH_ERROR"], ["v2", "FETCH_ERROR"], ["v1", 503], ["v2", 404]] as const)("%s, %s: the result stays, not \"not found\"", async (version, status) => {
+    await submitted(version, status);
+    expect(screen.queryByText("quiz.notFound")).toBeNull();
+    expect(screen.getAllByText(/quiz\.retry/).length).toBeGreaterThan(0);
+  });
+  it("Try again: a network failure does not hide the exam, a refusal does", async () => {
+    await submitted("v2", "FETCH_ERROR");
+    fireEvent.click(screen.getByRole("button", { name: "quiz.retry" }));
+    expect(screen.queryByText("quiz.notFound")).toBeNull();
+    cleanup(); submitCalls.length = 0;
+    await submitted("v2", 404);
+    fireEvent.click(screen.getByRole("button", { name: "quiz.retry" }));
+    expect(screen.getByText("quiz.notFound")).toBeTruthy();
   });
 });

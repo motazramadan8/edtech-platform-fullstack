@@ -848,6 +848,13 @@ export default function AssessmentPage() {
     handleSubmit();
   }
 
+  // The exam is read again after a submit. When that read fails (network, server down) the exam already here stays, and
+  // so does the result: the marks are saved. Only a refusal (locked, expired, gone) closes the page, and never over the
+  // result just given.
+  const status = loadError && "status" in loadError ? loadError.status : null;
+  const refused = typeof status === "number" && status >= 400 && status < 500;
+  const failed = isError && (!assessment || (refused && !submitResult));
+
   if (isLoading && v2) {
     return (
       <DashboardLayout>
@@ -870,11 +877,11 @@ export default function AssessmentPage() {
     );
   }
 
-  if ((isError || !assessment) && (lockedByOf(loadError) || accessExpiredOf(loadError))) {
+  if ((failed || !assessment) && (lockedByOf(loadError) || accessExpiredOf(loadError))) {
     return <DashboardLayout><AccessProblem courseId={cId} error={loadError} v2={v2} /></DashboardLayout>;
   }
 
-  if ((isError || !assessment) && v2) {
+  if ((failed || !assessment) && v2) {
     return (
       <DashboardLayout>
         <EmptyState
@@ -886,7 +893,7 @@ export default function AssessmentPage() {
     );
   }
 
-  if (isError || !assessment) {
+  if (failed || !assessment) {
     return (
       <DashboardLayout>
         <div className="flex flex-col items-center justify-center py-24 border border-dashed border-border rounded-2xl text-muted-foreground">
@@ -914,7 +921,7 @@ export default function AssessmentPage() {
   // the config request failed (lib/uiVersion.ts): such an exam could be started but never answered or submitted, with its
   // timer running. So it is not started at all; one that is already running may be finished without the recorder.
   const speakingNotice = configReady && !v2 && !goOnWithout && questions.some((q) => q.question_type === "SPEAKING")
-    ? <SpeakingBlocked courseId={cId} onContinue={assessment.availability?.can_resume ? () => setGoOnWithout(true) : undefined} />
+    ? <SpeakingBlocked courseId={cId} onContinue={assessment.availability?.can_resume ? () => { setGoOnWithout(true); handleStart(); } : undefined} />
     : null;
 
   if (v2) {
