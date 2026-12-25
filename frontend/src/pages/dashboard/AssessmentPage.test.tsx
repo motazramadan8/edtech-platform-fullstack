@@ -313,7 +313,7 @@ describe("exam answers survive a reload", () => {
     expect(sentAnswers()).toEqual(answerA);
   });
 
-  it("a new start (after the grace) does not restore old answers, and drops them", async () => {
+  it("a new start (after the grace) does not restore old answers, and does not delete them either", async () => {
     fake();
     timeLimit = 10;
     startResult = serverStart(10, T0 + 60_000);
@@ -325,7 +325,8 @@ describe("exam answers survive a reload", () => {
     expect(screen.getByText("10:00")).toBeInTheDocument();
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(0); // nothing is answered in this start
-    expect(drafts()).toEqual([`examDraft:1:3:10:${iso(T1)}`]);
+    expect(drafts().sort()).toEqual([`examDraft:1:3:10:${iso(T0)}`, `examDraft:1:3:10:${iso(T1)}`]);
+    expect(JSON.parse(localStorage.getItem(`examDraft:1:3:10:${iso(T0)}`)!).answers[1].selectedIds).toEqual([11]);
   });
 
   it("a successful submit clears the saved answers", async () => {

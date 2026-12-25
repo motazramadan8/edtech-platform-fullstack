@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearExamDrafts, examDraftKey, loadExamDraft, pruneExamDrafts, saveExamDraft } from './examDraft'
+import { clearExamDrafts, examDraftKey, loadExamDraft, pruneExamDrafts, saveExamDraft, type DraftAnswer } from './examDraft'
 import { clearLocalSession, logout } from './session'
 
 const scope = { userId: 1, courseId: 3, assessmentId: 10 }
@@ -24,7 +24,20 @@ describe('exam drafts (answers that survive a reload)', () => {
     expect(loadExamDraft('examDraft:missing')).toBeNull()
   })
 
-  it('a new start drops the older copies of the same exam only', () => {
+  it('a new start keeps an older copy that holds an answer, and drops one with none', () => {
+    const cur = examDraftKey(scope, 'Z')
+    const save = (start: string, answer: DraftAnswer) => saveExamDraft(examDraftKey(scope, start), { answers: { 1: answer }, marked: { 1: true } })
+    save('choice', { selectedIds: [11], text: '' })
+    save('text', { selectedIds: [], text: 'x' })
+    save('recording', { selectedIds: [], text: '', recordingId: 5 })
+    save('blank', { selectedIds: [], text: '  ' })
+    localStorage.setItem(examDraftKey(scope, 'broken'), '{not json')
+    pruneExamDrafts(scope, cur)
+    expect(Object.keys(localStorage).sort()).toEqual(['choice', 'recording', 'text'].map((s) => examDraftKey(scope, s)))
+    expect(loadExamDraft(examDraftKey(scope, 'choice'))?.answers[1].selectedIds).toEqual([11])
+  })
+
+  it('a new start drops the older empty copies of the same exam only', () => {
     const old = examDraftKey(scope, 'A')
     const cur = examDraftKey(scope, 'B')
     const other = examDraftKey({ ...scope, assessmentId: 11 }, 'A')
