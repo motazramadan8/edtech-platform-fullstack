@@ -1,6 +1,8 @@
 """The separate "Interactive questions" category. Reads only CheckpointAttempt: it never touches an exam total."""
 from collections import OrderedDict
 
+from courses.question_types import SPEAKING
+
 from .models import CheckpointAttempt, LectureCheckpoint
 from .services import completes
 
@@ -49,6 +51,8 @@ def results_for_lecture(lecture):
     rows = []
     for cp in LectureCheckpoint.objects.filter(lecture=lecture).select_related('question').order_by('at_seconds', 'id'):
         attempts = list(cp.attempts.values_list('user_id', 'attempt_number', 'is_correct'))
+        if cp.question.question_type == SPEAKING and not attempts:
+            continue   # from before Speaking was refused in videos: no student is asked it, so nobody is missing
         users = {u for u, _, _ in attempts}
         first = [ok for _, n, ok in attempts if n == 1]
         done = {u for u, _, ok in attempts if completes(cp.on_wrong, ok)}
