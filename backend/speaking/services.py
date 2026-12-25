@@ -312,7 +312,7 @@ def send(sa, client, data=None):
                         reference_text=config.reference_text, language=config.language,
                         criteria=config.criteria_points)
     _apply_remote(sa, out, config)
-    sa.save()
+    _store(sa)
     return True
 
 
@@ -380,6 +380,27 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
     return sa, created
 
 
+def _exam_attempt_id(sa):
+    return SpeakingAttempt.objects.filter(pk=sa.pk).values_list('exam_attempt_id', flat=True).first()
+
+
+def _store(sa):
+    """Save the service's answer and, when the recording is an exam's answer, its marks. The exam attempt is locked before the
+    recording, like staff grading and speaking.heal do. The student may submit the exam while the service is being asked:
+    the link is read again on both sides of the save and never written here, so no result is left without its marks."""
+    from courses.models import AssessmentAttempt
+    with transaction.atomic():
+        sa.exam_attempt_id = _exam_attempt_id(sa)
+        if sa.exam_attempt_id is not None:
+            AssessmentAttempt.objects.select_for_update().filter(pk=sa.exam_attempt_id).first()
+        sa.save(update_fields=['remote_id', 'status', 'result', 'error', 'recording_seconds', 'audio_path', 'updated_at'])
+        settle(sa)
+        linked = _exam_attempt_id(sa)   # the save waited for a submit that was linking this recording
+    if linked != sa.exam_attempt_id:
+        sa.exam_attempt_id = linked
+        settle(sa)
+
+
 def refresh(sa, client=None):
     """Ask the service about a pending attempt (idempotent). Returns True when it changed."""
     if sa.status != STATUS_PENDING or not sa.remote_id or backing_off(sa):
@@ -397,9 +418,7 @@ def refresh(sa, client=None):
         if sa.error != error:
             sa.save(update_fields=['error', 'updated_at'])   # updated_at: when the wait begins
         return False
-    sa.save()
-    if sa.status == STATUS_READY:
-        settle(sa)
+    _store(sa)
     return True
 
 
@@ -416,15 +435,17 @@ def refresh_pending(limit=200, client=None):
             except reviewer.QuotaExhausted:
                 sa.status, sa.error = STATUS_FAILED, 'minutes_used_up'
                 drop_audio(sa)
-                sa.save()
+                sa.save(update_fields=['status', 'error', 'audio_path', 'updated_at'])
             except reviewer.AudioRejected as exc:
                 sa.status, sa.error = STATUS_FAILED, f'audio_rejected_{exc.status}'
                 drop_audio(sa)
-                sa.save()
+                sa.save(update_fields=['status', 'error', 'audio_path', 'updated_at'])
             except reviewer.ReviewerError as exc:
                 if exc.transient or str(exc) in ('status 401', 'status 403'):
                     break   # the service is down or the key is wrong: every row would fail alike, try next run
                 logger.warning('speaking recording %s skipped by sync: %s', sa.pk, exc)   # one bad row never blocks the rest
+            except DatabaseError:
+                logger.exception('speaking recording %s could not be saved', sa.pk)
     for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING).exclude(remote_id='').order_by('id').iterator():
         if backing_off(sa):
             continue   # not counted: many of these never keep newer recordings waiting
@@ -432,8 +453,7 @@ def refresh_pending(limit=200, client=None):
             break
         checked += 1
         try:
-            with transaction.atomic():
-                changed += bool(refresh(sa, client))
+            changed += bool(refresh(sa, client))
         except DatabaseError:   # one recording that cannot be saved never keeps the others waiting
             logger.exception('speaking recording %s could not be saved', sa.pk)
     # audio of finished recordings goes (ready ones are dropped on arrival; failed ones after a week)
@@ -592,7 +612,7 @@ def settle_after_submit(attempt, plan):
     for rec, sa, outcome in plan:
         if sa is not None:
             SpeakingAttempt.objects.filter(pk=sa.pk).update(exam_attempt=attempt)
-            sa.exam_attempt = attempt
+            sa.refresh_from_db()   # its result may have arrived since the submit began
             if sa.status == STATUS_READY:
                 settle(sa, finalize=False)
         elif outcome in (POLICY_REMOVE, POLICY_ZERO, 'skipped'):

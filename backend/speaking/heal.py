@@ -39,23 +39,32 @@ def _exam(sa):
 SAME_MOMENT = timedelta(minutes=1)
 
 
+def _written_by_nobody(sa, attempt, review):
+    """`reviewed_by` is also empty when the staff account was deleted since. A mark that no person gave has no points of a
+    teacher and was written at one moment: when the result came in, or at the submit if that was later."""
+    written = max(sa.updated_at, attempt.submitted_at) if sa is not None else attempt.submitted_at
+    return (review.reviewed_by_id is None and not (sa is not None and sa.override_points)
+            and abs(review.updated_at - written) <= SAME_MOMENT)
+
+
 def _marked_by_a_person(sa, attempt, review):
-    """`reviewed_by` is also empty when the staff account was deleted since. The fault wrote a bare 0 at one moment: when the
-    result came in, or at the submit if that was later. Any other mark, comment, points or moment is a person's."""
-    written = max(sa.updated_at, attempt.submitted_at)
-    return (review.reviewed_by_id is not None or review.marks_awarded != 0 or bool(review.feedback)
-            or bool(sa.override_points) or abs(review.updated_at - written) > SAME_MOMENT)
+    """The fault's mark is a bare 0; any other mark or a comment is a person's."""
+    return review.marks_awarded != 0 or bool(review.feedback) or not _written_by_nobody(sa, attempt, review)
 
 
 def _confirmed_by_a_person(attempt):
-    """The same for the exam's grade: nobody but a person comments, marks another kind of question, or confirms the grade
-    later than the last mark was written."""
+    """The same for the exam's grade: only a person comments, marks another kind of question, marks a speaking question at
+    another moment than its recording's, or confirms the grade later than the last mark was written."""
     if attempt.reviewed_by_id is not None or attempt.teacher_feedback:
         return True
     reviews = list(attempt.answer_reviews.all())
-    spoken = {r.get('id') for r in attempt.answers or [] if isinstance(r, dict) and r.get('type') == services.SPEAKING}
-    if any(r.reviewed_by_id is None and r.question_id not in spoken for r in reviews):
-        return True
+    spoken = {r.get('id'): (r.get('speaking') or {}).get('recording_id') for r in attempt.answers or []
+              if isinstance(r, dict) and r.get('type') == services.SPEAKING}
+    recordings = SpeakingAttempt.objects.in_bulk([pk for pk in spoken.values() if pk])
+    for r in reviews:
+        if r.reviewed_by_id is None and (r.question_id not in spoken or not _written_by_nobody(
+                recordings.get(spoken[r.question_id]), attempt, r)):
+            return True
     return attempt.reviewed_at is None or attempt.reviewed_at - max(r.updated_at for r in reviews) > SAME_MOMENT
 
 

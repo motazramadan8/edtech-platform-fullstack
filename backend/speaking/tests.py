@@ -560,6 +560,45 @@ class ExamSubmitTests(_Base):
             'answers': [{'question_id': self.q.pk, 'criteria_points': {'accuracy': '9'}}]}, format='json')
         self.assertEqual(bad.status_code, 400)
 
+    def test_a_result_that_arrives_during_the_submit_still_gives_its_marks(self):
+        sa = self.ready_recording()
+        self.fake.finish(sa.attempt_key)
+        real, asked = self.fake.get_assessment, []
+
+        def submitted_meanwhile(remote_id):
+            asked.append(remote_id)
+            if len(asked) == 1:
+                self.assertEqual(self.submit(sa.pk).status_code, 201)
+            return real(remote_id)
+        with mock.patch.object(self.fake, 'get_assessment', submitted_meanwhile):
+            services.refresh(sa, self.fake)
+        attempt = AssessmentAttempt.objects.get()
+        self.assertEqual(SpeakingAttempt.objects.get().exam_attempt_id, attempt.pk)
+        self.assertEqual((attempt.review_status, attempt.final_marks), ('REVIEWED', Decimal('5.40')))
+
+    def test_a_result_that_arrived_after_the_submit_read_the_recording(self):
+        sa = self.ready_recording()
+        self.fake.finish(sa.attempt_key)
+        real = services.prepare_records
+
+        def ready_meanwhile(*args):
+            plan = real(*args)
+            services.refresh(SpeakingAttempt.objects.get(), self.fake)
+            return plan
+        with mock.patch.object(services, 'prepare_records', ready_meanwhile):
+            self.submit(sa.pk)
+        attempt = AssessmentAttempt.objects.get()
+        self.assertEqual((attempt.review_status, attempt.final_marks), ('REVIEWED', Decimal('5.40')))
+
+    def test_a_resent_recording_that_is_already_scored_gives_its_marks(self):
+        self.fake.fail_with = reviewer.ReviewerError('status 500')
+        sa = self.ready_recording()
+        self.submit(sa.pk)
+        self.fake.fail_with, self.fake.auto_done = None, True   # the service had it all along
+        self.assertEqual(services.refresh_pending()[2], 1)
+        attempt = AssessmentAttempt.objects.get()
+        self.assertEqual((attempt.review_status, attempt.final_marks), ('REVIEWED', Decimal('5.40')))
+
     def test_failed_recording_waits_for_the_teacher(self):
         sa = self.ready_recording()
         self.submit(sa.pk)
@@ -1125,6 +1164,17 @@ class HealZeroResultsTests(_Base):
         AssessmentAttempt.objects.update(reviewed_at=self.attempt.reviewed_at)
         AnswerReview.objects.create(attempt=self.attempt, question_id=self.mcq.pk, marks_awarded=1)
         SpeakingAttempt.objects.update(result=dict(self.ZERO))
+        self.untouched('check it by hand')
+
+    def test_a_deleted_teachers_mark_on_the_other_speaking_question_confirms_the_grade(self):
+        other = SpeakingAttempt.objects.create(user=self.student, course=self.course, assessment=self.exam, question_id=999,
+                                               attempt_no=1, attempt_key='other', status='ready', remote_id='gone',
+                                               result=dict(self.ZERO), exam_attempt=self.attempt)
+        later = timezone.now() + timedelta(hours=5)
+        AssessmentAttempt.objects.update(reviewed_at=later, answers=[*self.attempt.answers, {
+            'id': 999, 'type': 'SPEAKING', 'marks': '6.00', 'is_correct': None, 'speaking': {'recording_id': other.pk}}])
+        review = AnswerReview.objects.create(attempt=self.attempt, question_id=999, marks_awarded=5)
+        AnswerReview.objects.filter(pk=review.pk).update(updated_at=later)
         self.untouched('check it by hand')
 
     def test_the_fault_long_ago_with_the_result_ready_before_the_submit_is_healed(self):
