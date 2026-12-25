@@ -391,8 +391,7 @@ def demo_mode():
 
 class DemoVStreamClient(FakeVStreamClient):
     """LOCAL DEMO ONLY (the factory returns it just when demo_mode() is true). Deterministic and offline: an
-    "upload" is ready at once, the TUS url points at a local stub route (`/api/vstream/demo-tus/<uuid>/`, built by a
-    later PR), the library holds a few canned videos. It talks to nothing and holds no secret."""
+    "upload" is ready once the local stub route (`/api/vstream/demo-tus/<uuid>/`) received all of it, the library holds a few canned videos. It talks to nothing and holds no secret."""
 
     def __init__(self):
         super().__init__(library_uuid='00000000-0000-4000-8000-00000000de30', webhook_secret='whsec_demo',
@@ -404,12 +403,36 @@ class DemoVStreamClient(FakeVStreamClient):
             self.videos[vid] = {'uuid': vid, 'title': title, 'status': status, 'progress': progress,
                                 'failed_reason': reason, 'duration_seconds': dur, 'size_bytes': 50_000_000, 'drm_enabled': None}
 
+    @staticmethod
+    def _cache_key(video_uuid):
+        return f'vstream:demo-video:{video_uuid}'
+
     def create_upload_session(self, *, title, original_filename, size_bytes, checksum_sha256=None):
-        out = super().create_upload_session(title=title, original_filename=original_filename, size_bytes=size_bytes)
-        vid = out['video']['uuid']
-        self.finish(vid, duration_seconds=300)
-        out['tus_upload_url'] = f'/api/vstream/demo-tus/{vid}/'
-        return out
+        """The factory makes a new Demo client per call, so an upload lives in the cache, under a random uuid."""
+        from django.core.cache import cache
+        self._enter('create_upload_session', title, original_filename, size_bytes)
+        if size_bytes <= 0:
+            raise Rejected('size', status=422)
+        vid = str(uuid.uuid4())
+        cache.set(self._cache_key(vid), {'title': title, 'size_bytes': size_bytes}, timeout=86400)
+        return {'video': {'uuid': vid}, 'tus_upload_url': f'/api/vstream/demo-tus/{vid}/',
+                'tus_metadata': {'filename': original_filename}}
+
+    def _video(self, video_uuid):
+        """An uploaded video is ready as soon as the stub route received all of it."""
+        from django.core.cache import cache
+        kept = None if video_uuid in self.videos else cache.get(self._cache_key(video_uuid))
+        if kept:
+            done = cache.get(f'vstream:demo-tus:{video_uuid}', 0) >= kept['size_bytes']
+            self.videos[video_uuid] = {'uuid': video_uuid, **kept, 'status': 'active' if done else 'uploading',
+                                       'progress': 100 if done else 0, 'failed_reason': '',
+                                       'duration_seconds': 300 if done else None, 'drm_enabled': None}
+        return super()._video(video_uuid)
+
+    def delete_video(self, video_uuid):
+        from django.core.cache import cache
+        super().delete_video(video_uuid)
+        cache.set(self._cache_key(video_uuid), None)
 
     def analytics(self):
         self._enter('analytics')

@@ -116,6 +116,8 @@ def home_extras(user, courses, monday):
 
     - first_name: for the greeting.
     - continue_lecture: the lecture opened last, in a course the student can still open, still in that course.
+    - continue_course_id: the course the home names next to it: that lecture's, else the open course used last. Never an
+      expired one: `courses` still lists those (their progress is kept), and the home must not say "continue" to them.
     - todo: up to TODO_LIMIT exams / quizzes of those courses the student has not attempted yet, the most
       recently opened course first ("المطلوب منك"; due dates come with the assessment rules, plan PR 7).
     - study_minutes_week: minutes of the study sessions that started this week (Monday, local time).
@@ -156,6 +158,9 @@ def home_extras(user, courses, monday):
                                 'lecture_id': row.lecture_id, 'title': row.lecture.title}
             break
 
+    used = [c for c in courses if c['course_id'] in allowed and c['last_accessed']]
+    last_open = max(used, key=lambda c: c['last_accessed'])['course_id'] if used else None
+
     def todo_items():
         attempted = set(AssessmentAttempt.objects.filter(user=user).values_list('assessment_id', flat=True))
         pending = {cid: reach[cid].assessments - attempted for cid in open_ids}
@@ -187,6 +192,7 @@ def home_extras(user, courses, monday):
     return {
         'first_name': first_name,
         'continue_lecture': continue_lecture,
+        'continue_course_id': continue_lecture['course_id'] if continue_lecture else last_open,
         **module_fields('exams', todo=todo_items),  # exams and quizzes: left out while the exams module is OFF
         # behaviour sessions: left out while student_tracking (key and behavior_tracking flag) is OFF
         **module_fields('student_tracking', study_minutes_week=study_minutes_week),

@@ -181,6 +181,8 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
             <Field label={t("library.videoSource")}>
               <select className="ce-input" value={source} onChange={(e) => setSource(e.target.value as typeof source)}>
                 <option value="NONE">{t("library.noVideo")}</option><option value="EXTERNAL">{t("library.externalUrl")}</option><option value="UPLOAD">{t("library.uploadedFile")}</option>
+                {/* uploaded in the studio; offered here only to keep it */}
+                {lecture?.video_source === "VSTREAM" && <option value="VSTREAM">{t("courseBuilderV2.videoSource.VSTREAM")}</option>}
               </select>
             </Field>
             {source === "EXTERNAL" && <Field label={t("library.videoUrl")}><input className="ce-input" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} /></Field>}
