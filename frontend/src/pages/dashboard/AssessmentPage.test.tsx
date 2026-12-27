@@ -72,7 +72,7 @@ const startTimed = async () => { start(); await act(async () => { await Promise.
 const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 
-beforeEach(() => { submitCalls.length = 0; failWith = null; readFails = null; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
+beforeEach(() => { localStorage.clear(); submitCalls.length = 0; failWith = null; readFails = null; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("the exam waits for the server config", () => {

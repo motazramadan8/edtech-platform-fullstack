@@ -15,6 +15,8 @@ import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
 import { agreeSittingKey, openSittingKey, sentSittingKey, type SittingKey } from "@/lib/sittingKey";
+import { dropUnsent, keepUnsent, type UnsentSubmit } from "@/lib/unsentExam";
+import { settles, useUnsentSubmit, type UnsentState } from "./useUnsentSubmit";
 import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
 import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
@@ -468,6 +470,22 @@ function QuestionCard({
   );
 }
 
+/** What became of the answers of the sitting before (lib/unsentExam.ts), on the start screen of both designs. */
+function UnsentNote({ unsent }: { unsent: NonNullable<UnsentState> }) {
+  const { t } = useTranslation();
+  return (
+    <p data-unsent={unsent.kind} role={unsent.kind === "refused" || unsent.kind === "held" ? "alert" : "status"} className="m-0">
+      {t(`quiz.unsent.${unsent.kind}`)}
+      {(unsent.kind === "refused" || unsent.kind === "held") && unsent.message ? <> <bdi>{unsent.message}</bdi></> : null}
+      {(unsent.kind === "retrying" || unsent.kind === "held") && (
+        <> <button type="button" data-send-now disabled={unsent.busy} onClick={unsent.sendNow} className="font-bold underline cursor-pointer disabled:cursor-default disabled:opacity-60">
+          {unsent.busy ? t('quiz.sendingNow') : t('quiz.sendNow')}
+        </button></>
+      )}
+    </p>
+  );
+}
+
 // ── Start Screen ──────────────────────────────────────────────────────────────
 
 function StartScreen({
@@ -483,6 +501,8 @@ function StartScreen({
   notice,
   starting,
   startFailed,
+  unsent,
+  unsentWaits,
   onStart,
 }: {
   title: string;
@@ -502,6 +522,9 @@ function StartScreen({
   /** a timed exam opens only when the server confirmed its start: waiting for it, or it could not be reached */
   starting?: boolean;
   startFailed?: boolean;
+  /** the answers of the sitting before, not sent yet or just sent; nothing starts while they wait */
+  unsent?: ReactNode;
+  unsentWaits?: boolean;
   onStart: () => void;
 }) {
   const isExam = type === "EXAM";
@@ -565,10 +588,11 @@ function StartScreen({
       {blocked && lastAttempt && !refusal && <p className="text-xs text-muted-foreground">{t('quiz.blocked.attemptsUsedUp')}</p>}
       {refusal && <p data-start-refused role="alert" className="text-sm font-semibold text-[var(--status-bad)]">{refusal}</p>}
       {startFailed && !refusal && <p data-start-failed role="alert" className="text-sm font-semibold text-[var(--status-bad)]">{t('quiz.startFailed')}</p>}
+      {unsent && <div className="w-full rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-foreground">{unsent}</div>}
       {notice ?? <button
         onClick={onStart}
         aria-busy={starting}
-        disabled={blocked || !!refusal || starting}
+        disabled={blocked || !!refusal || starting || unsentWaits}
         className="w-full py-3.5 rounded-xl bg-atlantic text-concrete-white font-bold text-base hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {starting ? t('quiz.starting') : startFailed ? t('quiz.startAgain') : lastAttempt ? t('quiz.last.again') : t('quiz.start')}
@@ -750,13 +774,18 @@ export default function AssessmentPage() {
     }
     agreeOnKey();
     if (sitting.current) sentSittingKey(sitting.current.scope, sitting.current.key);
+    const body: UnsentSubmit = {
+      duration_seconds: duration, answers: payload,
+      ...(startedAt ? { started_at: startedAt } : {}),
+      ...(sitting.current ? { sitting_key: sitting.current.key.key } : {}),
+    };
+    // The time is up: these answers are final. Kept until the server took or refused them, also over a reload.
+    const scope = sitting.current?.scope;
+    if (expired && scope) keepUnsent(scope, body);
     try {
       // The server grades and returns the review; nothing is graded in the browser.
-      const res = await submitAssessment({
-        courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload,
-        ...(startedAt ? { started_at: startedAt } : {}),
-        ...(sitting.current ? { sitting_key: sitting.current.key.key } : {}),
-      }).unwrap();
+      const res = await submitAssessment({ courseId: cId, assessmentId: aId, ...body }).unwrap();
+      if (scope) dropUnsent(scope, body);
       if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
       setDraftKey(null);
       setSendFail(null);
@@ -765,6 +794,7 @@ export default function AssessmentPage() {
       setSentRecordings((prev) => [...prev, ...[...named, ...Object.values(answers).map((a) => a.recordingId)].filter((id) => id != null)]);
       setPhase("submitted");
     } catch (error) {
+      if (scope && settles(error)) dropUnsent(scope, body);
       setSendFail((before) => sendProblem(error, before, expired));
     } finally {
       setSubmitting(false);
@@ -780,6 +810,12 @@ export default function AssessmentPage() {
     saveExamDraft(draftKey, { answers, marked });
   }, [phase, draftKey, answers, marked]);
 
+  // Answers of an earlier visit whose time ended before they reached the server: sent first, before a new start.
+  const sendUnsent = useCallback((body: UnsentSubmit) => submitAssessment({ courseId: cId, assessmentId: aId, ...body }).unwrap(), [submitAssessment, cId, aId]);
+  const unsent = useUnsentSubmit({ userId: me?.id ?? storedUserId() ?? "", courseId: cId, assessmentId: aId },
+    phase === "start" && !starting && configReady && !isLoading, sendUnsent);
+  const unsentWaits = unsent?.kind === "sending" || unsent?.kind === "retrying";
+
   // Timer expiry force-submits regardless of completion, as a timer callback (next tick), not synchronously inside the
   // effect; handleSubmit's own `submitting` guard prevents a double submit. When it fails, the wait before the next try
   // grows, and a refusal ends it: never one request after another (a whole class's time ends in the same second).
@@ -792,7 +828,7 @@ export default function AssessmentPage() {
 
   function handleStart() {
     if (!configReady) return;
-    if (starting) return;
+    if (starting || unsentWaits) return;
     const waits = !!timeLimitSeconds;   // opened by openSitting, once the server confirmed the start
     setStarting(waits);
     setStartFailed(false);
@@ -1055,6 +1091,8 @@ export default function AssessmentPage() {
               attemptsLeft={assessment.availability?.attempts_left}
               starting={starting}
               startFailed={startFailed}
+              unsent={unsent ? <UnsentNote unsent={unsent} /> : null}
+              unsentWaits={unsentWaits}
               onStart={handleStart}
             />
           )}
@@ -1163,6 +1201,8 @@ export default function AssessmentPage() {
           notice={speakingNotice}
           starting={starting}
           startFailed={startFailed}
+          unsent={unsent ? <UnsentNote unsent={unsent} /> : null}
+          unsentWaits={unsentWaits}
           onStart={handleStart}
         />
       )}

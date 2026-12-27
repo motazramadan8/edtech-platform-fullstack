@@ -339,7 +339,9 @@ def submit_attempt(*, user, assessment, course, data):
             return done
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
-        start = _open_starts(user, assessment, course).select_for_update().first()
+        # The one this submit names, if it is still open: answers sent long after their time must not take a newer sitting.
+        opens = _open_starts(user, assessment, course).select_for_update()
+        start = (opens.filter(started_at=claimed).first() if claimed is not None else None) or opens.first()
         from .assessment_rules import ATTEMPTS_USED_UP, attempts_used, start_refusal
         if assessment.max_attempts:
             # The student's row is locked: two tabs (or an old expired start reused after a newer one) cannot both pass.

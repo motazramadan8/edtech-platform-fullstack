@@ -91,7 +91,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; failWith = null; readFails = null; startCalls.length = 0; confirmed.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; refreshFails = false; });
+beforeEach(() => { localStorage.clear(); submitCalls.length = 0; failWith = null; readFails = null; startCalls.length = 0; confirmed.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; refreshFails = false; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -804,5 +804,116 @@ describe("a failing auto submit is not repeated without a pause", { timeout: 20_
     expect(screen.getByText(/^bad/)).toBeInTheDocument();
     for (let i = 0; i < 61; i++) await pass(1000);
     expect(submitCalls).toHaveLength(2);
+  });
+});
+
+/* The time ended, the answers did not get through, and the student reloads: a new start would be a new sitting. */
+describe.each(["v1", "v2"] as const)("answers left behind by an earlier visit go out before a new start (%s)", (version) => {
+  const LEFT = { duration_seconds: 60, answers: { 1: { selected_choice_ids: [12], text_answer: "" } }, started_at: "2026-12-24T09:00:00Z", sitting_key: "a".repeat(32) };
+  const NAME = "examUnsent:1:3:10";
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const note = () => document.querySelector("[data-unsent]")?.getAttribute("data-unsent") ?? null;
+  const startButton = () => screen.getByRole("button", { name: "quiz.start" });
+  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(Math, "random").mockReturnValue(0); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("a time-up submit that did not get through is kept, and sent as it was after a reload", async () => {
+    failWith = { status: "FETCH_ERROR" };
+    timeLimit = 1;
+    startResult = OPENED;
+    const page = render(quiz(version));
+    start(); await pass(0);
+    answer();
+    for (let i = 0; i < 61; i++) await pass(1000);
+    expect(submitCalls.length).toBeGreaterThan(0);
+    page.unmount();
+    const first = submitCalls[0];
+    submitCalls.length = 0;
+    failWith = null;
+    render(quiz(version)); await pass(0);
+    expect(submitCalls).toEqual([first]);
+    expect(startButton()).toBeDisabled();
+    await act(async () => { releaseSubmit(); });
+    expect(note()).toBe("sent");
+    expect(localStorage.getItem(NAME)).toBeNull();
+    expect(startButton()).toBeEnabled();
+    await pass(120_000);
+    expect(submitCalls).toHaveLength(1);
+  });
+  it("keeps trying with the same waits; send now does not wait; nothing starts meanwhile", async () => {
+    localStorage.setItem(NAME, JSON.stringify(LEFT));
+    failWith = { status: 503 };
+    render(quiz(version)); await pass(0);
+    expect(submitCalls).toHaveLength(1);
+    expect(note()).toBe("retrying");
+    fireEvent.click(startButton());
+    expect(startCalls).toEqual([]);
+    await pass(2100); expect(submitCalls).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "quiz.sendNow" })); await pass(0);
+    expect(submitCalls).toHaveLength(3);
+    expect(JSON.parse(localStorage.getItem(NAME)!)).toEqual(LEFT);
+  });
+  it("a refusal is final: the server's reason, and the exam can be started", async () => {
+    localStorage.setItem(NAME, JSON.stringify(LEFT));
+    failWith = { status: 403, data: { detail: "closed now", code: "closed" } };
+    render(quiz(version)); await pass(0);
+    expect(note()).toBe("refused");
+    expect(screen.getByText("closed now")).toBeInTheDocument();
+    expect(localStorage.getItem(NAME)).toBeNull();
+    expect(startButton()).toBeEnabled();
+    await pass(120_000); expect(submitCalls).toHaveLength(1);
+  });
+  const PASSING = [
+    ["signed out", { status: 401 }], ["service paused", { status: 403, data: { detail: "paused", code: "service_suspended" } }],
+    ["exams off, or hidden", { status: 404, data: { detail: "x" } }], ["access ended", { status: 403, data: { detail: "x", code: "access_expired" } }],
+    ["a proxy", { status: 403, data: "<html>" }],
+  ] as const;
+  it.each(PASSING)("%s: kept, not asked again by itself, and it goes out on the next visit", async (_name, error) => {
+    localStorage.setItem(NAME, JSON.stringify(LEFT));
+    failWith = error;
+    const page = render(quiz(version)); await pass(120_000);
+    expect(submitCalls).toHaveLength(1);
+    expect(note()).toBe("held");
+    expect(JSON.parse(localStorage.getItem(NAME)!)).toEqual(LEFT);
+    page.unmount();
+    failWith = null;
+    render(quiz(version)); await pass(0);
+    expect(submitCalls).toHaveLength(2);
+    await act(async () => { releaseSubmit(); });
+    expect(localStorage.getItem(NAME)).toBeNull();
+  });
+  it("two sittings wait: both go out, one after the other", async () => {
+    const later = { ...LEFT, started_at: undefined, sitting_key: "f".repeat(32) };
+    localStorage.setItem(NAME, JSON.stringify(LEFT));
+    localStorage.setItem(`${NAME}:${later.sitting_key}`, JSON.stringify(later));
+    render(quiz(version)); await pass(0);
+    expect(submitCalls).toHaveLength(1);
+    await act(async () => { releaseSubmit(); }); await pass(0);
+    expect(submitCalls).toHaveLength(2);
+    expect(submitCalls[1]).toMatchObject({ sitting_key: later.sitting_key });
+    await act(async () => { releaseSubmit(); }); await pass(120_000);
+    expect(submitCalls).toHaveLength(2);
+    expect(note()).toBe("sent");
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("examUnsent:"))).toEqual([]);
+  });
+  it.each(PASSING)("%s when the time ends: the exam stops asking and the answers stay", async (_name, error) => {
+    failWith = error;
+    timeLimit = 1;
+    startResult = OPENED;
+    render(quiz(version));
+    start(); await pass(0);
+    answer();
+    for (let i = 0; i < 61; i++) await pass(1000);
+    await pass(120_000);
+    expect(submitCalls).toHaveLength(1);
+    expect(localStorage.getItem(NAME)).not.toBeNull();
+  });
+  it("sends nothing of another student or another exam", async () => {
+    localStorage.setItem("examUnsent:2:3:10", JSON.stringify(LEFT));
+    localStorage.setItem("examUnsent:1:3:11", JSON.stringify(LEFT));
+    render(quiz(version)); await pass(1000);
+    expect(submitCalls).toEqual([]);
+    expect(note()).toBeNull();
+    expect(startButton()).toBeEnabled();
   });
 });
