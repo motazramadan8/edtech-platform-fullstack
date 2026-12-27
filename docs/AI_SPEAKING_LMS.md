@@ -74,6 +74,10 @@ and its result is in. If the service is down or times out (connect 3 s, read 8 s
 `remote_id` (the student sees "under review"), the exam submit waits for it like an essay (never auto-zero), and `sync_speaking`
 re-sends it with the SAME attempt key. A failed result's audio is removed after 7 days.
 
+A text without a single letter or digit is refused by the service (422 "reference_text has no words"). The question bank
+refuses to save one, shows an older one as "needs fixing", and `python manage.py speaking_check_texts` lists them (read
+only). The student who meets one is told that the question is wrong, and no attempt is used up.
+
 ## Quotas
 The service owns quotas. The staff students list makes ONE bulk call (`GET /v1/students/quota?refs=u1,u2`, assumed) and falls
 back to the last known values; the default allowance is pushed with `set_default_allowance` (isolated, assumed

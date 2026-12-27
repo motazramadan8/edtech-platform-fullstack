@@ -140,6 +140,42 @@ class QuestionBankTests(_Base):
         no_cfg = {'question_type': 'SPEAKING', 'text': 'x'}
         self.assertEqual(self.client.post('/api/dashboard/library/questions/', no_cfg, format='json').status_code, 400)
 
+    def test_a_text_without_a_word_is_refused_and_an_old_one_shows_as_needing_a_fix(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        self.client.force_authenticate(self.superuser)
+        url = '/api/dashboard/library/questions/'
+        points = {'accuracy': '2', 'fluency': '1', 'completeness': '1'}
+        for text, status in (('... !?', 400), ('👍', 400), ('Hi.', 201), ('أهلاً', 201), ('7', 201)):
+            r = self.client.post(url, {'question_type': 'SPEAKING', 'text': 'Say it',
+                                       'speaking': {'reference_text': text, 'criteria_points': points}}, format='json')
+            self.assertEqual(r.status_code, status, (text, r.content))
+        self.assertEqual(r.json()['issues'], [])
+        SpeakingConfig.objects.filter(question_id=r.json()['id']).update(reference_text='...')
+        self.assertEqual(len(self.client.get(f"{url}{r.json()['id']}/").json()['issues']), 1)
+        out = StringIO()
+        call_command('speaking_check_texts', stdout=out)
+        self.assertIn(f"question {r.json()['id']}: in no exam", out.getvalue())
+        self.assertIn('1 speaking question(s) without a word.', out.getvalue())
+
+    def test_more_speaking_questions_cost_the_exam_editor_no_more_queries(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.client.force_authenticate(self.superuser)
+        base = f'/api/dashboard/library/assessments/{self.exam.pk}/'
+
+        def queries(url):
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(self.client.get(url).status_code, 200)
+            return len(ctx)
+        before = [queries(base), queries(f'{base}questions/')]
+        for i in range(4):
+            q = Question.objects.create(question_type='SPEAKING', text=f'More {i}', default_marks=6)
+            SpeakingConfig.objects.create(question=q, reference_text='Good morning', criteria_points=POINTS)
+            AssessmentQuestion.objects.create(assessment=self.exam, question=q, marks=6, order=10 + i)
+        self.assertEqual([queries(base), queries(f'{base}questions/')], before)
+
     def test_course_estimate(self):
         self.client.force_authenticate(self.superuser)
         r = self.client.get(f'/api/dashboard/speaking/courses/{self.course.pk}/estimate/')
@@ -1486,6 +1522,28 @@ class StaffNetworkAndSettingsTests(_Base):
             sa.refresh_from_db()
             self.assertEqual((sa.status, sa.error, sa.audio_path), ('failed', error, ''))
             self.fake.fail_with = None
+
+    def test_a_text_the_service_refuses_is_not_the_recordings_fault(self):
+        self.fake.fail_with = reviewer.TextRejected('no words')
+        r = self.record()
+        self.assertEqual((r.status_code, r.json()['code']), (409, 'question_without_words'))
+        self.assertFalse(SpeakingAttempt.objects.exists())   # no attempt used up
+        self.fake.fail_with = reviewer.ReviewerError('down')
+        self.record()
+        self.fake.fail_with = reviewer.TextRejected('no words')   # accepted during an outage, refused by the later re-send
+        call_command('sync_speaking', stdout=StringIO())
+        sa = SpeakingAttempt.objects.get()
+        self.assertEqual((sa.status, sa.error, sa.audio_path), ('failed', 'question_without_words', ''))
+
+    def test_only_the_no_words_422_is_about_the_text(self):
+        client = reviewer.ReviewerClient('http://x.invalid', 'k')
+        for body, exc in ((b'{"detail": "reference_text has no words"}', reviewer.TextRejected),
+                          (b'{"detail": "audio is not a WAV"}', reviewer.AudioRejected),
+                          (b'{"detail": [{"msg": "field required"}]}', reviewer.AudioRejected)):
+            with mock.patch.object(client._http, 'request', return_value=mock.Mock(status=422, data=body)), \
+                    self.assertRaises(exc):
+                client.submit(audio=b'x', content_type='audio/wav', student_ref='u1', attempt_id='a',
+                              reference_text='.', language='en-US', criteria={})
 
     def test_a_wrong_key_stops_the_batch(self):
         self.fake.fail_with = reviewer.ReviewerError('down')
