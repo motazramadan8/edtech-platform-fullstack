@@ -226,7 +226,7 @@ class LibraryAssessmentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def questions(self, request, pk=None):
         assessment = self.get_object()
-        links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices')
+        links = assessment.assessment_questions.select_related('question__speaking_config').prefetch_related('question__choices')
         return Response(AssessmentQuestionSerializer(links, many=True).data)
 
     @questions.mapping.post

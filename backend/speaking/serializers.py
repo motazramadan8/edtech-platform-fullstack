@@ -2,6 +2,7 @@
 from rest_framework import serializers
 
 from .models import CRITERIA, SpeakingConfig
+from .text import NO_WORDS, has_word
 
 
 class SpeakingConfigSerializer(serializers.ModelSerializer):
@@ -36,4 +37,6 @@ class SpeakingConfigSerializer(serializers.ModelSerializer):
     def validate_reference_text(self, value):
         if not value.strip():
             raise serializers.ValidationError('النص مطلوب.')
+        if not has_word(value):
+            raise serializers.ValidationError(NO_WORDS)
         return value.strip()
