@@ -84,6 +84,34 @@ export function dropUnsent(scope: DraftScope, submit: UnsentSubmit): void {
   }
 }
 
+/** The server cannot use one recording (it belongs to another sitting): the same submit without it, else null. */
+export function withoutRecording(submit: UnsentSubmit, error: unknown): UnsentSubmit | null {
+  const { status, data } = (error && typeof error === 'object' ? error : {}) as { status?: unknown; data?: unknown }
+  const { code, question_id } = (data && typeof data === 'object' ? data : {}) as { code?: unknown; question_id?: unknown }
+  const answer = submit.answers[Number(question_id)]
+  if (status !== 400 || code !== 'bad_recording' || answer?.recording_id === undefined) return null
+  const rest = { ...answer }
+  delete rest.recording_id
+  return { ...submit, answers: { ...submit.answers, [Number(question_id)]: rest } }
+}
+
+/**
+ * Sends a submit whose time is over: nobody can record again, so an unusable recording must not take the other answers with
+ * it. Each round leaves out one recording, so this ends.
+ */
+export async function sendFinal<T>(scope: DraftScope | undefined, submit: UnsentSubmit, send: (body: UnsentSubmit) => Promise<T>): Promise<T> {
+  for (let body = submit; ;) {
+    try {
+      return await send(body)
+    } catch (error) {
+      const rest = withoutRecording(body, error)
+      if (!rest) throw error
+      body = rest
+      if (scope) keepUnsent(scope, body)
+    }
+  }
+}
+
 export function clearUnsent(): void {
   try {
     for (const name of Object.keys(localStorage)) if (name.startsWith(PREFIX)) localStorage.removeItem(name)

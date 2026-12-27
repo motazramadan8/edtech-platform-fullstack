@@ -882,6 +882,15 @@ describe.each(["v1", "v2"] as const)("answers left behind by an earlier visit go
     await act(async () => { releaseSubmit(); });
     expect(localStorage.getItem(NAME)).toBeNull();
   });
+  it("a recording the server cannot use does not take the written answers with it", async () => {
+    const left = { ...LEFT, answers: { ...LEFT.answers, 2: { selected_choice_ids: [], text_answer: "", recording_id: 9 } } };
+    localStorage.setItem(NAME, JSON.stringify(left));
+    failWith = { status: 400, data: { answers: "bad", code: "bad_recording", question_id: "2" } };
+    render(quiz(version)); await pass(0);
+    expect(submitCalls).toHaveLength(2);
+    expect(submitCalls[1]).toMatchObject({ answers: { ...LEFT.answers, 2: { selected_choice_ids: [], text_answer: "" } } });
+    expect((submitCalls[1] as typeof left).answers[2]).not.toHaveProperty("recording_id");
+  });
   it("two sittings wait: both go out, one after the other", async () => {
     const later = { ...LEFT, started_at: undefined, sitting_key: "f".repeat(32) };
     localStorage.setItem(NAME, JSON.stringify(LEFT));

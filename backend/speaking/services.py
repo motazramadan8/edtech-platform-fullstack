@@ -580,6 +580,28 @@ def pool_payload(client):
 
 
 # ── HOOK: exam submit ────────────────────────────────────────────────────────
+def bad_recording(question_id):
+    return SpeakingError('bad_recording', 'التسجيل المختار غير صالح.', 400, question_id=question_id)
+
+
+class TakenMeanwhile(Exception):
+    """The latest recording, which this submit did not name, went to another sitting's submit: choose again."""
+
+
+def refuse_taken(plan):
+    """Under the lock on the student's row: a recording of this plan went to another sitting's submit since it was read. One the
+    page named is refused; for one the server chose itself, `TakenMeanwhile`."""
+    chosen = {sa.pk: (rec['id'], outcome) for rec, sa, outcome in plan if sa is not None}
+    if not chosen:
+        return
+    taken = set(SpeakingAttempt.objects.filter(pk__in=chosen, exam_attempt__isnull=False).values_list('pk', flat=True))
+    for pk, (question_id, outcome) in chosen.items():
+        if pk in taken and outcome == 'named':
+            raise bad_recording(question_id)
+    if taken:
+        raise TakenMeanwhile
+
+
 def prepare_records(user, assessment, result, answers_raw, start=None):
     """HOOK (courses.grading.submit_attempt, before the attempt row is made). For each SPEAKING record: chosen
     recording (`{recording_id}`, default the latest), or the policy when the student has none. Returns a list of
@@ -600,13 +622,13 @@ def prepare_records(user, assessment, result, answers_raw, start=None):
             except (TypeError, ValueError):
                 sa = None
             if sa is None:
-                raise SpeakingError('bad_recording', 'التسجيل المختار غير صالح.', 400)
+                raise bad_recording(rec['id'])
         else:
             own = before_next_start(rows, start) if start is not None else rows
             sa = own.order_by('-attempt_no').first()
         if sa is not None:
             rec['speaking'] = {'recording_id': sa.pk, 'attempt_no': sitting_number(sa, rows)}
-            plan.append((rec, sa, 'recorded'))
+            plan.append((rec, sa, 'latest' if wanted in (None, '') else 'named'))
             continue
         if policy is None:
             policy = SpeakingSettings.load().out_of_minutes_policy
@@ -625,12 +647,16 @@ def prepare_records(user, assessment, result, answers_raw, start=None):
     return plan
 
 
+def link_recordings(attempt, plan):
+    """HOOK (as soon as the AssessmentAttempt exists, under the lock on the student's row): these recordings are its own."""
+    SpeakingAttempt.objects.filter(pk__in=[sa.pk for _, sa, _ in plan if sa is not None]).update(exam_attempt=attempt)
+
+
 def settle_after_submit(attempt, plan):
-    """HOOK (after the AssessmentAttempt exists): link each recording to it, write the marks that are already known
+    """HOOK (after `link_recordings`, outside the lock): write the marks that are already known
     (AnswerReview with reviewed_by=None) and finalize the attempt when nothing is left to review."""
     for rec, sa, outcome in plan:
         if sa is not None:
-            SpeakingAttempt.objects.filter(pk=sa.pk).update(exam_attempt=attempt)
             sa.refresh_from_db()   # its result may have arrived since the submit began
             if sa.status == STATUS_READY:
                 settle(sa, finalize=False)
