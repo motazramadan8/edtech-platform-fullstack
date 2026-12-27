@@ -12,8 +12,8 @@ from reporting_agent import report_schema as rs
 from reporting_agent.hostinfo import HostSampler
 
 HERE = Path(__file__).resolve().parent
-VENDORED_SHA256 = {  # VENDORED.md: control-plane 0b08135
-    'report_schema.py': '2de55d7576a75b6b136b4ce07f641fb474bd74841c68c59c8f13b742756803b7',
+VENDORED_SHA256 = {  # VENDORED.md: control-plane a04eb33
+    'report_schema.py': 'a109e5f4389552ed57d033be055a8ec88b7c743b9cd611cee0ed8eb2f5f54121',
     'schema/report-v1.json': '6a3da8c69ed28e01512b25ae9e4bd79e184f1e8489e87ca5fec22a8f7c46e1c3',
     'schema/report-v2.json': 'cabc4500d5eab0059af26ead85a1ccdd600a13004fa7ec405e0569028b003031',
     'schema/report-v3.json': 'ca95ffe61ad0cf61fa6714962d223e02cfa3c10d3d1186ec32b0a7b4558de5fb',
@@ -133,8 +133,8 @@ class VendoredSchemaTests(unittest.TestCase):
             with self.subTest(name=name):
                 rs.parse((HERE / 'schema' / name).read_bytes())
 
-    def test_the_agent_sends_the_current_version(self):
-        self.assertEqual(rs.SCHEMA, 'edtech-report/4')
+    def test_the_agent_sends_v2_until_the_server_is_told_otherwise(self):
+        self.assertEqual((rs.SCHEMA, ag.DEFAULT_SCHEMA), ('edtech-report/4', 'edtech-report/2'))
 
 
 class HostSamplerTests(unittest.TestCase):
@@ -175,12 +175,29 @@ class BuildReportTests(unittest.TestCase):
         args.update(kw)
         return ag.build_report(**args)
 
+    def test_every_version_is_accepted_by_its_own_schema(self):
+        for schema in rs.SPECS:
+            for stats in (STATS, None, {}):
+                with self.subTest(schema=schema, stats=bool(stats)):
+                    report = self.build(schema=schema, stats=stats)
+                    self.assertEqual(rs.parse(ag.to_wire(report, now=T0, captured=T0, late=False))['schema'], schema)
+
+    def test_v2_by_default_with_nothing_newer_in_it(self):
+        report = self.build()
+        self.assertEqual(report['schema'], 'edtech-report/2')
+        self.assertNotIn('ui', report['release'])
+        self.assertNotIn('paying_students', report['business'])
+
+    def test_orders_that_were_not_counted_are_unknown_in_v4_and_an_empty_list_before(self):
+        stats = dict(STATS, business={k: v for k, v in STATS['business'].items() if k != 'orders'})
+        self.assertIsNone(self.build(stats=stats, schema=rs.SCHEMA)['business']['orders'])
+        self.assertEqual(self.build(stats=stats)['business']['orders'], [])
+
     def test_full_report_is_accepted_by_the_panel_schema(self):
         report = self.build()
         body = ag.to_wire(report, now=T0, captured=T0, late=False)
         rs.parse(body)
         # edtech-report/2 (QUESTIONS §20): the backup-session values are sent as the platform computes them
-        self.assertEqual(report['schema'], 'edtech-report/4')
         self.assertEqual((report['database']['backup_role_dedicated'], report['database']['backup_session_s'],
                           report['database']['backup_overdue']), (True, 40, False))
         self.assertEqual([c['name'] for c in report['containers']], ['django', 'pgdb'])  # no state: left out
@@ -202,7 +219,7 @@ class BuildReportTests(unittest.TestCase):
 
     def test_business_detail(self):
         """edtech-report/4: the detailed figures go through; what was not measured stays null, never [] or 0."""
-        b = self.build()['business']   # a backend from before the figures
+        b = self.build(schema=rs.SCHEMA)['business']   # a backend from before the figures
         self.assertEqual([b[k] for k in ('courses', 'orders_by', 'speaking', 'paying_students')], [None] * 4)
         detail = {
             'active_1d': 3, 'paying_students': 2, 'courses_published': 4, 'enrollments_total': 9, 'enrollments_day': 1,
@@ -227,7 +244,7 @@ class BuildReportTests(unittest.TestCase):
 
     def test_the_screens_are_sent_and_unknown_is_null(self):
         """Since edtech-report/3: which screens the server shows; null when the backend did not say (never a guess)."""
-        self.assertEqual(self.build()['release']['ui'], {'student_v2': True, 'staff_v2': False})
+        self.assertEqual(self.build(schema=rs.SCHEMA_V3)['release']['ui'], {'student_v2': True, 'staff_v2': False})
 
     def test_the_screens_are_two_real_booleans_or_unknown(self):
         self.assertEqual(ag._ui(STATS), {'student_v2': True, 'staff_v2': False})
@@ -278,7 +295,7 @@ class AgentCycleTests(unittest.TestCase):
                     'stats_url': 'http://django:8000/internal/stats/', 'stats_secret': SECRET,
                     'stats_host': 'api.example.com', 'snapshot': str(d / 'snapshot.json'), 'rootfs': str(d),
                     'proc': '/nonexistent', 'sys': '/nonexistent', 'os_release': '/nonexistent',
-                    'state_dir': str(d), 'version': 'v1.4.0'}
+                    'state_dir': str(d), 'version': 'v1.4.0', 'schema': ag.DEFAULT_SCHEMA}
         self.clock, self.sender = Clock(), FakeSender()
 
     def tearDown(self):
@@ -360,6 +377,12 @@ class AgentCycleTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     ENV = {'EDTECH_REPORT_URL': 'https://hooks.example/hooks/report/', 'EDTECH_REPORT_TOKEN': TOKEN,
            'EDTECH_SERVER_ID': SERVER, 'INTERNAL_STATS_SECRET': SECRET}
+
+    def test_the_report_version_is_v2_unless_the_server_names_a_known_one(self):
+        for value, sent in ((None, 'edtech-report/2'), ('', 'edtech-report/2'), ('edtech-report/4', 'edtech-report/4'),
+                            ('edtech-report/9', 'edtech-report/2')):
+            env = dict(self.ENV, **({} if value is None else {'EDTECH_REPORT_SCHEMA': value}))
+            self.assertEqual(ag.config_from_env(env)[0]['schema'], sent, value)
 
     def test_valid(self):
         cfg, missing = ag.config_from_env(self.ENV)
