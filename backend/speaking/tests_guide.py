@@ -131,6 +131,13 @@ class GuideApiTests(_Base):
         self.assertEqual(set(self.client.get(self.url).json()['word_audio']), {'table'})
         self.assertEqual(self.client.delete(f'{url}?word=table').json()['word_audio'], {})
 
+    def test_a_body_that_is_not_an_object_is_refused(self):
+        self.put(rhythm=RHYTHM)
+        for body in ([], [1], 'text', None, {'show_when': 'BEFORE'}):
+            self.assertEqual(self.client.put(self.url, body, format='json').status_code, 400, body)
+        self.assertEqual(self.client.post(f'{self.url}word/', ['table'], format='json').status_code, 400)
+        self.assertEqual(len(self.client.get(self.url).json()['rhythm']['marks']), 4)   # nothing was emptied
+
     def test_who_may_edit(self):
         owner, other = Factory.staff(roles=[ROLE_TEACHER]), Factory.staff(roles=[ROLE_TEACHER])
         Question.objects.filter(pk=self.q.pk).update(created_by=owner)

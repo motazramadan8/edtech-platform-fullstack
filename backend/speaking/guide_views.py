@@ -79,7 +79,8 @@ class GuideView(_GuideView):
     def put(self, request, pk):
         question = self.question(request, pk)
         words = rhythm.split_words(question.speaking_config.reference_text)
-        value, show_when = request.data.get('rhythm', {}), request.data.get('show_when', 'BEFORE')
+        body = request.data if hasattr(request.data, 'get') else {}   # a JSON list or text is not a guide
+        value, show_when = body.get('rhythm'), body.get('show_when', 'BEFORE')
         found = rhythm.errors(value, words)
         if not isinstance(show_when, str) or show_when not in dict(PronunciationGuide.SHOW_CHOICES):
             found.append({'path': 'show_when', 'code': 'wrong_type'})
@@ -140,7 +141,7 @@ class GuideWordView(_GuideView):
 
     def post(self, request, pk):
         question = self.question(request, pk)
-        key = rhythm.word_key(str(request.data.get('word', '')))
+        key = rhythm.word_key(str(request.data.get('word', ''))) if hasattr(request.data, 'get') else ''
         if not key or key not in {rhythm.word_key(w) for w in rhythm.split_words(question.speaking_config.reference_text)}:
             return Response({'code': 'no_such_word', 'detail': 'الكلمة دي مش في نص السؤال.'}, status=400)
         path, seconds, refusal = _store(request, question, WORD_MAX_SECONDS)
