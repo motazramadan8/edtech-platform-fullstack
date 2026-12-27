@@ -6,6 +6,7 @@ filtered by ?course / ?module / ?assessment) are kept for compatibility; their w
 synchronised into ContentPlacement / AssessmentQuestion so both views stay consistent.
 New UI uses the /library/*, /placements/ and /courses/{id}/tree/ endpoints.
 """
+from courses.history import has_student_history
 from courses.question_types import speaking_enabled
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -192,6 +193,10 @@ class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
         enrolled = Enrollment.objects.filter(course=course).count()
         if enrolled:
             return self._blocked(enrolled)
+        if has_student_history(course):   # students were here before: their progress would go with it
+            return Response({'code': 'course_has_history', 'detail': (
+                'لا يمكن حذف هذا الكورس لأن عليه سجل مذاكرة أو امتحانات لطلاب سابقين. يمكنك إخفاء الكورس بدلاً من ذلك.')},
+                status=status.HTTP_409_CONFLICT)
         # Deletes only the course and its root placements — shared library content is untouched.
         from django.db.models import ProtectedError
         try:

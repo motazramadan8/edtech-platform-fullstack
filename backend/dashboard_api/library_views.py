@@ -12,6 +12,7 @@ from accounts.security_log import log_event
 from core.feature_entitlements import is_feature_enabled
 from core.permissions import ContentOwnershipPermission, StaffPermission, can_manage_object
 from courses import tree
+from courses.history import has_student_history
 from courses.question_types import speaking_enabled
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
@@ -116,10 +117,13 @@ class LibraryViewSetMixin:
                 '. أزله من هذه الأماكن أولاً أو عطّله.'
             return conflict(detail, placements=PlacementSerializer(placements, many=True).data,
                             courses=courses, modules=modules)
+        kept = 'لا يمكن حذف هذا العنصر لوجود سجلات مرتبطة به (مثل محاولات الطلاب). يمكنك تعطيله.'
+        if has_student_history(obj):
+            return conflict(kept)
         try:
             obj.delete()
         except ProtectedError:
-            return conflict('لا يمكن حذف هذا العنصر لوجود سجلات مرتبطة به (مثل محاولات الطلاب). يمكنك تعطيله.')
+            return conflict(kept)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get'])
