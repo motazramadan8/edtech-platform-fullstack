@@ -974,6 +974,24 @@
   },
   "speaking": {
     "resultLater": "Your recording arrived and was marked. The result shows together with the answer details.",
+    "guide": {
+      "title": "The correct pronunciation",
+      "playWord": "Hear the word {{word}}",
+      "listen": "Hear the correct pronunciation",
+      "teacherVoice": "In your teacher's voice",
+      "play": "Play the correct pronunciation",
+      "speed": "Playback speed",
+      "audioFailed": "The audio couldn't be played. Check your connection and try again.",
+      "wordNote": "Pronunciation of {{word}}",
+      "mark": {
+        "short_pause": "Short pause",
+        "long_pause": "Longer pause",
+        "link": "Link the two words, no pause",
+        "end": "End of sentence"
+      },
+      "stress": "Stress this syllable",
+      "tapWord": "Tap the word to see how it is said"
+    },
     "badge": "AI Speaking Reviewer",
     "record": "Record",
     "stop": "Stop recording",

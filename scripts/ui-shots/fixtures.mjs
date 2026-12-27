@@ -1048,7 +1048,8 @@ const speakingUsage = (extra = {}) => ({
   ], ...extra,
 })
 const speakingRecording = (status) => ({
-  id: 91, status, attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2,
+  // after the sitting's start, which is the real time of the run: the page refuses an older recording
+  id: 91, status, attempt_no: 1, recording_seconds: 14, created_at: '2099-01-01T10:00:00Z', attempts_left: 2,
   ...(status !== 'ready' ? {} : {
     points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, total_points: '8.00', max_points: '10.00',
     transcript: 'I would like to book a table for two please', word_errors: [{ word: 'table', issue: 'mispronunciation' }, { word: 'please', issue: 'mispronunciation' }],
@@ -1221,6 +1222,14 @@ export const SCREENS = {
     },
     // AI Speaking Reviewer (boards LMS-60, 61, 62): the answer in each state, My usage, minutes used up
     'speaking-idle': speakingScreen({}),
+    // the teacher's marks, a word note (opened) and the model audio before recording (board 67)
+    'speaking-guide': speakingScreen({
+      reference_text: 'I would like to book a table for two, please.',
+      guide: { audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, rhythm: {
+        marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+        notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] },
+        word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 }, please: { url: '/fixture-media/speaking.wav', seconds: 1 } } },
+    }, { script: `async () => { await (${OPEN_SPEAKING})(); for (let i = 0; i < 100 && !document.querySelector('[data-guide-word]'); i++) await new Promise((r) => setTimeout(r, 25)); document.querySelector('[data-guide-word]').click() }` }),
     'speaking-recording': speakingScreen({}, { script: `async () => {
       // a real MediaRecorder on a generated tone: headless Chrome has no microphone
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -1238,6 +1247,14 @@ export const SCREENS = {
       ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('pending')]]),
     'speaking-result': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
       ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('ready')]]),
+    // the marked recording with the teacher's guide under it (flag pronunciation_reference), one recorded word open
+    'speaking-result-guide': speakingScreen({ latest_recording_id: 91, attempts_made: 1, reference_text: 'I would like to book a table for two, please.' },
+      { script: `async () => { await (${OPEN_SPEAKING})(); for (let i = 0; i < 100 && !document.querySelector('[data-guide-word]'); i++) await new Promise((r) => setTimeout(r, 25)); document.querySelector('[data-guide-word]').click() }` }, [
+        ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, { ...speakingRecording('ready'), guide: {
+          audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, rhythm: {
+            marks: [{ after: 2, mark: 'short_pause' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+            notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] },
+          word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 }, please: { url: '/fixture-media/speaking.wav', seconds: 1 } } } }]]),
     'speaking-used-up': speakingScreen({ out_of_minutes_policy: 'remove_from_total' }, { usage: speakingUsage({ used_minutes: 20, remaining_minutes: 0 }) }),
     'speaking-usage': {
       path: '/my-usage', ready: '[data-screen="usage-v2"] [data-usage-row]',
@@ -1679,6 +1696,23 @@ export const SCREENS = {
     },
     // AI Speaking Reviewer (ai_speaking on): screen 56, the Speaking question in the editor (a new question: type
     // Speaking, the board's text and 3 attempts), screen 57, screen 58 (the request dialog, the 5,000 pack picked), screen 59
+    // correct pronunciation and rhythm (board 66; flag pronunciation_reference): the question's own page, one word open
+    speakingGuide: {
+      path: '/question-bank/speaking/91', ready: '[data-guide-rhythm] [data-word]', widths: [390, 1440],
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API,
+        ['GET', /^\/api\/client-config\/$/, clientConfigWith({ ...FLAGS, pronunciation_reference: true })],
+        ['GET', /^\/api\/dashboard\/library\/questions\/91\/$/, { ...bankQuestion(91, 'SPEAKING', 'اقرا الجملة دي بصوت عالي', { choices: [], default_marks: '10.00', topic_name: 'نطق 1' }),
+          speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3,
+            criteria_points: { accuracy: '4', fluency: '3', completeness: '3' }, seconds_per_attempt: 30 } }],
+        ['GET', /^\/api\/dashboard\/speaking\/questions\/91\/guide\/$/, {
+          words: 'I would like to book a table for two, please.'.split(' '), show_when: 'BEFORE', stale: false, audio_stale: false,
+          rhythm: { marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+            notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }], count_in_fluency: true },
+          audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, updated_at: NOW,
+          word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 } },
+        }]],
+      before: { script: `() => document.querySelectorAll('[data-guide-rhythm] [data-word]')[6].click()`, ready: '[data-note-editor]' },
+    },
     speakingQuestion: {
       path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
       fixtures: [...SPEAKING_ON, ...SPEAKING_API],

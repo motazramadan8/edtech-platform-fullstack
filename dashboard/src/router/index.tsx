@@ -30,6 +30,7 @@ const StudentExamReviewPage = page(() => import("@/pages/exams/StudentExamReview
 const StudentProfilePage = page(() => import("@/pages/students/StudentProfilePage"), "StudentProfilePage");
 const CourseBuilderPage = page(() => import("@/pages/courses/CourseBuilderPage"), "CourseBuilderPage");
 const LibraryPage = page(() => import("@/pages/library/LibraryPage"), "LibraryPage");
+const SpeakingQuestionPage = page(() => import("@/pages/speaking/SpeakingQuestionPage"), "SpeakingQuestionPage");
 const QuestionBankPage = page(() => import("@/pages/questions/QuestionBankPage"), "QuestionBankPage");
 const AiMinutesPage = page(() => import("@/pages/speaking/AiMinutesPage"), "AiMinutesPage");
 const SpeakingReviewPage = page(() => import("@/pages/speaking/SpeakingReviewPage"), "SpeakingReviewPage");
@@ -58,6 +59,7 @@ export const router = createBrowserRouter([
       { path: "library", element: <RequireArea area="library"><LibraryPage /></RequireArea> },
       { path: "studio/lectures/:lectureId", element: <StudioRoute /> },
       { path: "question-bank", element: <RequireArea area="questionBank"><QuestionBankPage /></RequireArea> },
+      { path: "question-bank/speaking/:questionId", element: <FeatureRoute feature="ai_speaking"><RequireArea area="questionBank"><SpeakingQuestionPage /></RequireArea></FeatureRoute> },
       { path: "assessments/:assessmentId", element: <FeatureRoute feature="exams"><RequireArea area="library"><AssessmentEditorPage /></RequireArea></FeatureRoute> },
       { path: "exams", element: <FeatureRoute feature="exams"><RequireArea area="exams"><ExamsHome /></RequireArea></FeatureRoute> },
       { path: "exams/review", element: <FeatureRoute feature="exams"><RequireArea area="examReview"><ExamReviewStudentsPage /></RequireArea></FeatureRoute> },

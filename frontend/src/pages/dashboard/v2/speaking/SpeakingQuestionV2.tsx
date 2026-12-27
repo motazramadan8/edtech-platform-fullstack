@@ -22,6 +22,7 @@ import { currentLanguage } from '@/i18n'
 import type { Question, SpeakingPolicy } from '@/types/api'
 import type { ExamAnswer } from '../ExamV2'
 import { RecorderBoundary } from './RecorderBoundary'
+import { PronunciationGuideV2 } from './PronunciationGuideV2'
 import { useRecorder } from './useRecorder'
 import {
   ActionButton, HintRow, Pending, RecorderNotice, RecorderRow, ResultView, RoundButton, StatusChip,
@@ -103,7 +104,9 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   // asked again when the question opens: minutes may have been added since the last answer
   const { data: usage, isFetching: asking } = useGetSpeakingUsageQuery(undefined, { refetchOnMountOrArgChange: true })
   const [upload] = useUploadSpeakingRecordingMutation()
-  const { data: polled } = useGetSpeakingRecordingQuery({ ...ref, id: recId ?? 0 }, { skip: recId === null, pollingInterval: finalFor === recId ? 0 : POLL_MS })
+  const { data: polled } = useGetSpeakingRecordingQuery({ ...ref, id: recId ?? 0 }, { skip: recId === null, pollingInterval: finalFor === recId ? 0 : POLL_MS,
+    // handed in: the teacher's guide may come with the result only now
+    refetchOnMountOrArgChange: submitted })
   const found = polled?.id === recId ? polled : uploaded?.id === recId ? uploaded : null
   // The page may still hold the last sitting's recording (its refresh failed). The server takes only recordings made since
   // the sitting started, so an older one is not shown and never becomes the answer.
@@ -238,7 +241,10 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
           </button>}
         </div>
 
-        {cfg.reference_text && (!rec || retrying || locked) && (
+        {cfg.guide && !submitted && (!rec || retrying || locked) && (
+          <PronunciationGuideV2 text={cfg.reference_text} lang={cfg.language} rtl={rtl} guide={cfg.guide} />
+        )}
+        {cfg.reference_text && !(cfg.guide && !submitted) && (!rec || retrying || locked) && (
           <div className="py-0.5">
             <span dir={rtl ? 'rtl' : 'ltr'} lang={cfg.language} data-speaking-reference
               className={cn('isolate block text-[24px] leading-[1.7] text-ui-ink', locked && 'opacity-60')}>
@@ -307,6 +313,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
         )}
 
         {rec && !retrying && rec.status === 'ready' && rec.points && (
+          <>
           <ResultView recording={rec} caps={cfg.criteria_points} referenceText={cfg.reference_text}>
             {canRetry && (
               <div className="flex">
@@ -314,6 +321,13 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
               </div>
             )}
           </ResultView>
+          {rec.guide && (
+            <section aria-label={t('speaking.guide.title')} className="flex flex-col gap-3 border-t border-ui-line pt-4">
+              <h3 className="m-0 text-[15px] font-bold text-ui-ink">{t('speaking.guide.title')}</h3>
+              <PronunciationGuideV2 text={cfg.reference_text} lang={cfg.language} rtl={rtl} guide={rec.guide} />
+            </section>
+          )}
+          </>
         )}
       </Card>
     </>
