@@ -14,7 +14,7 @@ from django.db import DatabaseError
 from django.utils import timezone
 
 from core.testing import BaseAPITest, Factory
-from courses.models import AnswerReview, AssessmentAttempt, AssessmentQuestion, AssessmentStart, Question
+from courses.models import AnswerReview, Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, Question
 from interactive.testing import features
 from payments.models import Enrollment
 
@@ -347,6 +347,21 @@ class RecordingTests(_Base):
         self.assertEqual(second.exam_attempt.pk, AssessmentAttempt.objects.latest('id').pk)
         self.assertNotEqual(first.exam_attempt_id, second.exam_attempt_id)
 
+    def test_a_timed_exam_takes_no_recording_without_a_start(self):
+        Assessment.objects.filter(pk=self.exam.pk).update(time_limit=10)
+        r = self.record()
+        self.assertEqual((r.status_code, r.json()['code'], SpeakingAttempt.objects.count()), (403, 'start_required', 0))
+        self.client.force_authenticate(self.student)
+        page = self.client.get(f'{self.base}/').json()
+        self.assertEqual((page['questions'], page['has_speaking']), ([], True))   # the page can still say it needs a recorder
+        started = self.client.post(f'{self.base}/start/').json()
+        self.assertIn('speaking', started['questions'][0])
+        self.assertEqual(self.record().status_code, 201)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(minutes=12))   # sent as the time ended
+        self.assertEqual(self.record().status_code, 201)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(hours=5))
+        self.assertEqual(self.record().status_code, 403)
+
     def second_sitting(self):
         self.record(attempt_no=1)
         self.submit()
@@ -533,6 +548,87 @@ class ExamSubmitTests(_Base):
         attempt = AssessmentAttempt.objects.get()
         rec = next(r for r in attempt.answers if r['id'] == self.q.pk)
         self.assertEqual(rec['speaking']['recording_id'], latest.pk)
+
+    def two_sittings(self):
+        """An old sitting with a recording, then a newer one with its own: ((start, recording), (start, recording))."""
+        out = []
+        for minutes in (120, 5):
+            start = AssessmentStart.objects.create(user=self.student, assessment=self.exam, course=self.course,
+                                                   started_at=timezone.now() - timedelta(minutes=minutes))
+            sa = SpeakingAttempt.objects.get(pk=self.record().json()['id'])
+            SpeakingAttempt.objects.filter(pk=sa.pk).update(created_at=start.started_at + timedelta(minutes=1))
+            out.append((start, sa))
+        return out
+
+    def test_a_submit_takes_the_recording_of_the_sitting_it_names(self):
+        for named in (True, False):         # the recording: chosen by the page, or the latest one of the sitting
+            for first in (0, 1):            # which sitting is handed in first
+                with self.subTest(named=named, first=first):
+                    SpeakingAttempt.objects.all().delete()
+                    AssessmentAttempt.objects.all().delete()
+                    AssessmentStart.objects.all().delete()
+                    pairs = self.two_sittings()
+                    for start, sa in (pairs[first], pairs[1 - first]):
+                        answers = {str(self.mcq.pk): {'selected_choice_ids': [self.mcq.choices.get(order=0).pk]},
+                                   **({str(self.q.pk): {'recording_id': sa.pk}} if named else {})}
+                        resp = self.client.post(f'{self.base}/submit/', {
+                            'answers': answers, 'duration_seconds': 30, 'started_at': start.started_at.isoformat()}, format='json')
+                        self.assertEqual(resp.status_code, 201, resp.content)
+                        sa.refresh_from_db()
+                        self.assertEqual(sa.exam_attempt_id, resp.json()['id'])
+
+    def test_an_unusable_recording_is_named_so_the_rest_can_be_sent(self):
+        resp = self.submit(999_999)
+        self.assertEqual((resp.status_code, resp.json()['code'], str(resp.json()['question_id'])),
+                         (400, 'bad_recording', str(self.q.pk)))
+        self.assertEqual(self.submit().status_code, 201)
+
+    def taken_meanwhile(self, recording_id):
+        """prepare_records, with another submit taking that recording right after the first time it is read."""
+        other = AssessmentAttempt.objects.create(user=self.student, assessment=self.exam, course=self.course, score=0,
+                                                 total_scoreable=0, score_pct=0, answers=[], duration_seconds=1,
+                                                 submitted_at=timezone.now() - timedelta(hours=1))
+        AssessmentAttempt.objects.filter(pk=other.pk).update(submitted_at=timezone.now() - timedelta(hours=1))
+        real = services.prepare_records
+
+        def prepare(*args):
+            plan = real(*args)
+            SpeakingAttempt.objects.filter(pk=recording_id).update(exam_attempt=other)
+            return plan
+        return mock.patch.object(services, 'prepare_records', prepare)
+
+    def test_the_recording_is_linked_before_the_students_lock_is_released(self):
+        """Seen from the moment after the transaction: another sitting waiting for the lock must find it taken."""
+        sa = self.record().json()['id']
+        seen = []
+
+        def settle(attempt, plan):
+            seen.append(SpeakingAttempt.objects.get(pk=sa).exam_attempt_id == attempt.pk)
+        with mock.patch.object(services, 'settle_after_submit', settle):
+            self.assertEqual(self.submit(sa).status_code, 201)
+        self.assertEqual(seen, [True])
+
+    def test_a_named_recording_that_another_submit_took_meanwhile_is_refused(self):
+        taken = self.record().json()['id']
+        with self.taken_meanwhile(taken):
+            resp = self.submit(taken)
+        self.assertEqual((resp.status_code, resp.json()['code']), (400, 'bad_recording'))
+        self.assertEqual(AssessmentAttempt.objects.count(), 1)
+
+    def test_the_server_chooses_again_when_the_latest_was_taken_meanwhile(self):
+        first, latest = (self.record().json()['id'] for _ in range(2))
+        with self.taken_meanwhile(latest):
+            resp = self.submit()
+        self.assertEqual(resp.status_code, 201, resp.json())
+        mine = AssessmentAttempt.objects.latest('id')
+        self.assertEqual(SpeakingAttempt.objects.get(pk=first).exam_attempt_id, mine.pk)
+        self.assertNotEqual(SpeakingAttempt.objects.get(pk=latest).exam_attempt_id, mine.pk)
+
+    def test_a_submit_whose_only_recording_was_taken_meanwhile_keeps_the_rest(self):
+        with self.taken_meanwhile(self.record().json()['id']):
+            resp = self.submit()
+        self.assertEqual(resp.status_code, 201, resp.json())
+        self.assertIsNone(AssessmentAttempt.objects.latest('id').answers[0]['speaking']['recording_id'])
 
     def test_a_chosen_recording_must_be_the_students_own(self):
         self.assertEqual(self.submit(999999).status_code, 400)
@@ -1276,6 +1372,8 @@ class StudentShapeTests(_Base):
         old = timezone.now() - timedelta(hours=1)
         AssessmentStart.objects.update(started_at=old)
         SpeakingAttempt.objects.update(created_at=old + timedelta(minutes=1))
+        self.assertEqual(self.client.get(f'{self.base}/').json()['questions'], [])   # nothing at all before a new start
+        self.client.post(f'{self.base}/start/')
         self.assertEqual(self.progress(), (0, None))
 
     def test_question_payload_and_one_service_call(self):

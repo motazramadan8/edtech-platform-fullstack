@@ -154,8 +154,8 @@ class AssessmentAttemptAdmin(GatedAdminMixin, admin.ModelAdmin):
 class AssessmentStartAdmin(GatedAdminMixin, admin.ModelAdmin):
     feature_key = 'exams'
     """Read-only: written by the start/submit API only (SEC-3)."""
-    list_display = ('user', 'assessment', 'course', 'started_at', 'attempt', 'submitted_late')
-    list_filter = ('submitted_late',)
+    list_display = ('user', 'assessment', 'course', 'started_at', 'attempt', 'submitted_late', 'made_at_submit')
+    list_filter = ('submitted_late', 'made_at_submit')
     readonly_fields = [f.name for f in AssessmentStart._meta.fields]
 
     def has_add_permission(self, request):

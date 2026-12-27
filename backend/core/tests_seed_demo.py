@@ -67,6 +67,17 @@ class SeedDemoTests(TestCase):
         self.assertTrue(User.objects.get(phone_number=demo.MAIN_PARENT).check_password(PASSWORD))
         self.assertFalse(User.objects.get(pk=self.real_student.pk).check_password(PASSWORD))
 
+    def test_a_seeded_paper_that_happens_to_be_blank_is_handed_in(self):
+        """Each question is skipped now and then, so a short timed quiz can be blank; how often depends on the hour."""
+        question, course = Factory.question(), Factory.course()
+        quiz = Factory.assessment([(question, 1)])
+        quiz.time_limit = 10
+        quiz.save()
+        for _ in range(2):
+            attempt = demo.Command._submit(self.real_student, quiz, course,
+                                           {'answers': {str(question.pk): {'selected_choice_ids': []}}, 'duration_seconds': 60})
+            self.assertFalse(attempt.start.made_at_submit)
+
     def test_every_status_is_shown(self):
         users = User.objects.filter(pk__in=demo.demo_user_ids())
         self.assertTrue(users.filter(is_suspended=True).exists())
@@ -83,6 +94,17 @@ class SeedDemoTests(TestCase):
                          {'NONE', 'SUBMITTED', 'REJECTED', 'ACCEPTED'})
         self.assertLessEqual({'PENDING', 'REVIEWED'},
                              set(AssessmentAttempt.objects.filter(user__in=users).values_list('review_status', flat=True)))
+
+    def test_every_timed_attempt_has_an_ordinary_start(self):
+        # Without one it would be marked late, and the student would see its grade but not its questions.
+        from courses.models import AssessmentAttempt, AssessmentStart
+        timed = AssessmentAttempt.objects.filter(assessment__time_limit__isnull=False)
+        self.assertTrue(timed.exists())
+        self.assertFalse(timed.filter(start__isnull=True).exists())
+        self.assertFalse(AssessmentStart.objects.filter(attempt__in=timed, made_at_submit=True).exists())
+        self.assertFalse(AssessmentStart.objects.filter(attempt__in=timed, submitted_late=True).exists())
+        for start in AssessmentStart.objects.filter(attempt__in=timed).select_related('attempt'):
+            self.assertLess(start.started_at, start.attempt.submitted_at)
 
     def test_in_video_questions_can_be_edited_in_the_studio(self):
         """An exam question can never be an in-video one, so the studio refuses every edit of such a checkpoint."""

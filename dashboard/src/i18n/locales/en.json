@@ -783,6 +783,7 @@
     "lastSubmission": "Last submission",
     "late": "Late",
     "lateHint": "Submitted after the time limit",
+    "lateNoStart": "Handed in with no recorded start, so the time it took is unknown. The marks are counted as usual.",
     "loadError": "Couldn't load this data.",
     "loading": "Loading…",
     "markAllFirst_one": "Mark {{count}} more question before finalizing.",
