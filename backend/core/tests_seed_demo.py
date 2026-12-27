@@ -453,6 +453,20 @@ class SeedDemoJustAfterMidnightTests(TestCase):
     """A run a few minutes after local midnight still fills "today" (the staff overview's today figures): no
     session of seed_today may start on the previous day or end in the future (seed_coverage found today=0 at 00:02)."""
 
+    def test_monday_just_after_midnight_has_minutes_this_week(self):
+        """The week starts on Monday: at 00:02 the home's minutes and the weekly goal were 0 (CI of 28 Dec 2026). The
+        history may also have been made for Sunday, by a run that began before midnight."""
+        local = timezone.localtime()
+        monday = (local - timedelta(days=local.weekday())).replace(hour=0, minute=2, second=0, microsecond=0)
+        for history in (monday, monday - timedelta(minutes=62)):
+            with mock.patch('django.utils.timezone.now', return_value=monday), \
+                    mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}), \
+                    features(*released_keys(), 'ai_speaking', 'vstream_video'):
+                call_command('seed_demo', '--days', '14', '--now', history.isoformat(), stdout=StringIO())
+                cov = Coverage().run()
+            self.assertEqual([p.page for p, _r, _d in cov.empties if 'week' in p.page], [], history)
+            self.assertFalse(BehaviorSession.objects.filter(ended_at__gt=monday).exists())
+
     def test_todays_sessions_stay_today(self):
         local = timezone.localtime()
         fake_now = local.replace(hour=0, minute=2, second=0, microsecond=0)

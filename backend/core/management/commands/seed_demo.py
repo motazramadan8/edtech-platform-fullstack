@@ -47,7 +47,7 @@ from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.db.models import ProtectedError
+from django.db.models import F, ProtectedError
 from django.db.models import Q as Qx
 from django.utils import timezone
 
@@ -1292,6 +1292,25 @@ class Command(BaseCommand):
             User.objects.filter(pk=user.pk).update(last_login=start)
             self.stats['sessions'] += 1
 
+    def _minutes_this_week(self, user):
+        """Study minutes in the calendar week of the real clock (it starts on Monday): a run early on a Monday would
+        leave "this week" and the weekly goal at 0."""
+        from courses.models import StudyDay
+        from courses.progress import study_minutes, week_bounds
+        from tracking.models import BehaviorSession
+        now = max(timezone.now(), self.now)
+        monday, sunday = week_bounds(timezone.localtime(now).date())
+        if not study_minutes(user, monday, sunday):
+            StudyDay.objects.update_or_create(user=user, date=timezone.localtime(now).date(), defaults={'seconds': 900})
+        start = timezone.make_aware(datetime.combine(monday, datetime.min.time()))
+        if not BehaviorSession.objects.filter(user=user, started_at__gte=start, ended_at__gt=F('started_at')).exists():
+            sess = BehaviorSession.objects.create(user=user, session_id=f'demo-{user.pk}-{uuid.uuid4().hex[:10]}',
+                                                  user_agent=UAS[0], ip_address=self._ip(user))
+            # at least a minute long, also in the first minute of the week
+            BehaviorSession.objects.filter(pk=sess.pk).update(
+                started_at=start, ended_at=max(min(start + timedelta(minutes=25), now), start + timedelta(minutes=1)), page_views=2)
+            self.stats['sessions'] += 1
+
     def seed_showcase(self):
         """The main student (and so their parent): every student page has data, and each state is shown once."""
         from courses.models import AssessmentAttempt, LectureProgress, StudyDay, StudyGoal
@@ -1315,6 +1334,7 @@ class Command(BaseCommand):
             if back % 3 != 2:
                 day, _ = StudyDay.objects.get_or_create(user=me, date=today - timedelta(days=back), defaults={'seconds': 0})
                 StudyDay.objects.filter(pk=day.pk).update(seconds=max(day.seconds, 900 + 300 * (back % 4)))
+        self._minutes_this_week(me)
         # one written answer waiting for the teacher, and at least one result graded by a teacher
         enrolled = {c.pk: c for c, _ in self.enrolled[me.pk]}
         written = [(cid, o) for cid in enrolled for kind, o in self.syllabus[cid]
