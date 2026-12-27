@@ -736,12 +736,17 @@ class Command(BaseCommand):
         return q
 
     def _exam_rules(self):
-        """The grammar final exam shows the optional rules: a pass mark and a close date a few days ahead."""
+        """The two final exams show the optional rules: a pass mark, a close date and answer details that open later."""
         from courses.models import Assessment
         closes = (timezone.localtime(self.now) + timedelta(days=5)).replace(hour=20, minute=0, second=0, microsecond=0)
         exam = self.tracked(Assessment, title=COURSES[0]['final_exam'][0])
         if exam is not None:
             Assessment.objects.filter(pk=exam.pk).update(pass_mark_pct=50, closes_at=closes)
+        # the writing exam hides its answer details for three days (courses.results_detail): the grade only until then
+        writing = self.tracked(Assessment, title=COURSES[1]['final_exam'][0])
+        if writing is not None:
+            Assessment.objects.filter(pk=writing.pk).update(
+                results_detail='AFTER_DATE', results_detail_at=closes - timedelta(days=2))
 
     # ── students ─────────────────────────────────────────────────────────────
     def _names(self, gender):

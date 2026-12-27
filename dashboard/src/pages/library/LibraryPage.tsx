@@ -8,7 +8,7 @@ import { Empty, ErrorBox, Field, Modal, Panel } from "@/components/lib/ui";
 import {
   apiErrorMessage, useCreateLibraryItemMutation, useListLibraryQuery, useUpdateLibraryItemMutation,
 } from "@/services/libraryApi";
-import type { Kind, LibraryItem, LibraryLecture } from "@/types/library";
+import type { Kind, LibraryAssessment, LibraryItem, LibraryLecture } from "@/types/library";
 import { KIND_PATH } from "@/types/library";
 import { Dropzone } from "@/components/lib/Dropzone";
 import { uploadWithProgress } from "@/lib/upload";
@@ -22,6 +22,8 @@ import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { useLibraryActions } from "./useLibraryActions";
 import { LibraryV2 } from "./v2/LibraryV2";
+import { ResultsDetailField } from "./ResultsDetailField";
+import { toLocalInput, type ResultsDetailValue } from "./resultsDetail";
 import { WriteAction } from "@/components/WriteAction";
 
 const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
@@ -114,7 +116,8 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
   const [thumb, setThumb] = useState<File | null>(null);
   const [assessmentType, setAssessmentType] = useState((item as { assessment_type?: string })?.assessment_type ?? "QUIZ");
   const [timeLimit, setTimeLimit] = useState(String((item as { time_limit?: number | null })?.time_limit ?? ""));
-  const [reveal, setReveal] = useState((item as { reveal_answers?: string })?.reveal_answers ?? "AFTER_SUBMIT");
+  const exam = kind === "assessment" ? item as LibraryAssessment | null : null;
+  const [detail, setDetail] = useState<ResultsDetailValue>({ mode: exam?.results_detail ?? "IMMEDIATE", at: toLocalInput(exam?.results_detail_at) });
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const dispatch = useDispatch();
@@ -124,6 +127,10 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
 
   async function save() {
     setError(null);
+    // a cleared date would leave the old one in force without a word
+    if (kind === "assessment" && detail.mode === "AFTER_DATE" && !detail.at && exam?.results_detail === "AFTER_DATE") {
+      setError(t("library.resultsDetail.dateMissing")); return;
+    }
     const fd = new FormData();
     fd.append("title", title); fd.append("description", description); fd.append("is_active", String(active));
     if (kind === "lecture") {
@@ -135,8 +142,13 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
     if (kind === "document" && file) fd.append("file", file);
     if (kind === "module" && file) fd.append("image", file);
     if (kind === "assessment") {
-      fd.append("assessment_type", assessmentType); fd.append("reveal_answers", reveal);
+      fd.append("assessment_type", assessmentType);
       if (timeLimit) fd.append("time_limit", timeLimit);
+      // only what changed: saving a title never restarts a release
+      if (detail.mode !== (exam?.results_detail ?? "IMMEDIATE")) fd.append("results_detail", detail.mode);
+      if (detail.mode === "AFTER_DATE" && detail.at && detail.at !== toLocalInput(exam?.results_detail_at)) {
+        fd.append("results_detail_at", new Date(detail.at).toISOString());
+      }
     }
     if (kind === "lecture" && source === "EXTERNAL" && isRetiredVideoLink(videoUrl, lecture?.video_url)) {
       setError(t("videoLink.vimeoRetired")); return;
@@ -214,12 +226,12 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
           </Field>
         )}
         {kind === "assessment" && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <Field label={t("library.type")}><select className="ce-input" value={assessmentType} onChange={(e) => setAssessmentType(e.target.value)}><option value="QUIZ">{t("library.quiz")}</option><option value="EXAM">{t("library.exam")}</option></select></Field>
             <Field label={t("library.timeLimitMin")}><input className="ce-input" type="number" min={1} value={timeLimit} onChange={(e) => setTimeLimit(e.target.value)} /></Field>
-            <Field label={t("library.showAnswers")}><select className="ce-input" value={reveal} onChange={(e) => setReveal(e.target.value)}><option value="AFTER_SUBMIT">{t("library.afterSubmit")}</option><option value="NEVER">{t("library.never")}</option></select></Field>
           </div>
         )}
+        {kind === "assessment" && <ResultsDetailField item={exam} value={detail} onChange={setDetail} />}
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {t("library.activeVisibleToStudentsWhere")}
         </label>

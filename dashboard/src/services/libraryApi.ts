@@ -91,6 +91,10 @@ export const libraryApi = baseApi.injectEndpoints({
       query: (id) => `dashboard/library/assessments/${id}/`,
       providesTags: ["Assessment"],
     }),
+    releaseAssessmentDetails: build.mutation<LibraryAssessment, number>({
+      query: (id) => ({ url: `dashboard/library/assessments/${id}/release-details/`, method: "POST" }),
+      invalidatesTags: ["Library", "Assessment"],
+    }),
     addAssessmentQuestion: build.mutation<AssessmentQuestionLink, { assessment: number; question: number; marks?: string }>({
       query: ({ assessment, ...body }) => ({ url: `dashboard/library/assessments/${assessment}/questions/`, method: "POST", body }),
       invalidatesTags: ["Assessment", "Question"],
@@ -118,7 +122,7 @@ export const {
   useGetUsagesQuery,
   useGetCourseTreeQuery, useAddPlacementMutation, useMovePlacementMutation, useRemovePlacementMutation,
   useReorderPlacementsMutation, useListQuestionsQuery, useSaveQuestionMutation, useDeleteQuestionMutation,
-  useListTopicsQuery, useCreateTopicMutation, useGetAssessmentQuery, useAddAssessmentQuestionMutation,
+  useListTopicsQuery, useCreateTopicMutation, useGetAssessmentQuery, useReleaseAssessmentDetailsMutation, useAddAssessmentQuestionMutation,
   useUpdateAssessmentQuestionMutation, useRemoveAssessmentQuestionMutation, useReorderAssessmentQuestionsMutation,
 } = libraryApi;
 
