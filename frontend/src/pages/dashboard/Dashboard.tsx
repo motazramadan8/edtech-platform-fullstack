@@ -150,7 +150,7 @@ function LatestResults({ results, pending }: { results: FamilyAttempt[]; pending
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-sm font-semibold text-foreground truncate" dir="auto">{r.title}</span>
-                <ReviewStatusBadge status={r.review_status} pending={r.pending_count} />
+                <ReviewStatusBadge status={r.review_status} pending={r.pending_count} byAi={r.graded_by_ai} />
               </div>
               {r.teacher_feedback && <p className="text-xs text-gold mt-1 line-clamp-1" dir="auto">💬 {r.teacher_feedback}</p>}
             </div>
