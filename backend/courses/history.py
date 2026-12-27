@@ -1,16 +1,19 @@
 """Whether students left a trace on a course, a lecture or an assessment.
 
 Usage data is kept (owner's rule): their rows point to the content with CASCADE, or lose the link to it, so content with
-a trace is hidden or switched off, never deleted. Enrollments and attempts on an assessment are guarded where they are
-defined (PROTECT)."""
-from .models import Assessment, AssessmentAttempt, AssessmentStart, Course, Lecture, LectureProgress
+a trace is hidden or switched off, never deleted. Every staff delete asks here first. Rows with PROTECT (enrollments,
+attempts on an assessment, in-video answers) refuse the delete by themselves."""
+from django.apps import apps
+
+# model label -> its field that names the content
+TRACES = {
+    'course': {'courses.LectureProgress': 'course', 'courses.AssessmentStart': 'course', 'courses.AssessmentAttempt': 'course',
+               'interactive.CheckpointAttempt': 'course', 'speaking.SpeakingAttempt': 'course', 'payments.OrderItem': 'course'},
+    'lecture': {'courses.LectureProgress': 'lecture'},
+    'assessment': {'courses.AssessmentStart': 'assessment', 'speaking.MinutesRefusal': 'assessment'},
+}
 
 
 def has_student_history(obj):
-    if isinstance(obj, Course):
-        return any(m.objects.filter(course=obj).exists() for m in (LectureProgress, AssessmentStart, AssessmentAttempt))
-    if isinstance(obj, Lecture):
-        return LectureProgress.objects.filter(lecture=obj).exists()
-    if isinstance(obj, Assessment):
-        return AssessmentStart.objects.filter(assessment=obj).exists()
-    return False
+    traces = TRACES.get(obj._meta.model_name, {})
+    return any(apps.get_model(label).objects.filter(**{field: obj}).exists() for label, field in traces.items())

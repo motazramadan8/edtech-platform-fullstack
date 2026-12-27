@@ -195,7 +195,7 @@ class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
             return self._blocked(enrolled)
         if has_student_history(course):   # students were here before: their progress would go with it
             return Response({'code': 'course_has_history', 'detail': (
-                'لا يمكن حذف هذا الكورس لأن عليه سجل مذاكرة أو امتحانات لطلاب سابقين. يمكنك إخفاء الكورس بدلاً من ذلك.')},
+                'لا يمكن حذف هذا الكورس لأن عليه سجل مذاكرة أو امتحانات أو طلبات لطلاب سابقين. يمكنك إخفاء الكورس بدلاً من ذلك.')},
                 status=status.HTTP_409_CONFLICT)
         # Deletes only the course and its root placements — shared library content is untouched.
         from django.db.models import ProtectedError
@@ -291,6 +291,10 @@ class _LegacyLeafViewSet(NoPagination, StaffModelViewSet):
             return Response({'detail': 'العنصر مستخدم في أكثر من مكان. أزله من الأماكن الأخرى أولاً.'},
                             status=status.HTTP_409_CONFLICT)
         from django.db.models import ProtectedError
+        kept = Response({'detail': 'لا يمكن حذف العنصر لوجود سجلات مرتبطة (محاولات طلاب). يمكنك تعطيله.'},
+                        status=status.HTTP_409_CONFLICT)
+        if has_student_history(obj):
+            return kept
         try:
             # One transaction: if the entity cannot be deleted (or anything fails), its placements are kept too, so
             # it never silently disappears from a course.
@@ -298,8 +302,7 @@ class _LegacyLeafViewSet(NoPagination, StaffModelViewSet):
                 obj.placements.all().delete()
                 obj.delete()
         except ProtectedError:
-            return Response({'detail': 'لا يمكن حذف العنصر لوجود سجلات مرتبطة (محاولات طلاب). يمكنك تعطيله.'},
-                            status=status.HTTP_409_CONFLICT)
+            return kept
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
