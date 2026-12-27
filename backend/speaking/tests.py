@@ -157,6 +157,23 @@ class QuestionBankTests(_Base):
         self.assertIn(f"question {r.json()['id']}: in no exam", out.getvalue())
         self.assertIn('1 speaking question(s) without a word.', out.getvalue())
 
+    def test_more_speaking_questions_cost_the_exam_editor_no_more_queries(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.client.force_authenticate(self.superuser)
+        base = f'/api/dashboard/library/assessments/{self.exam.pk}/'
+
+        def queries(url):
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(self.client.get(url).status_code, 200)
+            return len(ctx)
+        before = [queries(base), queries(f'{base}questions/')]
+        for i in range(4):
+            q = Question.objects.create(question_type='SPEAKING', text=f'More {i}', default_marks=6)
+            SpeakingConfig.objects.create(question=q, reference_text='Good morning', criteria_points=POINTS)
+            AssessmentQuestion.objects.create(assessment=self.exam, question=q, marks=6, order=10 + i)
+        self.assertEqual([queries(base), queries(f'{base}questions/')], before)
+
     def test_course_estimate(self):
         self.client.force_authenticate(self.superuser)
         r = self.client.get(f'/api/dashboard/speaking/courses/{self.course.pk}/estimate/')

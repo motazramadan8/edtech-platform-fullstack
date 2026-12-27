@@ -233,7 +233,7 @@ class LibraryAssessmentDetailSerializer(LibraryAssessmentSerializer):
         fields = LibraryAssessmentSerializer.Meta.fields + ('questions',)
 
     def get_questions(self, obj):
-        links = obj.assessment_questions.select_related('question').prefetch_related('question__choices')
+        links = obj.assessment_questions.select_related('question__speaking_config').prefetch_related('question__choices')
         return AssessmentQuestionSerializer(links, many=True, context=self.context).data
 
 
