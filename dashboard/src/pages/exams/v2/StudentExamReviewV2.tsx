@@ -108,7 +108,7 @@ function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
                       <ReviewStatusChip status={a.review_status} />
-                      <LateChip late={a.submitted_late} />
+                      <LateChip late={a.submitted_late} reason={a.late_reason} />
                       <span className="text-xs text-ui-ink-muted">{formatDate(a.submitted_at)}</span>
                     </span>
                   </button>
@@ -257,7 +257,7 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
           <h2 dir="auto" className="m-0 font-ui-display text-lg font-bold text-ui-ink">{attempt.assessment_title}</h2>
           <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-ui-ink-muted">
             <ReviewStatusChip status={attempt.review_status} />
-            <LateChip late={attempt.submitted_late} />
+            <LateChip late={attempt.submitted_late} reason={attempt.late_reason} />
             {attempt.course_title && <span dir="auto">{attempt.course_title}</span>}
             <span>{formatDate(attempt.submitted_at)}</span>
             <span className="inline-flex items-center gap-1"><Clock size={13} aria-hidden="true" /> {Math.round(attempt.duration_seconds / 60)} {t("examReview.minutes")}</span>
@@ -265,6 +265,7 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
           {attempt.review_status === "REVIEWED" && attempt.reviewed_by_name && (
             <Muted>{t("examReview.reviewedBy", { name: attempt.reviewed_by_name, date: formatDate(attempt.reviewed_at) })}</Muted>
           )}
+          {attempt.late_reason === "no_start" && <Muted>{t("examReview.lateNoStart")}</Muted>}
           {!editable && <Muted>{t("examReview.readOnly")}</Muted>}
         </div>
         {/* The score box explains itself (demo feedback F): "3 of 10 · 2 questions not graded yet", provisional until done. */}

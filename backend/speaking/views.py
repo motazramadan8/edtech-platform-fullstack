@@ -16,6 +16,7 @@ from core.feature_entitlements import requires_feature
 from core.permissions import NO_ROLE_DENIAL, has_dashboard_access, is_content_staff
 from courses import locks, tree
 from courses.assessment_rules import start_refusal
+from courses.grading import sitting_to_record_in
 from courses.models import Assessment, Course
 from payments.access import HasCourseAccess, access_denied, has_course_access
 
@@ -94,6 +95,9 @@ class RecordingsView(_StudentRecording):
                             status=status.HTTP_403_FORBIDDEN)
         if services.sitting_over(request.user, assessment, course):
             return Response({'code': 'exam_submitted', 'detail': 'سلّمت الاختبار بالفعل، ابدأه من جديد لتسجيل إجابة.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        if not sitting_to_record_in(request.user, assessment, course):
+            return Response({'code': 'start_required', 'detail': 'لم يبدأ الاختبار بعد. حاول مرة أخرى.'},
                             status=status.HTTP_403_FORBIDDEN)
         upload = request.FILES.get('audio')
         if upload is None:

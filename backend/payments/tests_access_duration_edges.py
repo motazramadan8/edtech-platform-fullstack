@@ -205,4 +205,5 @@ class AtomicAndStaleStartTests(Base):
         self.client.post(self.url(f'assessments/{self.exam.pk}/start/'), {}, format='json')
         Enrollment.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
         AssessmentStart.objects.update(started_at=timezone.now() - timedelta(minutes=5))
-        self.assertEqual(self.client.post(self.url(f'assessments/{self.exam.pk}/submit/'), {'answers': {}}, format='json').status_code, 201)
+        answers = {str(self.exam.questions.get().pk): {'selected_choice_ids': []}}
+        self.assertEqual(self.client.post(self.url(f'assessments/{self.exam.pk}/submit/'), {'answers': answers}, format='json').status_code, 201)

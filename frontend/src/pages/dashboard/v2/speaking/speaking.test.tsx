@@ -66,13 +66,13 @@ const store = () => configureStore({
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
-function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void, sittingStart?: string, answer?: ExamAnswer) {
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void, sittingStart?: string, answer?: ExamAnswer, confirmStart?: () => Promise<boolean>) {
   return render(
     <Provider store={store()}>
       <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
         <Routes>
           <Route path="/courses/:courseId/assessments/:assessmentId" element={
-            <SpeakingQuestionV2 question={q} index={1} answer={answer} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} sittingStart={sittingStart} />} />
+            <SpeakingQuestionV2 question={q} index={1} answer={answer} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} sittingStart={sittingStart} confirmStart={confirmStart} />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -180,6 +180,27 @@ describe('a retry after a lost response', () => {
     await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
     expect(screen.getByText('You have used all your attempts for this question.')).toBeTruthy()
     expect(onChange).toHaveBeenCalledWith({ selectedIds: [], text: '', recordingId: 91 })
+  })
+  it('a recording waits for the start of the exam; if the start fails it stays on the page, unsent', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    answers[`POST ${BASE}`] = { status: 201, body: { ...RESULT, status: 'pending' } }
+    const posts = () => calls.filter((c) => c.method === 'POST').length
+    let confirm: (ok: boolean) => void = () => undefined
+    const asked = vi.fn(() => new Promise<boolean>((r) => { confirm = r }))
+    card(QUESTION, vi.fn(), undefined, undefined, false, undefined, undefined, undefined, asked)
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(posts()).toBe(0)
+    confirm(false)
+    expect(await screen.findByText(/could not send/i)).toBeTruthy()
+    expect(posts()).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
+    confirm(true)
+    await waitFor(() => expect(posts()).toBe(1))
   })
   it('a recording of the sitting before is neither shown nor made the answer', async () => {
     answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
