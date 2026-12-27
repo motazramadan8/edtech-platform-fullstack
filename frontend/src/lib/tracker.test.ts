@@ -42,6 +42,13 @@ describe('behaviour tracker: events are not lost', () => {
     vi.restoreAllMocks()
   })
 
+  it('the start of a session says what kind of device it is', async () => {
+    start()
+    await tick()
+    const first = bodies()[0].events[0]
+    expect([first.event_type, first.metadata.device]).toEqual(['session_start', 'laptop'])
+  })
+
   it('sends a long queue in batches the server accepts', async () => {
     start(); fill(448)
     await tick()
