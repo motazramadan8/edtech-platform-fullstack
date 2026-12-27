@@ -935,9 +935,10 @@ describe.each(["v1", "v2"] as const)("English content on the Arabic exam page, %
         choices: [{ id: 11, text: "To school.", order: 1 }] },
       { id: 2, question_type: "SHORT_ANSWER", text: "Rewrite it.", image: null, order: 2, max_selections: null, marks: "1.00", expected_time_seconds: null, choices: [] }] };
     render(quiz(version));
-    const own = (text: string) => screen.getAllByText(text).some((el) => el.getAttribute("dir") === "auto");
+    const own = (text: string) => screen.getAllByText(text).every((el) => el.getAttribute("dir") === "auto");   // breadcrumb too
     expect(own("Unit 1 exam (A)")).toBe(true);
     start();
+    expect(own("Unit 1 exam (A)")).toBe(true);
     expect(own("Where does he go?")).toBe(true);
     expect(own("To school.")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /quiz\.next/ }));

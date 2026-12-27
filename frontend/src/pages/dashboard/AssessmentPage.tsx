@@ -1184,10 +1184,10 @@ export default function AssessmentPage() {
         </Link>
         <span className="opacity-40">/</span>
         <Link to={`/courses/${cId}`} className="hover:text-gold transition-colors duration-150 cursor-pointer truncate max-w-40">
-          {course?.title ?? "..."}
+          <span dir="auto">{course?.title ?? "..."}</span>
         </Link>
         <span className="opacity-40">/</span>
-        <span className="text-foreground font-medium truncate max-w-48">{assessment.title}</span>
+        <span className="text-foreground font-medium truncate max-w-48"><span dir="auto">{assessment.title}</span></span>
       </nav>
 
       {/* START */}
@@ -1319,7 +1319,7 @@ export default function AssessmentPage() {
             <div className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm border-b border-border pb-3 pt-1 -mx-1 px-1">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <p className="font-bold text-foreground text-sm line-clamp-1">{assessment.title}</p>
+                  <p className="font-bold text-foreground text-sm line-clamp-1"><span dir="auto">{assessment.title}</span></p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {t('quiz.answeredOf', { count: answeredCount, total: questions.length })}
                   </p>

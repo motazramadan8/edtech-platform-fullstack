@@ -49,8 +49,8 @@ export function ExamCrumbsV2({ back, crumbs }: { back: string; crumbs: Crumb[] }
           <span key={i} className="flex min-w-0 items-center gap-2">
             {i > 0 && <span aria-hidden="true">/</span>}
             {c.to && i < crumbs.length - 1
-              ? <Link to={c.to} className="truncate hover:text-ui-primary-ink">{c.label}</Link>
-              : <span className="truncate font-semibold text-ui-ink" aria-current="page">{c.label}</span>}
+              ? <Link to={c.to} className="truncate hover:text-ui-primary-ink"><span dir="auto">{c.label}</span></Link>
+              : <span className="truncate font-semibold text-ui-ink" aria-current="page"><span dir="auto">{c.label}</span></span>}
           </span>
         ))}
       </nav>
