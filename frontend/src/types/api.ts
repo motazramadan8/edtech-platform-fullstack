@@ -192,7 +192,9 @@ export interface AssessmentLastAttempt {
 
 export interface Assessment extends AssessmentList {
   description: string
+  /** a timed exam: empty until its sitting runs (they come with the start answer) */
   questions: Question[]
+  has_speaking?: boolean
   /** coming back to a finished exam: the last result (courses/serializers.py) */
   last_attempt?: AssessmentLastAttempt | null
   /** this student's view of the rules in this course; null without a course */

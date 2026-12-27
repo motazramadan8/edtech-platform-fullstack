@@ -71,6 +71,18 @@ export function usedUpFrom(error: unknown): { resets_on?: string | null; out_of_
   return null
 }
 
+/** A random id for one recording (getRandomValues also works on plain http, randomUUID does not). */
+export function newTakeId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** The recording was refused because every attempt is used: the id of the last one the server has (its answer may have
+ *  been lost on the way, so the page does not know it). Undefined for any other error. */
+export function lastTakeWhenFull(error: unknown): number | null | undefined {
+  const e = error as { status?: number; data?: { code?: string; latest_recording_id?: number | null } } | undefined
+  return e?.status === 403 && e.data?.code === 'max_attempts' ? e.data.latest_recording_id ?? null : undefined
+}
+
 /** The server refused the recording: this exam was already submitted (in another tab, say) and not started again. */
 export function isExamSubmitted(error: unknown): boolean {
   const e = error as { status?: number; data?: { code?: string } } | undefined

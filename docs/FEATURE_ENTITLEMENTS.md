@@ -20,7 +20,8 @@ flags, `client-config.json` and `/api/client-config/` are untouched.
 ## The catalog: `backend/core/features.py`
 
 The only place a feature is declared (`key`, `description`, default OFF, enforced). Keys must not clash with a
-server flag name. `released=True` marks a shipped feature (what `features_sign.py sign --all` enables);
+server flag name. `released=True` marks a shipped feature (what `features_sign.py sign --all` enables), except
+`opt_in=True` (`ai_speaking`: it costs money per use), which is switched on for a client only by its name;
 `control=True` marks a control switch (`suspended_mode`), which can never be released, so `--all` never turns it on.
 `requires` lists the features one needs (the signer refuses a file without them, `features_status` shows a gap);
 the catalog refuses unknown or cyclic requirements, a released feature that needs an unreleased one, and a control

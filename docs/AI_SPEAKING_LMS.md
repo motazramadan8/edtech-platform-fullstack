@@ -27,7 +27,7 @@ Not configured (either empty): student/staff speaking calls answer `503 {code: '
 
 ## Endpoints
 Student (approved student, course licence, exam visible and not locked):
-- `GET|POST /api/courses/<c>/assessments/<a>/speaking/<q>/recordings/` (POST multipart `audio`: **WAV only, 16 kHz mono PCM, <= 2 MiB** (the student app encodes it in the browser; no server transcoding), optional `attempt_no` to retry the same request safely): `201 {id, status, attempt_no, attempts_left}`;
+- `GET|POST /api/courses/<c>/assessments/<a>/speaking/<q>/recordings/` (POST multipart `audio`: **WAV only, 16 kHz mono PCM, <= 2 MiB** (the student app encodes it in the browser; no server transcoding), optional `take_id`, a random id per recording (`[A-Za-z0-9-]`, <= 64): the same id again is a resend and is never stored or charged twice, a new id is a new take. `attempt_no` does the same job only for an app that sends no `take_id`; `max_attempts` carries `latest_recording_id`): `201 {id, status, attempt_no, attempts_left}`;
   `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415 unsupported_audio`, `413 audio_too_large`, `400 bad_audio_format | recording_too_long` (duration is read from the WAV header). `attempt_no` counts inside the exam run, from 1, in requests and answers. Attempts, recordings and the exam answer are scoped per exam run: only recordings not yet tied to a submitted attempt and made since the open start can be chosen.
 - `GET .../recordings/<id>/`: status, and when ready points per criterion + evaluation (asks the service while pending).
 - Student question (`Question.speaking`): `{reference_text, language, max_recording_seconds, max_attempts, criteria_points, attempts_made,

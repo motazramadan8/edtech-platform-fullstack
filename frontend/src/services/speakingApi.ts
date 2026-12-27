@@ -62,11 +62,12 @@ export const speakingApi = baseApi
         query: () => '/api/students/me/speaking-usage/',
         providesTags: ['SpeakingUsage'],
       }),
-      uploadSpeakingRecording: build.mutation<SpeakingRecording, SpeakingRecordingRef & { audio: Blob; filename: string; attemptNo?: number }>({
-        query: ({ audio, filename, attemptNo, ...ref }) => {
+      uploadSpeakingRecording: build.mutation<SpeakingRecording, SpeakingRecordingRef & { audio: Blob; filename: string; attemptNo?: number; takeId?: string }>({
+        query: ({ audio, filename, attemptNo, takeId, ...ref }) => {
           const body = new FormData()
           body.append('audio', audio, filename)
-          // the backend is idempotent per attempt number: a retry after a lost response must send the SAME number
+          // the backend is idempotent per recording: a retry after a lost response must send the SAME take id
+          if (takeId) body.append('take_id', takeId)
           if (attemptNo !== undefined) body.append('attempt_no', String(attemptNo))
           return { url: base(ref), method: 'POST', body }
         },

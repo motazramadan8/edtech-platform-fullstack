@@ -17,9 +17,9 @@ const STATUS: Record<ReviewStatus, { tone: ChipTone; label: () => string }> = {
 };
 
 /** §12: the server marked the submission late (SEC-3: after the time limit + grace). */
-export function LateChip({ late }: { late?: boolean }) {
+export function LateChip({ late, reason }: { late?: boolean; reason?: "time" | "no_start" | null }) {
   if (!late) return null;
-  return <span data-late title={t("examReview.lateHint")}><Chip tone="bad">{t("examReview.late")}</Chip></span>;
+  return <span data-late title={t(reason === "no_start" ? "examReview.lateNoStart" : "examReview.lateHint")}><Chip tone="bad">{t("examReview.late")}</Chip></span>;
 }
 
 export function ReviewStatusChip({ status }: { status: ReviewStatus }) {
