@@ -120,6 +120,30 @@ export function deriveColors(primary: string, accent: string): DerivedColors {
   };
 }
 
+/** The text colours of light mode. Keep equal to --ui-ink, --ui-ink-soft and --ui-ink-muted in styles/tokens.css
+ * (tokens.contrast.test.ts checks it). */
+export const LIGHT_INKS = ["#0f172a", "#475569", "#5b6a7e"];
+
+/** The optional brand.colors.surfaces as CSS variables: only the ones that are set, so a brand without them builds
+ * the same bytes as before. A colour that text cannot be read on stops the build. */
+export function brandSurfaceVars(surfaces: { page?: string; soft?: string } | undefined, d: DerivedColors): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of ["page", "soft"] as const) {
+    const value = surfaces?.[key];
+    if (value === undefined) continue;
+    assertBrandHex(`surfaces.${key}`, value);
+    const bg = toHex(parseHex(value));
+    for (const text of [...LIGHT_INKS, d.primaryInk]) {
+      const ratio = contrast(text, bg);
+      if (ratio < TEXT_MIN) {
+        throw new Error(`brand.colors.surfaces.${key} ${bg}: text ${text} reaches only ${ratio.toFixed(2)}:1 on it (needs ${TEXT_MIN}:1). Use a lighter colour.`);
+      }
+    }
+    out[`--brand-surface-${key}`] = bg;
+  }
+  return out;
+}
+
 /** The CSS custom properties the brand plugin writes into <style id="brand-tokens">. */
 export function brandColorVars(d: DerivedColors): Record<string, string> {
   return {

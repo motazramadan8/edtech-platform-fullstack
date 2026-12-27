@@ -24,7 +24,7 @@ export interface BrandConfig {
    * (--color-atlantic = brand primary, --color-astral = brand secondary, --color-gold = accent).
    * `theme` overrides any other student-app colour variable (defaults live in frontend/src/index.css).
    */
-  colors: { primary: string; secondary: string; accent: string; theme?: BrandTheme };
+  colors: { primary: string; secondary: string; accent: string; surfaces?: BrandSurfaces; theme?: BrandTheme };
   /** `body` / `display` become --font-body / --font-display in the student app; keep an Arabic family in each. googleFontsHref loads the optional Google Fonts stylesheet in the student app (the staff dashboard keeps its own fonts). */
   fonts: { googleFontsHref?: string; body: string; display: string };
   /** Money shows symbolAr in Arabic and code otherwise: student prices and the v2 staff home (dashboard lib/money.ts). The v1 staff order pages still use code. */
@@ -49,6 +49,17 @@ export interface BrandConfig {
     teamName: string;
     rightsYear: number;
   };
+}
+
+/**
+ * Light-mode backgrounds of the redesigned screens (student and staff), hex only. Unset = derived from the primary,
+ * as in styles/tokens.css. Dark mode never reads them. The build stops when text would fall under 4.5:1 on one.
+ */
+export interface BrandSurfaces {
+  /** The page behind the cards (--ui-surface-page). */
+  page?: string;
+  /** The soft fill of selected and hovered items (--ui-tint-primary). */
+  soft?: string;
 }
 
 /** Tailwind palette colours (`bg-<name>`, `text-<name>`, …), written as `--color-<name>`. Same in light and dark. */
