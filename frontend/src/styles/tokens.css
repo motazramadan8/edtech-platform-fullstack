@@ -5,6 +5,7 @@
  * at build time (clients/brand-colors.ts), into <style id="brand-tokens">:
  *   --brand-primary --brand-accent --on-primary --on-accent
  *   --primary-ink-light --accent-ink-light --primary-ink-dark --accent-ink-dark
+ * and, only for a client that sets brand.colors.surfaces (light mode only): --brand-surface-page --brand-surface-soft
  * Everything else here derives from those with color-mix(). Neutrals are fixed by the platform, never per client.
  * The fallbacks below only apply where no brand style exists (unit tests).
  */
@@ -32,7 +33,7 @@
   --ui-on-accent: var(--on-accent, #0f172a);
 
   /* light mode (default) */
-  --ui-surface-page: color-mix(in srgb, var(--ui-brand-primary) 7%, var(--ui-neutral-50));
+  --ui-surface-page: var(--brand-surface-page, color-mix(in srgb, var(--ui-brand-primary) 7%, var(--ui-neutral-50)));
   --ui-surface-card: var(--ui-neutral-0);
   --ui-surface-sunken: var(--ui-neutral-50);
   --ui-line: var(--ui-neutral-100);
@@ -40,7 +41,7 @@
   --ui-ink: var(--ui-neutral-900);
   --ui-ink-soft: var(--ui-neutral-600);
   --ui-ink-muted: #5b6a7e;
-  --ui-tint-primary: color-mix(in srgb, var(--ui-brand-primary) 10%, var(--ui-surface-card));
+  --ui-tint-primary: var(--brand-surface-soft, color-mix(in srgb, var(--ui-brand-primary) 10%, var(--ui-surface-card)));
   --ui-tint-accent: color-mix(in srgb, var(--ui-brand-accent) 22%, var(--ui-surface-card));
   --ui-primary-ink: var(--primary-ink-light, #194e6b);
   --ui-accent-ink: var(--accent-ink-light, #5b6e7f);

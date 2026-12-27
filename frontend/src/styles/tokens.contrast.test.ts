@@ -11,7 +11,7 @@
  * dark bad ink, as the staff app does in its own layer (PR 153).
  */
 import { describe, expect, it } from 'vitest'
-import { brandColorVars, contrast, deriveColors, DARK_CARD } from '../../../clients/brand-colors'
+import { brandColorVars, brandSurfaceVars, contrast, deriveColors, DARK_CARD, LIGHT_INKS } from '../../../clients/brand-colors'
 
 // Vitest serves .css imports as empty modules: read the file from disk (no Node types in this app's type-check).
 const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync: (p: string, enc: string) => string }
@@ -111,6 +111,17 @@ it('the student-only layer is imported right after the shared tokens (same selec
   const code = STUDENT_ONLY_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
   expect([...code.matchAll(/([^{}]+)\{/g)].map(([, sel]) => sel.trim())).toEqual(['.dark'])
   expect(Object.keys(block('.dark', STUDENT_ONLY_CSS))).toEqual(['--ui-bad'])
+})
+
+it('brand.colors.surfaces replace the page and the soft tint in light mode only, and the build checks the same inks', () => {
+  const [primary, accent] = PAIRS[0]
+  const set = brandSurfaceVars({ page: '#fff8ee', soft: '#f5ebdd' }, deriveColors(primary, accent))
+  const light = tokens({ ...LIGHT, ...set }, primary, accent)
+  expect([light.get('--ui-surface-page'), light.get('--ui-tint-primary')]).toEqual(['#fff8ee', '#f5ebdd'])
+  for (const name of ['--ui-surface-page', '--ui-tint-primary', '--ui-surface-card', '--ui-surface-sunken']) {
+    expect(tokens({ ...DARK, ...set }, primary, accent).get(name), name).toBe(tokens(DARK, primary, accent).get(name))
+  }
+  expect(['--ui-ink', '--ui-ink-soft', '--ui-ink-muted'].map((n) => light.get(n))).toEqual(LIGHT_INKS)
 })
 
 it('the brand plugin computes the dark inks against the same dark card as tokens.css', () => {
