@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { agreeSittingKey, clearSittingKeys, openSittingKey, sentSittingKey } from './sittingKey'
+import { agreeSittingKey, clearSittingKeys, confirmSittingKey, openSittingKey, sentSittingKey } from './sittingKey'
 
 const EXAM = { userId: 7, courseId: 1, assessmentId: 9 }
 
@@ -25,6 +25,22 @@ describe('the key of a sitting', () => {
     const next = openSittingKey(EXAM)
     sentSittingKey(EXAM, old)
     expect(openSittingKey(EXAM)).toEqual(next)
+  })
+  it('a new sitting does not keep the key of one that ran out in another tab', () => {
+    const old = confirmSittingKey(EXAM, openSittingKey(EXAM), '2026-12-25T08:00:00Z')
+    const taken = openSittingKey(EXAM)            // the exam started again: the old tab never submitted
+    expect(taken.key).toBe(old.key)
+    const own = confirmSittingKey(EXAM, taken, '2026-12-25T10:00:00Z')
+    expect(own.key).not.toBe(old.key)
+    expect(openSittingKey(EXAM)).toEqual(own)     // a third tab of the new sitting shares the new key
+    expect(confirmSittingKey(EXAM, own, '2026-12-25T10:00:00Z')).toEqual(own)
+  })
+  it('two tabs of the same sitting keep one key, and a sent key stays sent', () => {
+    const a = confirmSittingKey(EXAM, openSittingKey(EXAM), '2026-12-25T08:00:00Z')
+    expect(confirmSittingKey(EXAM, openSittingKey(EXAM), '2026-12-25T08:00:00Z')).toEqual(a)
+    sentSittingKey(EXAM, a)
+    confirmSittingKey(EXAM, a, '2026-12-25T08:00:00Z')
+    expect(openSittingKey(EXAM).key).not.toBe(a.key)
   })
   it('two tabs that made one at the same moment agree, also when the other has already sent it', () => {
     const a = { key: 'a'.repeat(32), at: Date.now() }

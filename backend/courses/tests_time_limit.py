@@ -105,14 +105,19 @@ class ExamTimeLimitTests(BaseAPITest):
         resp = self.submit_wrong()
         self.assertEqual(resp.status_code, 201)   # kept and graded
         self.assertEqual((resp.data['review'], resp.data['total_marks']), ([], '1.00'))
-        again = self.submit_wrong()
-        self.assertEqual(again.data['review'], [])
-        AssessmentAttempt.objects.exclude(pk=resp.data['id']).delete()
         detail, listing, parent = self.family_answers()
         self.assertEqual((detail['records'], detail['summary']['total_marks']), ([], '1.00'))   # the grade is still right
         self.assertEqual(listing['overview']['mistakes'], [])
         for data in (detail, listing, parent):
             self.assertNotIn('SECRET', str(data))
+
+    def test_a_second_submit_without_a_start_is_refused(self):
+        self.assertEqual(self.submit_wrong().status_code, 201)
+        self.assertEqual(self.submit().status_code, 400)   # the marks of many tries would tell the right answers
+        self.assertEqual(AssessmentAttempt.objects.count(), 1)
+        self.start()                                       # an ordinary sitting is still open to the student
+        resp = self.submit()
+        self.assertEqual((resp.status_code, resp.data['late']), (201, False))
 
     def test_an_attempt_with_a_start_still_shows_its_questions(self):
         self.start()
@@ -123,10 +128,15 @@ class ExamTimeLimitTests(BaseAPITest):
         self.assertEqual(len(listing['overview']['mistakes']), 1)
         self.assertIn('SECRET', str(parent))
 
-    def test_an_empty_submit_without_a_start_is_refused_and_uses_no_attempt(self):
-        resp = self.client.post(self.url('submit'), {'answers': {}, 'duration_seconds': 5}, format='json')
-        self.assertEqual(resp.status_code, 400)
-        self.assertEqual((AssessmentAttempt.objects.count(), AssessmentStart.objects.count()), (0, 0))
+    def test_a_submit_without_a_start_and_without_a_usable_answer_uses_no_attempt(self):
+        q, other = str(self.mcq.id), Factory.question('MCQ').choices.first().pk
+        for answers in ({}, {q: {}}, {q: {'selected_choice_ids': [], 'text_answer': '', 'recording_id': None}},
+                        {q: {'text_answer': '  '}}, {q: {'text_answer': 'not a choice'}}, {q: {'selected_choice_ids': [other]}},
+                        {'999999': {'selected_choice_ids': [1], 'text_answer': 'x'}}):
+            with self.subTest(answers=answers):
+                resp = self.client.post(self.url('submit'), {'answers': answers, 'duration_seconds': 5}, format='json')
+                self.assertEqual(resp.status_code, 400)
+                self.assertEqual((AssessmentAttempt.objects.count(), AssessmentStart.objects.count()), (0, 0))
         self.assertEqual(self.start().status_code, 201)
 
     def test_no_time_limit_is_unchanged(self):

@@ -108,6 +108,27 @@ class SubmittedMeanwhileTests(_Exam, BaseAPITest):
         second = self.call('submit', self.body(new))   # the newer sitting is still open and on time
         self.assertEqual((second.status_code, second.json()['late']), (201, False))
 
+    def test_two_sittings_that_share_a_key_are_both_kept(self):
+        # A tab left open past its time, the exam started again in another tab that took over its key.
+        for limits in ({}, {'max_attempts': 1}):
+            for old_first in (True, False):
+                with self.subTest(limits=limits, old_first=old_first):
+                    self.make(time_limit=10, **limits)
+                    old = AssessmentStart.objects.create(user=self.student, assessment=self.exam, course=self.course,
+                                                         started_at=timezone.now() - timedelta(minutes=40))
+                    bodies = [self.keyed(self.KEY, started_at=old.started_at.isoformat(), right=False),
+                              self.keyed(self.KEY, started_at=self.call('start').json()['started_at'])]
+                    late = [True, False]
+                    for body, is_late in list(zip(bodies, late))[::1 if old_first else -1]:
+                        first, again = self.call('submit', body), self.call('submit', body)
+                        if first.status_code == 403:   # the one attempt is used up: said so, never answered with the other's
+                            self.assertEqual((limits, first.json()['code']), ({'max_attempts': 1}, 'attempts_used_up'))
+                            continue
+                        self.assertEqual((first.status_code, first.json()['late']), (201, is_late))
+                        self.assertEqual((again.status_code, again.json()['id']), (200, first.json()['id']))
+                    if not limits:
+                        self.assertEqual(AssessmentAttempt.objects.filter(assessment=self.exam).count(), 2)
+
     def test_another_key_is_another_sitting(self):
         self.make()
         ids = {self.call('submit', self.keyed(k)).json()['id'] for k in (self.KEY, self.OTHER)}

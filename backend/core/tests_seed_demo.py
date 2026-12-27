@@ -67,6 +67,17 @@ class SeedDemoTests(TestCase):
         self.assertTrue(User.objects.get(phone_number=demo.MAIN_PARENT).check_password(PASSWORD))
         self.assertFalse(User.objects.get(pk=self.real_student.pk).check_password(PASSWORD))
 
+    def test_a_seeded_paper_that_happens_to_be_blank_is_handed_in(self):
+        """Each question is skipped now and then, so a short timed quiz can be blank; how often depends on the hour."""
+        question, course = Factory.question(), Factory.course()
+        quiz = Factory.assessment([(question, 1)])
+        quiz.time_limit = 10
+        quiz.save()
+        for _ in range(2):
+            attempt = demo.Command._submit(self.real_student, quiz, course,
+                                           {'answers': {str(question.pk): {'selected_choice_ids': []}}, 'duration_seconds': 60})
+            self.assertFalse(attempt.start.made_at_submit)
+
     def test_every_status_is_shown(self):
         users = User.objects.filter(pk__in=demo.demo_user_ids())
         self.assertTrue(users.filter(is_suspended=True).exists())

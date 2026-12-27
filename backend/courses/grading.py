@@ -252,10 +252,17 @@ def _sitting_key(data):
     return raw if isinstance(raw, str) and SITTING_KEY.fullmatch(raw) else ''
 
 
+def _named_open_start(user, assessment, course, claimed):
+    """The start this submit names, when nothing was submitted for it yet, or None."""
+    return _open_starts(user, assessment, course).filter(started_at=claimed).first() if claimed is not None else None
+
+
 def _recorded_key(user, assessment, course, key, claimed):
     """(attempt, result) already recorded under this sitting's key, or None. A sitting whose confirmed start is newer than
-    that attempt is another sitting, whatever its key says: its answers are never dropped for an older score."""
-    if not key:
+    that attempt is another sitting, whatever its key says: its answers are never dropped for an older score. So is one that
+    names a start which is still open: nothing was recorded for it, and two sittings can share a key (a tab left open, the
+    exam started again in another one)."""
+    if not key or _named_open_start(user, assessment, course, claimed) is not None:
         return None
     attempts = AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course, sitting_key=key)
     if claimed is not None:
@@ -283,18 +290,28 @@ def _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key
     """(attempt, result) of this sitting when another submit of it finished after this one arrived, or None. A submit that
     names no sitting belongs to the start that was open when it arrived (`opened`); with no start at all, to the attempt
     recorded since (`arrived`), which nobody could have made in another sitting in that moment."""
+    done = _recorded_sitting(user, assessment, course, claimed)   # the named start first: a key can be shared
+    if done is not None:
+        return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
     named = _recorded_key(user, assessment, course, key, claimed)
     if named is not None:
         return named
     if claimed is not None:
-        done = _recorded_sitting(user, assessment, course, claimed)
-    elif opened is not None:
+        return None
+    if opened is not None:
         done = AssessmentStart.objects.filter(pk=opened, attempt__isnull=False).select_related('attempt').first()
     else:
         attempt = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course,
                                                     submitted_at__gte=arrived).order_by('submitted_at', 'id').first())
         return attempt and (attempt, _recorded_result(attempt, late=bool(assessment.time_limit)))
     return done and (done.attempt, _recorded_result(done.attempt, late=done.submitted_late))
+
+
+def _answered(record):
+    """Does this graded record hold an answer: a choice of the question, some text, or a recording?"""
+    if record['type'] == 'SPEAKING':
+        return bool((record.get('speaking') or {}).get('recording_id'))
+    return bool(record['selected_ids'] or record['text_answer'].strip())
 
 
 def submit_attempt(*, user, assessment, course, data):
@@ -323,7 +340,8 @@ def submit_attempt(*, user, assessment, course, data):
     if speaking_on:
         from speaking import services as speaking
         try:
-            speaking_plan = speaking.prepare_records(user, assessment, result, parsed)
+            speaking_plan = speaking.prepare_records(user, assessment, result, parsed,
+                                                     _named_open_start(user, assessment, course, claimed))
         except speaking.SpeakingError as exc:
             done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)   # its recording was used just now
             if done is not None:
@@ -353,10 +371,13 @@ def submit_attempt(*, user, assessment, course, data):
                 # the student was answering: its answers are kept.
                 if start is None or (newest is not None and start.started_at <= newest):
                     raise StartRefused(ATTEMPTS_USED_UP)
-        if start is None and assessment.time_limit and not parsed and any(
-                link.question.question_type != 'SPEAKING' for link in links):
-            # Nothing was started and nothing answered: there is no work to keep.
-            raise ValidationError({'answers': 'لم تصل أي إجابة. أعد تحميل الصفحة لتبدأ الاختبار.'})
+        if start is None and assessment.time_limit:
+            if not any(_answered(record) for record in result['records']):
+                # Nothing was started and nothing answered: there is no work to keep, and no attempt is used up.
+                raise ValidationError({'answers': 'لم تصل أي إجابة. أعد تحميل الصفحة لتبدأ الاختبار.'})
+            if AssessmentStart.objects.filter(user=user, assessment=assessment, made_at_submit=True).exists():
+                # Once is a page from before a deploy; again and again, the marks would tell the right answers.
+                raise ValidationError({'answers': 'سبق أن سلّمت هذا الاختبار بدون بدء. أعد تحميل الصفحة وابدأه من جديد.'})
         if start is None:
             # No server start (old client or a direct call): the rules a start would have checked apply here.
             # A submit that belongs to an allowed start is never refused for the close date.

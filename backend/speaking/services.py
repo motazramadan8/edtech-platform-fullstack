@@ -173,15 +173,25 @@ def _apply_remote(sa, data, config=None):
 
 
 # ── recordings ───────────────────────────────────────────────────────────────
-def current_rows(user, assessment_id, question_id):
+def current_rows(user, assessment_id, question_id, start=None):
     """The recordings of the exam run in progress: not yet tied to a submitted attempt and made since the open start
-    (a retake never sees or re-links the recordings of an earlier attempt)."""
+    (a retake never sees or re-links the recordings of an earlier attempt). `start`: the sitting a submit names, when a
+    newer one may be open too."""
     from courses.models import AssessmentStart
     rows = SpeakingAttempt.objects.filter(user=user, assessment_id=assessment_id, question_id=question_id,
                                           exam_attempt__isnull=True)
-    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, attempt__isnull=True)
-             .order_by('-started_at', '-id').first())
+    start = start or (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, attempt__isnull=True)
+                      .order_by('-started_at', '-id').first())
     return rows.filter(created_at__gte=start.started_at) if start is not None else rows
+
+
+def before_next_start(rows, start):
+    """Those of `rows` made before the student's next start of the exam: the sitting's own recordings."""
+    from courses.models import AssessmentStart
+    after = (AssessmentStart.objects.filter(user=start.user_id, assessment_id=start.assessment_id,
+                                            started_at__gt=start.started_at)
+             .order_by('started_at').values_list('started_at', flat=True).first())
+    return rows.filter(created_at__lt=after) if after is not None else rows
 
 
 def sitting_over(user, assessment, course):
@@ -235,12 +245,14 @@ def no_minutes(standing):
     return standing.get('student_remaining_ms', 1) <= 0 or standing.get('tenant_remaining_ms', 1) <= 0
 
 
-def sitting_refusals(user, assessment_id, question_id):
-    """The minutes refusals of the exam run in progress (since its open start, else since the last submit)."""
+def sitting_refusals(user, assessment_id, question_id, start=None):
+    """The minutes refusals of the exam run in progress (since its open start, else since the last submit). `start`: see
+    `current_rows`."""
     from courses.models import AssessmentAttempt, AssessmentStart
     mine = {'user': user, 'assessment_id': assessment_id}
     rows = MinutesRefusal.objects.filter(question_id=question_id, **mine)
-    since = (AssessmentStart.objects.filter(attempt__isnull=True, **mine).order_by('-started_at', '-id')
+    since = ((start and start.started_at)
+             or AssessmentStart.objects.filter(attempt__isnull=True, **mine).order_by('-started_at', '-id')
              .values_list('started_at', flat=True).first()
              or AssessmentAttempt.objects.filter(**mine).order_by('-submitted_at').values_list('submitted_at', flat=True).first())
     return rows.filter(created_at__gte=since) if since is not None else rows
@@ -568,10 +580,11 @@ def pool_payload(client):
 
 
 # ── HOOK: exam submit ────────────────────────────────────────────────────────
-def prepare_records(user, assessment, result, answers_raw):
+def prepare_records(user, assessment, result, answers_raw, start=None):
     """HOOK (courses.grading.submit_attempt, before the attempt row is made). For each SPEAKING record: chosen
     recording (`{recording_id}`, default the latest), or the policy when the student has none. Returns a list of
-    (record, SpeakingAttempt or None, outcome) for `settle_after_submit`."""
+    (record, SpeakingAttempt or None, outcome) for `settle_after_submit`. `start`: the open start this submit names; the
+    student may have begun a newer sitting since, whose recordings are not this one's."""
     plan = []
     policy = None
     used_up = None   # asked of the service at most once per submit
@@ -579,7 +592,7 @@ def prepare_records(user, assessment, result, answers_raw):
         if rec.get('type') != SPEAKING:
             continue
         raw = (answers_raw or {}).get(str(rec['id'])) or {}
-        rows = current_rows(user, assessment.pk, rec['id'])   # this exam run's recordings only
+        rows = current_rows(user, assessment.pk, rec['id'], start)   # this exam run's recordings only
         wanted = raw.get('recording_id')
         if wanted not in (None, ''):
             try:
@@ -589,7 +602,8 @@ def prepare_records(user, assessment, result, answers_raw):
             if sa is None:
                 raise SpeakingError('bad_recording', 'التسجيل المختار غير صالح.', 400)
         else:
-            sa = rows.order_by('-attempt_no').first()
+            own = before_next_start(rows, start) if start is not None else rows
+            sa = own.order_by('-attempt_no').first()
         if sa is not None:
             rec['speaking'] = {'recording_id': sa.pk, 'attempt_no': sitting_number(sa, rows)}
             plan.append((rec, sa, 'recorded'))
@@ -598,7 +612,7 @@ def prepare_records(user, assessment, result, answers_raw):
             policy = SpeakingSettings.load().out_of_minutes_policy
         if used_up is None:
             used_up = minutes_used_up(user)
-        if used_up or sitting_refusals(user, assessment.pk, rec['id']).exists():
+        if used_up or sitting_refusals(user, assessment.pk, rec['id'], start).exists():
             rec['speaking'] = {'recording_id': None, 'minutes_used_up': True, 'policy': policy}
             if policy == POLICY_REMOVE:
                 result['total_marks'] = result['total_marks'] - Decimal(rec['marks'])

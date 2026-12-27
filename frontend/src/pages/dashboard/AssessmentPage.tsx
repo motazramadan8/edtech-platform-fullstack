@@ -14,7 +14,7 @@ import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
-import { agreeSittingKey, openSittingKey, sentSittingKey, type SittingKey } from "@/lib/sittingKey";
+import { agreeSittingKey, confirmSittingKey, openSittingKey, sentSittingKey, type SittingKey } from "@/lib/sittingKey";
 import { dropUnsent, keepUnsent, type UnsentSubmit } from "@/lib/unsentExam";
 import { settles, useUnsentSubmit, type UnsentState } from "./useUnsentSubmit";
 import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
@@ -891,6 +891,7 @@ export default function AssessmentPage() {
       setStartedAt(data && typeof data.started_at === "string" && data.started_at ? data.started_at : null);
       if (data && typeof data.started_at === "string" && data.started_at && userId != null) {
         const scope = { userId, courseId: cId, assessmentId: aId };
+        if (sitting.current) sitting.current.key = confirmSittingKey(sitting.current.scope, sitting.current.key, data.started_at);
         const key = examDraftKey(scope, data.started_at);
         pruneExamDrafts(scope, key);
         const saved = loadExamDraft(key);
