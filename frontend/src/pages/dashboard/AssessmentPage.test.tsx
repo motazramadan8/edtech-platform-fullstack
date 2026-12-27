@@ -10,6 +10,8 @@ const submitCalls: unknown[] = [];
 const treeAsked: boolean[] = [];
 const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
+let readFails: number | null = null; // the exam is read again and that read fails with this status (the loaded exam stays in the cache)
+let failWith: unknown = null; // the submit fails at once with this error
 let timeLimit: number | null = null;
 let rules: Record<string, unknown> = {}; // optional assessment payload fields (availability, last_attempt)
 let startResult: unknown = {}; // what the start request resolves with (RTK shape: { data } or { error })
@@ -25,7 +27,8 @@ vi.mock("@/services/coursesApi", () => ({
   useGetCourseTreeQuery: (_id: number, opts: { skip?: boolean }) => { treeAsked.push(!opts?.skip); return { data: undefined }; },
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
-    isError: false,
+    isError: readFails !== null && submitCalls.length > 0,
+    error: readFails !== null && submitCalls.length > 0 ? { status: readFails, data: {} } : undefined,
     data: {
       id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT", ...rules,
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
@@ -37,7 +40,7 @@ vi.mock("@/services/coursesApi", () => ({
     (args: unknown) => {
       submitCalls.push(args);
       return {
-        unwrap: () => new Promise((resolve) => {
+        unwrap: () => failWith ? Promise.reject(failWith) : new Promise((resolve) => {
           releaseSubmit = () => resolve({ id: 1, score: 1, total_scoreable: 1, score_pct: 100, marks_awarded: "1.00",
             gradable_marks: "1.00", total_marks: "1.00", submitted_at: "", review: [] });
         }),
@@ -65,7 +68,7 @@ const start = () => fireEvent.click(screen.getByRole("button", { name: "quiz.sta
 const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 
-beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
+beforeEach(() => { submitCalls.length = 0; failWith = null; readFails = null; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("the exam waits for the server config", () => {
@@ -430,5 +433,78 @@ describe("a refused start is shown, never a form that cannot be submitted (QA I1
     await flush();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+  });
+});
+
+/* The time is up and the submit fails: before, the page sent it again at once, about 8 times a second, with no end. */
+describe("a failing auto submit is not repeated without a pause", () => {
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  async function timeUp(error: unknown) {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    failWith = error;
+    timeLimit = 1;
+    renderQuiz(); start(); answer();
+    for (let i = 0; i < 60; i++) await pass(1000);
+    await pass(10);
+  }
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("no connection: 2, 5, 10 s apart, says so, and the answers arrive when it is back", async () => {
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(submitCalls).toHaveLength(1);
+    expect(screen.getByText(/quiz\.sendRetrying/)).toBeInTheDocument();
+    await pass(1900); expect(submitCalls).toHaveLength(1);
+    await pass(200); expect(submitCalls).toHaveLength(2);
+    await pass(5000); expect(submitCalls).toHaveLength(3);
+    failWith = null;
+    await pass(9000); expect(submitCalls).toHaveLength(3);
+    await pass(1100); expect(submitCalls).toHaveLength(4);
+    await act(async () => { releaseSubmit(); });
+    await pass(120_000);
+    expect(submitCalls).toHaveLength(4);
+    expect(screen.queryByText(/quiz\.sendRetrying/)).toBeNull();
+    const took = submitCalls.map((c) => (c as { duration_seconds: number }).duration_seconds);
+    expect(took).toEqual([took[0], took[0], took[0], took[0]]);   // the same time each try
+    expect((submitCalls[3] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
+  });
+  it("the answers are locked when the time is up: a later try sends them as they were", async () => {
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(document.querySelector("[data-exam-question]")).toHaveAttribute("inert");
+    fireEvent.click(screen.getByRole("button", { name: /^B$/, hidden: true }));
+    await pass(2100);
+    expect(submitCalls).toHaveLength(2);
+    expect((submitCalls[1] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
+  });
+  it.each([500, 429, 403])("the exam stays on screen while it waits, also when reading it again fails (%i)", async (status) => {
+    readFails = status;
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(screen.getByText(/quiz\.sendRetrying/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "quiz.sendNow" })).toBeInTheDocument();
+    expect(screen.queryByText("quiz.notFound")).toBeNull();
+  });
+  it("send now does not wait", async () => {
+    await timeUp({ status: 500 });
+    failWith = null;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "quiz.sendNow" })); });
+    expect(submitCalls).toHaveLength(2);
+    await act(async () => { releaseSubmit(); });
+  });
+  it("a refusal stops it: the server's reason and the link to the results", async () => {
+    await timeUp({ status: 403, data: { detail: "already handed in", code: "attempts_used_up" } });
+    await pass(300_000);
+    expect(submitCalls).toHaveLength(1);
+    expect(screen.getByText(/already handed in/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "quiz.myResults" })).toHaveAttribute("href", "/results");
+  });
+  it("a refusal before the time is up does not stop the submit at the end", async () => {
+    vi.useFakeTimers();
+    failWith = { status: 400, data: { answers: "bad" } };
+    timeLimit = 1;
+    renderQuiz(); start(); answer();
+    await act(async () => { fireEvent.click(submitButton()); });
+    expect(screen.getByText(/^bad/)).toBeInTheDocument();
+    for (let i = 0; i < 61; i++) await pass(1000);
+    expect(submitCalls).toHaveLength(2);
   });
 });

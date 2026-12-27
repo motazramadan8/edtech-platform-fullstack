@@ -174,7 +174,7 @@ function choiceClass({ selected, correct, wrong }: { selected: boolean; correct:
   return "border border-ui-line-strong bg-ui-card text-ui-ink hover:border-ui-primary-ink";
 }
 
-export function QuestionCardV2({ question, index, answer, submitted, marked, onChange, onMark, onNext, onPaused, onSpeakingResult }: {
+export function QuestionCardV2({ question, index, answer, submitted, sittingStart, marked, onChange, onMark, onNext, onPaused, onSpeakingResult }: {
   question: Question;
   index: number;
   answer: ExamAnswer | undefined;
@@ -188,6 +188,8 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
   onSpeakingResult?: () => void;
   /** the Speaking recorder is paused (minutes used up) or open again */
   onPaused?: (questionId: number, on: boolean) => void;
+  /** the server's start of the sitting being answered */
+  sittingStart?: string | null;
 }) {
   const { t } = useTranslation();
   // The same reveal rules as the old screen: verdicts only after submission, from the server's review.
@@ -198,7 +200,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
   // AI Speaking Reviewer: its own card (behind the ai_speaking feature, nothing without it)
   if (question.question_type === "SPEAKING") {
     return <SpeakingQuestionV2 question={question} index={index} answer={answer} marked={marked} onChange={onChange} onMark={onMark} onNext={onNext}
-      submitted={submitted} onPaused={onPaused} onResult={submitted ? onSpeakingResult : undefined} />;
+      submitted={submitted} sittingStart={sittingStart} onPaused={onPaused} onResult={submitted ? onSpeakingResult : undefined} />;
   }
 
   return (
@@ -328,8 +330,8 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
 // ── In the exam ───────────────────────────────────────────────────────────────
 
 export function ExamActiveV2({
-  title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onPaused, onTrySubmit,
-  submitError, serverError, submitting, timerFmt, timeLeft,
+  title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onPaused, sittingStart, onTrySubmit,
+  submitError, locked, serverError, sendAction, submitting, timerFmt, timeLeft,
 }: {
   title: string;
   isExam: boolean;
@@ -341,9 +343,15 @@ export function ExamActiveV2({
   onAnswer: (questionId: number, a: ExamAnswer) => void;
   onMark: (questionId: number) => void;
   onPaused?: (questionId: number, on: boolean) => void;
+  /** the server's start of the sitting being answered */
+  sittingStart?: string | null;
   onTrySubmit: () => void;
   submitError: number[] | null;
+  /** the time is up: the question can be read, not answered */
+  locked?: boolean;
   serverError: string | null;
+  /** beside that message: send now, or the link to the results */
+  sendAction?: ReactNode;
   submitting: boolean;
   timerFmt: string | null;
   timeLeft: number | null;
@@ -388,7 +396,7 @@ export function ExamActiveV2({
 
       {(serverError || submitting) && (
         <div role="status" className={cn("rounded-2xl px-4 py-3 text-[14px]", serverError ? "bg-ui-bad-bg text-ui-bad" : "bg-ui-sunken text-ui-ink-soft")}>
-          {serverError ?? t("quiz.grading")}
+          {serverError ?? t("quiz.grading")} {sendAction}
         </div>
       )}
 
@@ -405,6 +413,7 @@ export function ExamActiveV2({
       <div className="flex flex-col items-start gap-5 lg:flex-row">
         <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
           {current && (
+            <div data-exam-question inert={locked}>
             <QuestionCardV2
               key={current.id}
               question={current}
@@ -415,8 +424,10 @@ export function ExamActiveV2({
               onChange={(a) => onAnswer(current.id, a)}
               onMark={() => onMark(current.id)}
               onPaused={onPaused}
+              sittingStart={sittingStart}
               onNext={last ? undefined : () => onNavigate(Math.min(questions.length - 1, currentIdx + 1))}
             />
+            </div>
           )}
           <div className="flex items-center justify-between gap-3">
             <Button variant="outline" onClick={() => onNavigate(Math.max(0, currentIdx - 1))} disabled={currentIdx === 0}>

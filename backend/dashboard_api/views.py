@@ -30,7 +30,7 @@ from courses.models import (
     QuestionChoice, QuestionTopic,
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
-from payments.models import Enrollment, Order, OrderCourseClosed
+from payments.models import Enrollment, Order, OrderCourseClosed, OrderNotPending
 from payments.queries import QUEUES, awaiting_activation, to_review
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import GeneralSecondaryStudent
@@ -588,7 +588,10 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     def approve(self, request, pk=None):
         order = self.get_object()
         try:
-            order.mark_paid()
+            order.approve()
+        except OrderNotPending:
+            return Response({'detail': 'هذا الطلب ملغي، لا يمكن تفعيله. اطلب من الطالب طلباً جديداً.',
+                             'code': 'order_cancelled'}, status=status.HTTP_409_CONFLICT)
         except OrderCourseClosed as closed:
             return Response({'detail': 'انتهى موعد الاشتراك في: ' + '، '.join(closed.titles)
                                        + '. حدّد تاريخ انتهاء جديداً للكورس أو تعامل مع الطلب يدوياً.',
@@ -619,10 +622,12 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
         order = self.get_object()
-        if order.status == ORDER_STATUS_PAID:
-            return Response({'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'}, status=status.HTTP_400_BAD_REQUEST)
-        order.status = ORDER_STATUS_CANCELLED
-        order.save(update_fields=['status'])
+        with transaction.atomic():   # on the locked row: an order approved a moment ago is not cancelled over it
+            order.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
+            if order.status == ORDER_STATUS_PAID:
+                return Response({'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'}, status=status.HTTP_400_BAD_REQUEST)
+            order.status = ORDER_STATUS_CANCELLED
+            order.save(update_fields=['status'])
         return Response(self.get_serializer(order).data)
 
 

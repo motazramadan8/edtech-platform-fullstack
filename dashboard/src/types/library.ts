@@ -25,7 +25,7 @@ export interface LibraryBase {
 }
 export interface LibraryModule extends LibraryBase { image_url: string | null; child_count: number }
 export interface LibraryLecture extends LibraryBase {
-  video_source: "NONE" | "UPLOAD" | "EXTERNAL";
+  video_source: "NONE" | "UPLOAD" | "EXTERNAL" | "VSTREAM";
   video_provider: string;
   video_url: string;
   video_file_url: string | null;

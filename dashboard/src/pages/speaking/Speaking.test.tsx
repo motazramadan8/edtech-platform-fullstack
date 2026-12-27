@@ -361,6 +361,14 @@ describe("review a Speaking attempt (screen 59)", () => {
 });
 
 describe("the Speaking summary inside the grading screen", () => {
+  it("a recording without a score never reads as zero", () => {
+    for (const status of ["failed", "pending"] as const) {
+      render(<MemoryRouter><SpeakingAnswerSummary review={{ ...review, status, points: {} }} userId={51} attemptId={71} questionId={501} /></MemoryRouter>);
+      expect(screen.queryByText(/^AI \d/)).toBeNull();
+      expect(screen.queryByText("Not scored by the AI") !== null).toBe(status === "failed");
+      cleanup();
+    }
+  });
   const summary = () => render(<MemoryRouter><SpeakingAnswerSummary review={review} userId={51} attemptId={71} questionId={501} /></MemoryRouter>);
   it("reads the real fields and links to the review", () => {
     summary();
