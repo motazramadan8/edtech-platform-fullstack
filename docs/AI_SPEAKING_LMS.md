@@ -32,7 +32,7 @@ Student (approved student, course licence, exam visible and not locked):
 - `GET .../recordings/<id>/`: status, and when ready points per criterion + evaluation (asks the service while pending).
 - Student question (`Question.speaking`): `{reference_text, language, max_recording_seconds, max_attempts, criteria_points, attempts_made,
   latest_recording_id, minutes_used_up, out_of_minutes_policy, resets_on}`. The service standing is read once per request and only
-  when the student has any recording (fail open: unreachable = `minutes_used_up: false`).
+  when the student has any recording or was refused one for minutes (fail open: unreachable = `minutes_used_up: false`).
 - Recording: `{id, status, attempt_no, recording_seconds, created_at, attempts_left?}` + when ready `points, total_points, max_points,
   evaluation, transcript, word_errors`; when failed `error`.
 - `GET /api/students/me/speaking-usage/`: `{used_minutes, remaining_minutes, allowance_minutes, resets_on, recent_recordings:

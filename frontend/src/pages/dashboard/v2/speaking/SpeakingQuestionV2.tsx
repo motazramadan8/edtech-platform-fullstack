@@ -100,7 +100,8 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const take = useRef<{ blob: Blob; id: string; no: number } | null>(null)
   const [finalFor, setFinalFor] = useState<number | null>(null) // the recording whose answer is final: polling stops
 
-  const { data: usage } = useGetSpeakingUsageQuery()
+  // asked again when the question opens: minutes may have been added since the last answer
+  const { data: usage } = useGetSpeakingUsageQuery(undefined, { refetchOnMountOrArgChange: true })
   const [upload] = useUploadSpeakingRecordingMutation()
   const { data: polled } = useGetSpeakingRecordingQuery({ ...ref, id: recId ?? 0 }, { skip: recId === null, pollingInterval: finalFor === recId ? 0 : POLL_MS })
   const found = polled?.id === recId ? polled : uploaded?.id === recId ? uploaded : null
