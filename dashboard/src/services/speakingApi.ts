@@ -105,8 +105,37 @@ export interface SpeakingReview {
   decided_at?: string | null;
 }
 
+/** The correct pronunciation of a question (flag pronunciation_reference; backend/speaking/guide_views.py). */
+export type GuideMark = "short_pause" | "long_pause" | "link" | "end";
+export interface GuideNote { index: number; hint?: string; ipa?: string; syllables?: string[]; stress?: number }
+export interface GuideRhythm { marks: { after: number; mark: GuideMark }[]; notes: GuideNote[]; count_in_fluency: boolean }
+export type GuideShowWhen = "BEFORE" | "RESULT" | "WITH_DETAILS";
+export interface PronunciationGuide {
+  words: string[]; rhythm: GuideRhythm; show_when: GuideShowWhen;
+  /** the text changed since the marks / the recording were made: students do not see them until they are done again */
+  stale: boolean; audio_stale: boolean;
+  audio_url: string | null; audio_seconds: number | null; updated_at: string | null;
+}
+
 export const speakingApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
+    getPronunciationGuide: build.query<PronunciationGuide, number>({
+      query: (id) => `dashboard/speaking/questions/${id}/guide/`, providesTags: ["Speaking"],
+    }),
+    savePronunciationGuide: build.mutation<PronunciationGuide, { id: number; rhythm: GuideRhythm; show_when: GuideShowWhen }>({
+      query: ({ id, ...body }) => ({ url: `dashboard/speaking/questions/${id}/guide/`, method: "PUT", body }), invalidatesTags: ["Speaking"],
+    }),
+    uploadGuideAudio: build.mutation<PronunciationGuide, { id: number; audio: Blob }>({
+      query: ({ id, audio }) => {
+        const body = new FormData();
+        body.append("audio", audio, "model.wav");
+        return { url: `dashboard/speaking/questions/${id}/guide/audio/`, method: "POST", body };
+      },
+      invalidatesTags: ["Speaking"],
+    }),
+    deleteGuideAudio: build.mutation<PronunciationGuide, number>({
+      query: (id) => ({ url: `dashboard/speaking/questions/${id}/guide/audio/`, method: "DELETE" }), invalidatesTags: ["Speaking"],
+    }),
     getSpeakingSettings: build.query<SpeakingSettings, void>({
       query: () => "dashboard/speaking/settings/",
       providesTags: ["Speaking"],
@@ -148,4 +177,5 @@ export const {
   useGetSpeakingSettingsQuery, useUpdateSpeakingSettingsMutation, useGetSpeakingPoolQuery, useListSpeakingStudentsQuery,
   useSetSpeakingStudentLimitMutation, useGetSpeakingPacksQuery, useListSpeakingExtraRequestsQuery,
   useCreateSpeakingExtraRequestMutation, useGetSpeakingEstimateQuery,
+  useGetPronunciationGuideQuery, useSavePronunciationGuideMutation, useUploadGuideAudioMutation, useDeleteGuideAudioMutation,
 } = speakingApi;

@@ -20,10 +20,12 @@ import {
 } from "@/components/kit/ui";
 import { apiErrorMessage, useDeleteQuestionMutation, useListQuestionsQuery, useListTopicsQuery } from "@/services/libraryApi";
 import type { BankQuestion } from "@/types/library";
+import { useNavigate } from "react-router-dom";
+import { usePronunciationGuide } from "@/pages/speaking/usePronunciationGuide";
+import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
 import { QuestionForm } from "./QuestionForm";
 import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
 import { WriteAction } from "@/components/WriteAction";
-import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
 
 const DIFFICULTY_TONE = { EASY: "good", MEDIUM: "neutral", HARD: "warn" } as const;
 
@@ -33,6 +35,9 @@ export function QuestionBankV2() {
   const [page, setPage] = usePage(`${JSON.stringify(filters)}|${pageSize}`);
   const { can } = usePermissions();
   const [editing, setEditing] = useState<BankQuestion | "new" | null>(null);
+  const navigate = useNavigate();
+  // with the pronunciation guide on, a Speaking question is edited on its own page (SpeakingQuestionPage)
+  const ownPage = usePronunciationGuide();
   const [error, setError] = useState<string | null>(null);
   const { data, isLoading, isFetching } = useListQuestionsQuery({ ...filters, page, page_size: pageSizeParam(pageSize) });
   const { data: topics = [] } = useListTopicsQuery();
@@ -76,7 +81,7 @@ export function QuestionBankV2() {
       cell: (q) => (
         <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
           {canChange && (
-            <WriteAction><Btn size="icon" data-action="edit" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label={t("questionBank.edit")}>
+            <WriteAction><Btn size="icon" data-action="edit" disabled={!q.can_edit} onClick={() => ownPage && q.question_type === "SPEAKING" ? navigate(`/question-bank/speaking/${q.id}`) : setEditing(q)} aria-label={t("questionBank.edit")}>
               <Pencil size={14} aria-hidden="true" />
             </Btn></WriteAction>
           )}
@@ -128,7 +133,8 @@ export function QuestionBankV2() {
             {editing && (
               <InspectorPanel title={editing === "new" ? t("questionBank.newQuestion") : t("questionBankV2.editQuestion")}
                 onClose={() => setEditing(null)} className="xl:sticky xl:top-20">
-                <QuestionForm key={editing === "new" ? "new" : editing.id} question={editing === "new" ? null : editing} onClose={() => setEditing(null)} />
+                <QuestionForm key={editing === "new" ? "new" : editing.id} question={editing === "new" ? null : editing} onClose={() => setEditing(null)}
+                  onSpeaking={ownPage && editing === "new" ? () => navigate("/question-bank/speaking/new") : undefined} />
               </InspectorPanel>
             )}
           </div>
