@@ -1196,6 +1196,11 @@ export const SCREENS = {
         ready: '[data-ui="v2"] main [aria-current="step"]',
       },
     },
+    // the window lost focus on course content: the cover's text must be readable in both themes
+    'protection-cover': {
+      path: '/courses/1', ready: '[data-screen] h1, main h1',
+      before: { script: `() => window.dispatchEvent(new Event('blur'))`, ready: '[role="status"] h2' },
+    },
     // AI Speaking Reviewer (boards LMS-60, 61, 62): the answer in each state, My usage, minutes used up
     'speaking-idle': speakingScreen({}),
     'speaking-recording': speakingScreen({}, { script: `async () => {
