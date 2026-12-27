@@ -138,8 +138,8 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         {isExam ? t("quiz.typeExam") : t("quiz.typeQuizShort")}
         {unit ? <span data-unit> · <bdi>{unit}</bdi></span> : null}
       </Chip>
-      <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]">{title}</h1>
-      {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft">{description}</p>}
+      <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]"><span dir="auto">{title}</span></h1>
+      {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft"><span dir="auto">{description}</span></p>}
 
       {lastAttempt && <LastResultV2 last={lastAttempt} attemptsLeft={attemptsLeft} />}
       <div className={`grid w-full gap-3 ${TILE_COLS[tiles.length]}`}>{tiles}</div>
@@ -240,7 +240,7 @@ export function QuestionCardV2({ question, index, answer, submitted, sittingStar
               : index + 1}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-[15.5px] font-semibold leading-relaxed text-ui-ink">{question.text}</p>
+          <p className="m-0 text-[15.5px] font-semibold leading-relaxed text-ui-ink"><span dir="auto">{question.text}</span></p>
           <p className="m-0 mt-1 text-[13px] font-semibold text-ui-accent-ink">
             {submitted && question.marks_awarded !== undefined
               ? t("quiz.marksOf", { awarded: Number(question.marks_awarded), total: Number(question.marks) })
@@ -312,7 +312,7 @@ export function QuestionCardV2({ question, index, answer, submitted, sittingStar
                         {sel && <span className={cn("h-2 w-2 bg-ui-on-primary", multi ? "rounded-sm" : "rounded-full")} />}
                       </span>
                     )}
-                {choice.text}
+                <span dir="auto">{choice.text}</span>
               </button>
             );
           })}
@@ -323,6 +323,8 @@ export function QuestionCardV2({ question, index, answer, submitted, sittingStar
         <div className="flex flex-col gap-2">
           <textarea
             disabled={submitted}
+            // an English answer is written from the left; empty: the page's own direction, for the placeholder
+            dir={answer?.text ? "auto" : undefined}
             value={answer?.text ?? ""}
             onChange={(e) => onChange({ selectedIds: [], text: e.target.value })}
             placeholder={t("quiz.answerPlaceholder")}
@@ -391,7 +393,7 @@ export function ExamActiveV2({
       <Card className="sticky top-0 z-10 flex flex-col gap-3 px-5 py-4 shadow-ui">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="m-0 line-clamp-1 font-ui-display text-[17px] font-bold text-ui-ink">{title}</h1>
+            <h1 className="m-0 line-clamp-1 font-ui-display text-[17px] font-bold text-ui-ink"><span dir="auto">{title}</span></h1>
             <p className="m-0 mt-0.5 text-[13px] text-ui-ink-muted">
               {t("quiz.answeredOf", { count: answeredCount, total: questions.length })}
             </p>
@@ -536,7 +538,7 @@ export function ExamResultV2({ title, correct, total, final, scoreLine, rewriteC
   const circumference = 2 * Math.PI * 42;
   return (
     <Card className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-6 py-8 text-center">
-      <h1 className="m-0 font-ui-display text-[22px] font-bold leading-snug text-ui-ink">{title}</h1>
+      <h1 className="m-0 font-ui-display text-[22px] font-bold leading-snug text-ui-ink"><span dir="auto">{title}</span></h1>
       {scoreLine}
       <div className="relative h-36 w-36">
         <svg className="h-full w-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">

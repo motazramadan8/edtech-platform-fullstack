@@ -255,7 +255,7 @@ function ChoiceOption({
           {selected && <span className="w-2 h-2 rounded-full bg-white" />}
         </span>
       )}
-      {text}
+      <span dir="auto">{text}</span>
     </button>
   );
 }
@@ -325,7 +325,7 @@ function QuestionCard({
 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-foreground leading-relaxed">
-            {question.text}
+            <span dir="auto">{question.text}</span>
           </p>
           <p className="text-xs font-semibold text-gold mt-1">
             {submitted && question.marks_awarded !== undefined
@@ -440,7 +440,7 @@ function QuestionCard({
                     {sel && <span className="w-2 h-2 rounded-sm bg-white" />}
                   </span>
                 )}
-                {choice.text}
+                <span dir="auto">{choice.text}</span>
               </button>
             );
           })}
@@ -452,6 +452,8 @@ function QuestionCard({
         <div className="space-y-2">
           <textarea
             disabled={submitted}
+            // an English answer is written from the left; empty: the page's own direction, for the placeholder
+            dir={answer?.text ? "auto" : undefined}
             value={answer?.text ?? ""}
             onChange={(e) => onChange({ selectedIds: [], text: e.target.value })}
             placeholder={t('quiz.answerPlaceholder')}
@@ -540,9 +542,9 @@ function StartScreen({
         <span className={`text-xs font-bold px-3 py-1 rounded-full ${isExam ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400" : "bg-astral/10 text-astral"}`}>
           {isExam ? t('quiz.typeExam') : t('quiz.typeQuizShort')}
         </span>
-        <h1 className="text-xl font-bold text-foreground mt-3 leading-snug">{title}</h1>
+        <h1 className="text-xl font-bold text-foreground mt-3 leading-snug"><span dir="auto">{title}</span></h1>
         {description && (
-          <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{description}</p>
+          <p className="text-sm text-muted-foreground mt-2 leading-relaxed"><span dir="auto">{description}</span></p>
         )}
       </div>
 
