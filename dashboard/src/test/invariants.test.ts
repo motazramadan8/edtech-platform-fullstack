@@ -131,10 +131,12 @@ describe("feature, flag and area checks, per file", () => {
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
       "pages/studio/LectureStudioPage.tsx useFeature lecture_chapters",
+      "pages/studio/LectureStudioPage.tsx useFeature vstream_video",
       "pages/studio/access.ts useCanOpenStudio -",
       "pages/studio/access.ts useFeature lecture_studio ×2",
       "pages/studio/v2/LectureStudioV2.tsx useFeature interactive_questions",
       "pages/studio/v2/LectureStudioV2.tsx useFeature lecture_chapters",
+      "pages/studio/v2/LectureStudioV2.tsx useFeature vstream_video",
       // flags PR 5: question bank, assessment editor and the four exams pages
       "router/index.tsx FeatureRoute ai_speaking ×2",
       "router/index.tsx FeatureRoute exams ×5",

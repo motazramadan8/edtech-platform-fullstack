@@ -571,7 +571,12 @@ class LectureProgress(models.Model):
     last_opened_at = models.DateTimeField(default=timezone.now)
     open_count = models.PositiveIntegerField(default=1)
     # Watch progress from the player's heartbeat (courses.progress). Additive; 0 / empty for older rows.
+    # Unique seconds of the video covered, at any speed up to 2x: the total length of `covered`.
     watched_seconds = models.PositiveIntegerField(default=0, db_default=0)
+    # The parts of the video played so far: [[start, end], ...] in seconds, merged and sorted.
+    covered = models.JSONField(default=list, db_default=models.Value([], models.JSONField()), blank=True)
+    # Seconds of video the server still believes without new time passing (courses.progress); 0 on the first beat.
+    watch_credit = models.FloatField(default=0, db_default=0)
     last_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
     max_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
     last_heartbeat_at = models.DateTimeField(null=True, blank=True)
@@ -605,6 +610,27 @@ class LectureProgress(models.Model):
             except IntegrityError:  # concurrent first open
                 cls.objects.filter(user=user, course_id=course_id, lecture_id=lecture_id).update(
                     last_opened_at=now, open_count=F('open_count') + 1)
+
+
+class WatchBeat(models.Model):
+    """One heartbeat of the player as it was received (courses.progress): the raw record behind `covered` and the study
+    time. Usage data: rows are never deleted or trimmed, also not with the student, course or lecture they name."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+',
+                             db_index=False)   # the index below starts with it
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, related_name='+')
+    lecture = models.ForeignKey(Lecture, on_delete=models.SET_NULL, null=True, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+    position = models.PositiveIntegerField()
+    # what the player said it played since its last beat; null: a player that sends only its position
+    segments = models.JSONField(null=True)
+
+    class Meta:
+        verbose_name = 'نبضة مشاهدة'
+        verbose_name_plural = 'نبضات المشاهدة'
+        indexes = [models.Index(fields=['user', 'lecture', 'created_at'], name='watchbeat_user_lecture')]
+
+    def __str__(self):
+        return f'{self.user_id} → {self.lecture_id} @ {self.position}'
 
 
 class StudyDay(models.Model):

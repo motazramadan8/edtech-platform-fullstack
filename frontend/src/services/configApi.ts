@@ -18,20 +18,21 @@ export interface ClientConfig {
 }
 
 /**
- * The ui_v2 switch waits on this answer (docs/design/redesign.md §6.2), so it must never hang: each try gives up
- * after CONFIG_TIMEOUT_MS and a failed try is retried once. If both fail the query errors and the app uses the
+ * The ui_v2 switch waits on this answer (docs/design/redesign.md §6.2), so it must never hang: three tries, each with
+ * its own limit and a short wait before the next one, about 20 s in all. If all fail the query errors and the app uses the
  * registry defaults (lib/flags.gen.ts): ui_v2 off (the current screens), content_protection and block_devtools on.
  */
-export const CONFIG_TIMEOUT_MS = 10_000
-export const CONFIG_TRIES = 2
+export const CONFIG_TIMEOUTS_MS = [10_000, 5_000, 4_000]
+export const CONFIG_WAITS_MS = [300, 700]   // before the second and the third try
 
 export const configApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     clientConfig: builder.query<ClientConfig, void>({
       async queryFn(_arg, _api, _extra, baseQuery) {
-        let result = await baseQuery({ url: '/api/client-config/', timeout: CONFIG_TIMEOUT_MS })
-        for (let tried = 1; result.error && tried < CONFIG_TRIES; tried++) {
-          result = await baseQuery({ url: '/api/client-config/', timeout: CONFIG_TIMEOUT_MS })
+        let result = await baseQuery({ url: '/api/client-config/', timeout: CONFIG_TIMEOUTS_MS[0] })
+        for (let tried = 1; result.error && tried < CONFIG_TIMEOUTS_MS.length; tried++) {
+          await new Promise((resolve) => setTimeout(resolve, CONFIG_WAITS_MS[tried - 1]))
+          result = await baseQuery({ url: '/api/client-config/', timeout: CONFIG_TIMEOUTS_MS[tried] })
         }
         if (result.error) return { error: result.error }
         const data = result.data as ClientConfig
