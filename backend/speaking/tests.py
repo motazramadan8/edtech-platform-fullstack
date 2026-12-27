@@ -1135,7 +1135,9 @@ class StudentUsageTests(_Base):
         self.client.force_authenticate(self.student)
         r = self.client.get('/api/students/me/speaking-usage/')
         self.assertEqual(r.json(), {'used_minutes': 0.0, 'remaining_minutes': 20.0, 'allowance_minutes': 20.0,
-                                    'resets_on': '2027-01-01', 'recent_recordings': []})
+                                    'resets_on': '2027-01-01', 'minutes_used_up': False, 'recent_recordings': []})
+        with mock.patch.object(self.fake, 'student_quota', return_value={'student_remaining_ms': 600_000, 'tenant_remaining_ms': 0}):
+            self.assertTrue(self.client.get('/api/students/me/speaking-usage/').json()['minutes_used_up'])   # the academy's pool
         row = SpeakingSettings.load()
         row.show_usage_page = False
         row.save()

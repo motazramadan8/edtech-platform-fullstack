@@ -41,6 +41,8 @@ export interface SpeakingUsage {
   used_minutes: number | null
   remaining_minutes: number | null
   allowance_minutes: number | null
+  /** no recording is accepted now: the student's minutes or the academy's pool are used up (absent: an older server) */
+  minutes_used_up?: boolean
   /** ISO date the allowance renews */
   resets_on: string | null
   /** the page shows the table only when the API sends it */

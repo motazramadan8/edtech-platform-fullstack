@@ -564,7 +564,8 @@ def usage_payload(user, client):
     st = client.student_quota(student_ref(user))
     remember_standing(student_ref(user), st)
     return {'used_minutes': _minutes(st.get('student_used_ms')), 'remaining_minutes': _minutes(st.get('student_remaining_ms')),
-            'allowance_minutes': _minutes(st.get('student_limit_ms')), 'resets_on': _resets_on(st)}
+            'allowance_minutes': _minutes(st.get('student_limit_ms')), 'resets_on': _resets_on(st),
+            'minutes_used_up': no_minutes(st)}   # the pool too, as the exam's own answer (student_context)
 
 
 def _resets_on(standing):
