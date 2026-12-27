@@ -49,16 +49,18 @@ export class EncodeError extends Error {}
 
 export const MAX_SECONDS = 30;
 
-export async function toWav(file: Blob): Promise<{ blob: Blob; seconds: number }> {
+export const WORD_MAX_SECONDS = 5;
+
+export async function toWav(file: Blob, maxSeconds = MAX_SECONDS): Promise<{ blob: Blob; seconds: number }> {
   const Ctx: typeof AudioContext | undefined = window.AudioContext;
   if (!Ctx) throw new EncodeError("no AudioContext");
   const ctx = new Ctx();
   try {
     const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
     // a recorder stops a moment after its limit: a hair over 30 s is cut, a longer file is refused
-    if (decoded.duration > MAX_SECONDS + 0.5) throw new EncodeError("too long");
+    if (decoded.duration > maxSeconds + 0.5) throw new EncodeError("too long");
     const mono = toMono(Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i)));
-    const pcm = resample(mono, decoded.sampleRate, WAV_RATE).slice(0, MAX_SECONDS * WAV_RATE);
+    const pcm = resample(mono, decoded.sampleRate, WAV_RATE).slice(0, maxSeconds * WAV_RATE);
     const blob = encodeWav(pcm, WAV_RATE);
     if (blob.size > MAX_WAV_BYTES) throw new EncodeError("too large");
     return { blob, seconds: pcm.length / WAV_RATE };

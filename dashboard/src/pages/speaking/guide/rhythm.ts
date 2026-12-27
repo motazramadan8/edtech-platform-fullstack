@@ -14,6 +14,8 @@ const ALNUM = /[\p{L}\p{N}]/u;
 export const splitWords = (text: string) => text.split(/\s+/).filter((w) => ALNUM.test(w));
 /** A word without the punctuation around it. */
 export const bare = (word: string) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+/** The same word whatever its case and punctuation, as the server keys single-word recordings (rhythm.word_key). */
+export const wordKey = (word: string) => bare(word).toLowerCase();
 export const syllables = (split: string) => split.split("-").map((s) => s.trim()).filter(Boolean);
 
 /** Whether the cut parts spell the word (the server refuses others). An empty cut is fine: no syllables. */

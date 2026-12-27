@@ -94,7 +94,7 @@ MODULES: dict[str, Module] = {
     'ai_speaking': Module(
         routes=('speaking-recordings', 'speaking-recording', 'my-speaking-usage', 'speaking-settings', 'speaking-pool',
                 'speaking-students', 'speaking-student-limit', 'speaking-packs', 'speaking-extra-requests',
-                'speaking-course-estimate', 'speaking-audio', 'speaking-guide', 'speaking-guide-audio'),
+                'speaking-course-estimate', 'speaking-audio', 'speaking-guide', 'speaking-guide-audio', 'speaking-guide-word'),
         models=('speaking.SpeakingConfig', 'speaking.SpeakingAttempt', 'speaking.SpeakingSettings',
                 'speaking.PronunciationGuide'),
         per_view=True,

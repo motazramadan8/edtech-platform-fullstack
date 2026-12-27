@@ -2353,6 +2353,12 @@
     "revoke": "Revoke"
   },
   "pronunciation": {
+    "hearWord": "Hear the word",
+    "sayWord": "Record the word",
+    "recordWord": "Record the word {{word}}",
+    "deleteWord": "Delete the recording of {{word}}",
+    "wordFailed": "The word couldn't be recorded. Try again.",
+    "noWordRecorder": "Recording is not available in this browser.",
     "title": "Correct pronunciation and rhythm",
     "new": "New",
     "subtitle": "Optional: the student hears and sees how the sentence should sound.",
@@ -2362,7 +2368,7 @@
     "back": "Back to the question bank",
     "loadFailed": "This question couldn't be opened. Try again.",
     "audioTitle": "Model audio",
-    "audioHint": "The student plays the whole sentence in your voice.",
+    "audioHint": "The student plays the whole sentence in your voice. To let them hear one word alone, tap it below and record it.",
     "way": {
       "record": "Record your voice",
       "upload": "Upload an audio file"

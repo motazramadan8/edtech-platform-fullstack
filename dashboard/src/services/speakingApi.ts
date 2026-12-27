@@ -115,6 +115,8 @@ export interface PronunciationGuide {
   /** the text changed since the marks / the recording were made: students do not see them until they are done again */
   stale: boolean; audio_stale: boolean;
   audio_url: string | null; audio_seconds: number | null; updated_at: string | null;
+  /** the teacher saying single words, by the word in small letters without punctuation */
+  word_audio: Record<string, { url: string; seconds: number }>;
 }
 
 export const speakingApi = baseApi.injectEndpoints({
@@ -132,6 +134,18 @@ export const speakingApi = baseApi.injectEndpoints({
         return { url: `dashboard/speaking/questions/${id}/guide/audio/`, method: "POST", body };
       },
       invalidatesTags: ["Speaking"],
+    }),
+    uploadGuideWord: build.mutation<PronunciationGuide, { id: number; word: string; audio: Blob }>({
+      query: ({ id, word, audio }) => {
+        const body = new FormData();
+        body.append("word", word);
+        body.append("audio", audio, "word.wav");
+        return { url: `dashboard/speaking/questions/${id}/guide/word/`, method: "POST", body };
+      },
+      invalidatesTags: ["Speaking"],
+    }),
+    deleteGuideWord: build.mutation<PronunciationGuide, { id: number; word: string }>({
+      query: ({ id, word }) => ({ url: `dashboard/speaking/questions/${id}/guide/word/?word=${encodeURIComponent(word)}`, method: "DELETE" }), invalidatesTags: ["Speaking"],
     }),
     deleteGuideAudio: build.mutation<PronunciationGuide, number>({
       query: (id) => ({ url: `dashboard/speaking/questions/${id}/guide/audio/`, method: "DELETE" }), invalidatesTags: ["Speaking"],
@@ -178,4 +192,5 @@ export const {
   useSetSpeakingStudentLimitMutation, useGetSpeakingPacksQuery, useListSpeakingExtraRequestsQuery,
   useCreateSpeakingExtraRequestMutation, useGetSpeakingEstimateQuery,
   useGetPronunciationGuideQuery, useSavePronunciationGuideMutation, useUploadGuideAudioMutation, useDeleteGuideAudioMutation,
+  useUploadGuideWordMutation, useDeleteGuideWordMutation,
 } = speakingApi;

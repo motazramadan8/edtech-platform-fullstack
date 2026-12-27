@@ -120,6 +120,8 @@ export interface PronunciationGuide {
   rhythm: { marks: { after: number; mark: GuideMark }[]; notes: GuideNote[] }
   audio_url: string | null
   audio_seconds: number | null
+  /** the teacher saying single words, by the word in small letters without punctuation */
+  word_audio?: Record<string, { url: string; seconds: number }>
 }
 export interface SpeakingQuestionConfig {
   reference_text: string

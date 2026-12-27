@@ -15,11 +15,12 @@ import { cn } from "@/lib/utils";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { useGetQuestionQuery } from "@/services/libraryApi";
 import {
-  useDeleteGuideAudioMutation, useGetPronunciationGuideQuery, useSavePronunciationGuideMutation, useUploadGuideAudioMutation,
+  useDeleteGuideAudioMutation, useDeleteGuideWordMutation, useGetPronunciationGuideQuery, useSavePronunciationGuideMutation, useUploadGuideAudioMutation,
+  useUploadGuideWordMutation,
   type GuideShowWhen, type PronunciationGuide,
 } from "@/services/speakingApi";
-import { GuideCard, type AudioDraft } from "@/pages/speaking/guide/GuideCard";
-import { EMPTY_GUIDE, fromRhythm, moveWith, splitWords, toRhythm, type GuideDraft } from "@/pages/speaking/guide/rhythm";
+import { GuideCard, type AudioDraft, type WordAudioDraft } from "@/pages/speaking/guide/GuideCard";
+import { EMPTY_GUIDE, fromRhythm, moveWith, splitWords, toRhythm, wordKey, type GuideDraft } from "@/pages/speaking/guide/rhythm";
 import { usePronunciationGuide } from "@/pages/speaking/usePronunciationGuide";
 import type { BankQuestion } from "@/types/library";
 import { QuestionForm, type QuestionFormHandle } from "@/pages/questions/v2/QuestionForm";
@@ -48,11 +49,15 @@ function Editor({ question, guide }: { question: BankQuestion | null; guide: Pro
   const [showWhen, setShowWhen] = useState<GuideShowWhen>(guide?.show_when ?? "BEFORE");
   const saved: AudioDraft = guide?.audio_url ? { kind: "saved", url: guide.audio_url, seconds: guide.audio_seconds } : null;
   const [audio, setAudio] = useState<AudioDraft>(saved);
+  const [wordAudio, setWordAudio] = useState<WordAudioDraft>(() => Object.fromEntries(
+    Object.entries(guide?.word_audio ?? {}).map(([k, a]) => [k, { kind: "saved" as const, url: a.url, seconds: a.seconds }])));
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saveGuide] = useSavePronunciationGuideMutation();
   const [uploadAudio] = useUploadGuideAudioMutation();
   const [deleteAudio] = useDeleteGuideAudioMutation();
+  const [uploadWord] = useUploadGuideWordMutation();
+  const [deleteWord] = useDeleteGuideWordMutation();
   const newUrl = audio?.kind === "new" ? audio.url : null;
   useEffect(() => () => { if (newUrl) URL.revokeObjectURL(newUrl); }, [newUrl]);
 
@@ -68,6 +73,11 @@ function Editor({ question, guide }: { question: BankQuestion | null; guide: Pro
     if (guide || anything) await saveGuide({ id: q.id, rhythm, show_when: showWhen }).unwrap();
     if (audio?.kind === "new") await uploadAudio({ id: q.id, audio: audio.blob }).unwrap();
     else if (!audio && saved) await deleteAudio(q.id).unwrap();
+    const inText = new Set(words.map(wordKey));
+    for (const [word, a] of Object.entries(wordAudio)) {
+      if (a?.kind === "new" && inText.has(word)) await uploadWord({ id: q.id, word, audio: a.blob }).unwrap();
+      else if (!a && guide?.word_audio[word]) await deleteWord({ id: q.id, word }).unwrap();
+    }
   }
 
   async function submit() {
@@ -96,6 +106,7 @@ function Editor({ question, guide }: { question: BankQuestion | null; guide: Pro
             <QuestionForm ref={form} question={question} speakingOnly onReferenceText={onText} afterSave={saveRest} onClose={() => navigate("/question-bank")} />
           </Card>
           <GuideCard words={words} draft={draft} onDraft={(d) => { setTouched(true); setDraft(d); }} audio={audio} onAudio={setAudio}
+            wordAudio={wordAudio} onWordAudio={(key, a) => setWordAudio((all) => ({ ...all, [key]: a }))}
             showWhen={showWhen} onShowWhen={setShowWhen} stale={!!guide?.stale && !touched} audioStale={!!guide?.audio_url && (guide.audio_stale || text !== (question?.speaking?.reference_text ?? ""))} />
         </div>
       </div>

@@ -1042,7 +1042,8 @@ const speakingUsage = (extra = {}) => ({
   ], ...extra,
 })
 const speakingRecording = (status) => ({
-  id: 91, status, attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2,
+  // after the sitting's start, which is the real time of the run: the page refuses an older recording
+  id: 91, status, attempt_no: 1, recording_seconds: 14, created_at: '2099-01-01T10:00:00Z', attempts_left: 2,
   ...(status !== 'ready' ? {} : {
     points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, total_points: '8.00', max_points: '10.00',
     transcript: 'I would like to book a table for two please', word_errors: [{ word: 'table', issue: 'mispronunciation' }, { word: 'please', issue: 'mispronunciation' }],
@@ -1203,7 +1204,8 @@ export const SCREENS = {
       reference_text: 'I would like to book a table for two, please.',
       guide: { audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, rhythm: {
         marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
-        notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] } },
+        notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] },
+        word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 }, please: { url: '/fixture-media/speaking.wav', seconds: 1 } } },
     }, { script: `async () => { await (${OPEN_SPEAKING})(); for (let i = 0; i < 100 && !document.querySelector('[data-guide-word]'); i++) await new Promise((r) => setTimeout(r, 25)); document.querySelector('[data-guide-word]').click() }` }),
     'speaking-recording': speakingScreen({}, { script: `async () => {
       // a real MediaRecorder on a generated tone: headless Chrome has no microphone
@@ -1219,6 +1221,14 @@ export const SCREENS = {
       ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('pending')]]),
     'speaking-result': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
       ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('ready')]]),
+    // the marked recording with the teacher's guide under it (flag pronunciation_reference), one recorded word open
+    'speaking-result-guide': speakingScreen({ latest_recording_id: 91, attempts_made: 1, reference_text: 'I would like to book a table for two, please.' },
+      { script: `async () => { await (${OPEN_SPEAKING})(); for (let i = 0; i < 100 && !document.querySelector('[data-guide-word]'); i++) await new Promise((r) => setTimeout(r, 25)); document.querySelector('[data-guide-word]').click() }` }, [
+        ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, { ...speakingRecording('ready'), guide: {
+          audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, rhythm: {
+            marks: [{ after: 2, mark: 'short_pause' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+            notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] },
+          word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 }, please: { url: '/fixture-media/speaking.wav', seconds: 1 } } } }]]),
     'speaking-used-up': speakingScreen({ out_of_minutes_policy: 'remove_from_total' }, { usage: speakingUsage({ used_minutes: 20, remaining_minutes: 0 }) }),
     'speaking-usage': {
       path: '/my-usage', ready: '[data-screen="usage-v2"] [data-usage-row]',
@@ -1657,6 +1667,7 @@ export const SCREENS = {
           rhythm: { marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
             notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }], count_in_fluency: true },
           audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, updated_at: NOW,
+          word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 } },
         }]],
       before: { script: `() => document.querySelectorAll('[data-guide-rhythm] [data-word]')[6].click()`, ready: '[data-note-editor]' },
     },

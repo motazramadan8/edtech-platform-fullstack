@@ -5,7 +5,7 @@ from accounts.roles import ROLE_TEACHER
 from courses.models import Question
 
 from . import rhythm
-from .models import PronunciationGuide, SpeakingConfig
+from .models import PronunciationGuide, SpeakingAttempt, SpeakingConfig
 from .tests import OFF, ON, _Base, audio
 
 TEXT = 'I would like to book a table for two, please.'
@@ -115,6 +115,22 @@ class GuideApiTests(_Base):
         self.assertIsNone(self.client.delete(f'{self.url}audio/').json()['audio_url'])
         self.assertEqual(len(self.client.get(self.url).json()['rhythm']['marks']), 4)   # the marks stay
 
+    def test_single_words(self):
+        url = f'{self.url}word/'
+        save = lambda word, **kw: self.client.post(url, {'word': word, 'audio': audio(**kw)}, format='multipart')  # noqa: E731
+        r = save('table', seconds=1)
+        self.assertEqual((r.status_code, r.json()['word_audio']['table']['seconds']), (200, 1.0))
+        self.assertIn('/api/media/f/', r.json()['word_audio']['table']['url'])
+        self.assertEqual(set(save('Two,', seconds=1).json()['word_audio']), {'table', 'two'})   # whatever its case and punctuation
+        for word, seconds, code in (('chair', 1, 'no_such_word'), ('', 1, 'no_such_word'), ('table', 6, 'recording_too_long')):
+            r = save(word, seconds=seconds)
+            self.assertEqual((r.status_code, r.json()['code']), (400, code))
+        self.put(rhythm=RHYTHM)   # saving the marks keeps them
+        self.assertEqual(set(self.client.get(self.url).json()['word_audio']), {'table', 'two'})
+        SpeakingConfig.objects.filter(question=self.q).update(reference_text='A table, please.')   # by word, not by place
+        self.assertEqual(set(self.client.get(self.url).json()['word_audio']), {'table'})
+        self.assertEqual(self.client.delete(f'{url}?word=table').json()['word_audio'], {})
+
     def test_who_may_edit(self):
         owner, other = Factory.staff(roles=[ROLE_TEACHER]), Factory.staff(roles=[ROLE_TEACHER])
         Question.objects.filter(pk=self.q.pk).update(created_by=owner)
@@ -123,6 +139,8 @@ class GuideApiTests(_Base):
             self.assertEqual(self.put(rhythm=RHYTHM).status_code, status)
             self.assertEqual(self.client.post(f'{self.url}audio/', {'audio': audio()}, format='multipart').status_code, status)
             self.assertEqual(self.client.delete(f'{self.url}audio/').status_code, status)
+            self.assertEqual(self.client.post(f'{self.url}word/', {'word': 'table', 'audio': audio(seconds=1)}, format='multipart').status_code, status)
+            self.assertEqual(self.client.delete(f'{self.url}word/?word=table').status_code, status)
 
     def test_only_a_speaking_question_has_one(self):
         self.assertEqual(self.client.get(f'/api/dashboard/speaking/questions/{self.mcq.pk}/guide/').status_code, 404)
@@ -171,4 +189,23 @@ class StudentGuideTests(_Base):
         Assessment.objects.filter(pk=self.exam.pk).update(time_limit=20)
         self.client.force_authenticate(self.student)
         self.assertNotIn('TAY-bul', self.client.get(f'{self.base}/').content.decode())
+
+    def test_with_the_result(self):
+        PronunciationGuide.objects.update(word_audio={'table': {'path': 'speaking/references/t.wav', 'seconds': 0.8},
+                                                      'chair': {'path': 'speaking/references/c.wav', 'seconds': 0.8}})
+        r = self.record()
+        sa = SpeakingAttempt.objects.get(pk=r.json()['id'])
+        self.assertNotIn('guide', r.json())   # not marked yet
+        self.finish(sa)
+        url = f'{self.rec_url}{sa.pk}/'
+        for when in ('BEFORE', 'RESULT'):
+            PronunciationGuide.objects.update(show_when=when)
+            guide = self.client.get(url).json()['guide']
+            self.assertEqual((len(guide['rhythm']['marks']), set(guide['word_audio'])), (4, {'table'}))
+        PronunciationGuide.objects.update(show_when='WITH_DETAILS')
+        self.assertNotIn('guide', self.client.get(url).json())   # the exam still runs
+        self.submit(sa.pk)
+        self.assertIn('guide', self.client.get(url).json())
+        with flags(pronunciation_reference=False):
+            self.assertNotIn('guide', self.client.get(url).json())
 

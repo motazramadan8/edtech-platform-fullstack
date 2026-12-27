@@ -1,3 +1,4 @@
+import type { PronunciationGuide } from '@/types/api'
 import { baseApi } from './baseApi'
 
 /**
@@ -26,6 +27,8 @@ export interface SpeakingRecording {
   transcript?: string
   /** words of the reference text that need practice */
   word_errors?: { word: string; type?: string; index?: number }[]
+  /** how the sentence is read well, when the teacher shows it with the result */
+  guide?: PronunciationGuide
   /** why a failed recording failed */
   error?: string
 }

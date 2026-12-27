@@ -4,11 +4,14 @@ GET    /api/dashboard/speaking/questions/<id>/guide/        the guide; an empty 
 PUT    /api/dashboard/speaking/questions/<id>/guide/        {rhythm, show_when}: replaces the marks and notes
 POST   /api/dashboard/speaking/questions/<id>/guide/audio/  multipart `audio`: WAV PCM16, 16 kHz, mono, up to 30 s
 DELETE /api/dashboard/speaking/questions/<id>/guide/audio/  the guide goes on without a recording
+POST   /api/dashboard/speaking/questions/<id>/guide/word/   multipart `word`, `audio`: one word, up to 5 s
+DELETE /api/dashboard/speaking/questions/<id>/guide/word/?word=...
 """
 import uuid
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
@@ -22,10 +25,12 @@ from courses.models import Question
 from media_access.signing import signed_name_url
 
 from . import rhythm, services
+from .guide import word_audio
 from .models import PronunciationGuide
 
 AUDIO_DIR = 'speaking/references'
 MAX_SECONDS = 30
+WORD_MAX_SECONDS = 5
 
 
 def guide_payload(question, guide, request):
@@ -39,7 +44,7 @@ def guide_payload(question, guide, request):
         'stale': has_marks and guide.words != words,
         'audio_url': signed_name_url(guide.audio_path, default_storage, request) if guide.audio_path else None,
         'audio_seconds': guide.audio_seconds, 'audio_stale': bool(guide.audio_path) and guide.audio_words != words,
-        'updated_at': guide.updated_at,
+        'word_audio': word_audio(guide, words, request), 'updated_at': guide.updated_at,
     }
 
 
@@ -86,21 +91,31 @@ class GuideView(_GuideView):
         return self.answer(request, question)
 
 
+def _store(request, question, limit):
+    """(path, seconds, None) of the uploaded recording, or (None, None, the refusal)."""
+    def refuse(code, detail, code_http=400):
+        return None, None, Response({'code': code, 'detail': detail}, status=code_http)
+    upload = request.FILES.get('audio')
+    if upload is None:
+        return refuse('audio_required', 'ملف التسجيل مطلوب.')
+    try:
+        data, seconds = services.check_wav(upload)
+    except services.SpeakingError as exc:
+        return refuse(exc.code, exc.message, exc.status)
+    if seconds > limit:
+        return refuse('recording_too_long', f'أقصى مدة للتسجيل {limit} ثانية.')
+    path = default_storage.save(f'{AUDIO_DIR}/{question.pk}-{uuid.uuid4().hex}.wav', ContentFile(data))
+    return path, round(seconds, 2), None
+
+
 class GuideAudioView(_GuideView):
     def post(self, request, pk):
         question = self.question(request, pk)
-        upload = request.FILES.get('audio')
-        if upload is None:
-            return Response({'code': 'audio_required', 'detail': 'ملف التسجيل مطلوب.'}, status=400)
-        try:
-            data, seconds = services.check_wav(upload)
-        except services.SpeakingError as exc:
-            return Response({'code': exc.code, 'detail': exc.message}, status=exc.status)
-        if seconds > MAX_SECONDS:
-            return Response({'code': 'recording_too_long', 'detail': f'أقصى مدة للتسجيل {MAX_SECONDS} ثانية.'}, status=400)
-        path = default_storage.save(f'{AUDIO_DIR}/{question.pk}-{uuid.uuid4().hex}.wav', ContentFile(data))
+        path, seconds, refusal = _store(request, question, MAX_SECONDS)
+        if refusal is not None:
+            return refusal
         PronunciationGuide.objects.update_or_create(question=question, defaults={
-            'audio_path': path, 'audio_seconds': round(seconds, 2), 'updated_by': request.user,
+            'audio_path': path, 'audio_seconds': seconds, 'updated_by': request.user,
             'audio_words': rhythm.split_words(question.speaking_config.reference_text)})
         return self.answer(request, question)
 
@@ -108,4 +123,33 @@ class GuideAudioView(_GuideView):
         question = self.question(request, pk)
         PronunciationGuide.objects.filter(question=question).update(
             audio_path='', audio_seconds=None, audio_words=[], updated_by=request.user)   # the file itself is kept
+        return self.answer(request, question)
+
+
+class GuideWordView(_GuideView):
+    def _change(self, request, question, key, value):
+        """One word's entry set or removed, under a lock: two words saved at once both stay."""
+        with transaction.atomic():
+            PronunciationGuide.objects.get_or_create(question=question)
+            guide = PronunciationGuide.objects.select_for_update().get(question=question)
+            words = {k: v for k, v in guide.word_audio.items() if k != key}
+            if value is not None:
+                words[key] = value
+            guide.word_audio, guide.updated_by = words, request.user   # an older file itself is kept
+            guide.save(update_fields=['word_audio', 'updated_by', 'updated_at'])
+
+    def post(self, request, pk):
+        question = self.question(request, pk)
+        key = rhythm.word_key(str(request.data.get('word', '')))
+        if not key or key not in {rhythm.word_key(w) for w in rhythm.split_words(question.speaking_config.reference_text)}:
+            return Response({'code': 'no_such_word', 'detail': 'الكلمة دي مش في نص السؤال.'}, status=400)
+        path, seconds, refusal = _store(request, question, WORD_MAX_SECONDS)
+        if refusal is not None:
+            return refusal
+        self._change(request, question, key, {'path': path, 'seconds': seconds})
+        return self.answer(request, question)
+
+    def delete(self, request, pk):
+        question = self.question(request, pk)
+        self._change(request, question, rhythm.word_key(request.query_params.get('word', '')), None)
         return self.answer(request, question)
