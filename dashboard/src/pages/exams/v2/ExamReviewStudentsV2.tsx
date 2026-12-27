@@ -55,9 +55,9 @@ export function ExamReviewStudentsV2() {
         ? <Chip tone="warn" dot>{t("examReview.pendingCount", { count: s.pending_count })}</Chip>
         : <Chip tone="good" dot>{t("examReview.allGraded")}</Chip>,
     },
-    { key: "attempts", header: t("examReview.attempts"), align: "end", cell: (s) => t("examReview.attemptsCount", { count: s.attempts_count }) },
-    { key: "avg", header: t("examReview.average"), align: "end", cell: (s) => <PctChip pct={s.avg_pct} /> },
-    { key: "last", header: t("examReview.lastSubmission"), align: "end", cell: (s) => <span className="text-xs text-ui-ink-muted">{formatDate(s.last_submitted_at)}</span> },
+    { key: "attempts", header: t("examReview.attempts"), cell: (s) => t("examReview.attemptsCount", { count: s.attempts_count }) },
+    { key: "avg", header: t("examReview.average"), cell: (s) => <PctChip pct={s.avg_pct} /> },
+    { key: "last", header: t("examReview.lastSubmission"), cell: (s) => <span className="text-xs text-ui-ink-muted">{formatDate(s.last_submitted_at)}</span> },
   ];
 
   const empty = isLoading ? t("examReview.loading") : (

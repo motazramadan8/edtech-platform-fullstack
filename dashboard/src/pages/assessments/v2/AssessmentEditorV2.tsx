@@ -72,18 +72,18 @@ export function AssessmentEditorV2() {
     },
     { key: "type", header: t("questionBank.type"), cell: (l) => <Chip tone="primary">{t(`questionBankV2.type.${l.question_type}`)}</Chip> },
     {
-      key: "marks", header: t("assessmentEditor.marks2"), align: "end",
+      key: "marks", header: t("assessmentEditor.marks2"),
       cell: (l) => (
         <Input type="number" min="0.01" step="0.5" defaultValue={l.marks} aria-label={t("questionBankV2.marksFor", { n: links.indexOf(l) + 1 })}
-          className="h-9 w-24 text-end" disabled={readOnly} onBlur={(e) => !readOnly && e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
+          className="h-9 w-24" disabled={readOnly} onBlur={(e) => !readOnly && e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
       ),
     },
     {
-      key: "actions", header: <span className="sr-only">{t("questionBankV2.actions")}</span>, align: "end",
+      key: "actions", header: <span className="sr-only">{t("questionBankV2.actions")}</span>,
       cell: (l) => {
         const i = links.indexOf(l);
         return (
-          <div className="flex justify-end gap-1.5">
+          <div className="flex gap-1.5">
             <WriteAction><Btn size="icon" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label={t("assessmentEditor.up")}><ArrowUp size={14} aria-hidden="true" /></Btn></WriteAction>
             <WriteAction><Btn size="icon" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label={t("assessmentEditor.down")}><ArrowDown size={14} aria-hidden="true" /></Btn></WriteAction>
             <WriteAction><Btn size="icon" tone="danger" onClick={() => remove(l)} aria-label={t("assessmentEditor.removeFromAssessment")}

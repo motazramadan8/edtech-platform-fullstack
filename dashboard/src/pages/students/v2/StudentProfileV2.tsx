@@ -258,7 +258,7 @@ function ExamsTab({ p }: { p: StudentProfile }) {
     ) },
     { key: "grade", header: t("studentProfile.grade"), cell: (a) => <Pct pct={a.grade_pct} /> },
     { key: "review", header: t("studentProfile.reviewStatus"), cell: (a) => <Review status={a.review_status} /> },
-    { key: "open", header: <span className="sr-only">{t("students.actions")}</span>, align: "end", cell: (a) => canReview ? (
+    { key: "open", header: <span className="sr-only">{t("students.actions")}</span>, cell: (a) => canReview ? (
       <WriteAction when={a.review_status === "PENDING" && !!p.permissions.grade}><Link to={`/exams/review/${p.user_id}?attempt=${a.id}`} className={cn("text-[13px] text-ui-primary-ink underline-offset-2 hover:underline", FOCUS)}>
         {a.review_status === "PENDING" && p.permissions.grade ? t("studentProfile.grade_action") : t("studentProfile.viewAnswers")}
       </Link></WriteAction>
@@ -323,8 +323,8 @@ function ActivityTab({ p }: { p: StudentProfile }) {
   const columns: Column<Session>[] = [
     { key: "started", header: t("studentProfile.started"), cell: (s) => formatDate(s.started_at) },
     { key: "duration", header: t("studentProfile.duration"), cell: (s) => (s.duration_minutes === null ? t("studentProfile.ongoing") : `${s.duration_minutes} ${min}`) },
-    { key: "pages", header: t("studentProfile.pagesViewed"), align: "end", cell: (s) => s.page_views },
-    { key: "idle", header: t("studentProfile.idle"), align: "end", cell: (s) => `${Math.round(s.total_idle_seconds / 60)} ${min}` },
+    { key: "pages", header: t("studentProfile.pagesViewed"), cell: (s) => s.page_views },
+    { key: "idle", header: t("studentProfile.idle"), cell: (s) => `${Math.round(s.total_idle_seconds / 60)} ${min}` },
   ];
   return (
     <div className="flex flex-col gap-4">
