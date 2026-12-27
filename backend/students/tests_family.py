@@ -1,5 +1,6 @@
 """Students and parents see exam grading, teacher feedback and shared notes — and nothing private."""
 from accounts.roles import ROLE_TEACHER
+from core.feature_flags import flags
 from core.testing import BaseAPITest, Factory, pin_clock_to_noon
 from courses.grading import apply_review, submit_attempt
 from students.models import ParentStudentLink, StudentNote
@@ -121,6 +122,32 @@ class FamilyViewTests(BaseAPITest):
         self.assertEqual(data['avg_pct'], self.auth(self.student).get(R).data['overview']['avg_pct'])
         self.assertEqual(data['study_minutes_week'], 30)
 
+    @flags(course_access_duration=True)
+    def test_continue_names_the_open_course_after_another_one_expired(self):
+        from django.utils import timezone
+
+        from courses.models import LectureProgress
+        from payments.models import Enrollment
+        rows = []
+        for n in (1, 2):
+            course, lec = Factory.course(price='100', title=f'Fixture course {n}'), Factory.lecture()
+            Factory.place(lec, course=course)
+            Enrollment.objects.create(user=self.student, course=course)
+            LectureProgress.record_open(self.student, course.pk, lec.pk)
+            rows.append((course, lec))
+        (kept, kept_lec), (ended, ended_lec) = rows
+        LectureProgress.objects.filter(user=self.student, lecture=kept_lec).update(
+            last_opened_at=timezone.now() - timezone.timedelta(days=3))
+        # the course used last is the one that ended
+        self.assertEqual(self.auth(self.student).get(V2).data['continue_course_id'], ended.pk)
+        Enrollment.objects.filter(course=ended).update(expires_at=timezone.now() - timezone.timedelta(minutes=1))
+        data = self.auth(self.student).get(V2).data
+        self.assertEqual((data['continue_course_id'], data['continue_lecture']['course_id']), (kept.pk, kept.pk))
+        self.assertIn(ended.pk, [c['course_id'] for c in data['courses']])   # its progress is still listed
+        Enrollment.objects.filter(course=kept).update(expires_at=timezone.now() - timezone.timedelta(minutes=1))
+        data = self.auth(self.student).get(V2).data
+        self.assertEqual((data['continue_course_id'], data['continue_lecture']), (None, None))
+
     def test_home_extras_hide_content_the_student_cannot_open(self):
         from courses.models import LectureProgress
         course = Factory.course(price='100')
@@ -154,6 +181,6 @@ class FamilyViewTests(BaseAPITest):
             data = c.get('/api/students/me/overview/').data
         with CaptureQueriesContext(connection) as v2:
             c.get(V2)
-        for key in ('first_name', 'continue_lecture', 'todo', 'study_minutes_week'):  # avg_pct: every answer (main)
+        for key in ('first_name', 'continue_lecture', 'continue_course_id', 'todo', 'study_minutes_week'):  # avg_pct: every answer (main)
             self.assertNotIn(key, data)
         self.assertGreater(len(v2.captured_queries), len(v1.captured_queries))

@@ -1,5 +1,5 @@
 import type { BrandConfig, BrandTheme } from "./brand.types";
-import { assertBrandHex, brandColorVars, deriveColors } from "./brand-colors";
+import { assertBrandHex, brandColorVars, brandSurfaceVars, deriveColors } from "./brand-colors";
 
 /** A brand value is written into a <style> block, so it must stay a plain CSS value. */
 function cssValue(key: string, value: string): string {
@@ -40,7 +40,8 @@ export function buildBrandCss(brand: BrandConfig, includeTheme: boolean) {
   const c = brand.colors;
   for (const field of ["primary", "secondary", "accent"] as const) assertBrandHex(field, c[field]);
   const derived = deriveColors(c.primary, c.accent);
-  const derivedVars = Object.entries(brandColorVars(derived)).map(([k, v]) => `${k}:${v};`).join("");
+  const derivedVars = Object.entries({ ...brandColorVars(derived), ...brandSurfaceVars(c.surfaces, derived) })
+    .map(([k, v]) => `${k}:${v};`).join("");
   const tokens = `html:root{--color-atlantic:${c.primary};--color-astral:${c.secondary};--color-gold:${c.accent};${derivedVars}}`;
   return { tokens, theme: includeTheme ? themeCss(brand) : "", warnings: derived.adjusted };
 }

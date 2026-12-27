@@ -18,6 +18,8 @@ export interface StudentHomeOverview {
   // The redesigned home (design fix plan PR 8). Optional: an older API leaves them out and the home shows less.
   first_name?: string
   continue_lecture?: { course_id: number; course_title: string; lecture_id: number; title: string } | null
+  /** the course "Continue" names: never one whose access ended (null: none) */
+  continue_course_id?: number | null
   todo?: HomeTodo[]
   avg_pct?: number | null
   study_minutes_week?: number

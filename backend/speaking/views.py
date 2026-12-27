@@ -1,5 +1,6 @@
 """Speaking endpoints. Every view puts the signed feature `ai_speaking` FIRST (404 while it is off)."""
 import logging
+import re
 
 from django.db.models import Q
 from django.http import HttpResponse
@@ -15,6 +16,7 @@ from core.feature_entitlements import requires_feature
 from core.permissions import NO_ROLE_DENIAL, has_dashboard_access, is_content_staff
 from courses import locks, tree
 from courses.assessment_rules import start_refusal
+from courses.grading import sitting_to_record_in
 from courses.models import Assessment, Course
 from payments.access import HasCourseAccess, access_denied, has_course_access
 
@@ -41,7 +43,7 @@ def _unavailable():
 
 
 def _error(exc):
-    return Response({'code': exc.code, 'detail': exc.message}, status=exc.status)
+    return Response({'code': exc.code, 'detail': exc.message, **exc.extra}, status=exc.status)
 
 
 # ── student ──────────────────────────────────────────────────────────────────
@@ -70,7 +72,7 @@ class _StudentRecording(APIView):
 
 class RecordingsView(_StudentRecording):
     """GET .../assessments/<a>/speaking/<q>/recordings/ -> my recordings of this question;
-    POST (multipart: audio, optional attempt_no; WAV 16 kHz mono, <= 2 MiB) -> a new recording."""
+    POST (multipart: audio, optional take_id and attempt_no; WAV 16 kHz mono, <= 2 MiB) -> a new recording."""
 
     def get(self, request, course_pk, pk, question_pk):
         course, assessment, link = self.setup_exam(request, course_pk, pk, question_pk)
@@ -94,13 +96,20 @@ class RecordingsView(_StudentRecording):
         if services.sitting_over(request.user, assessment, course):
             return Response({'code': 'exam_submitted', 'detail': 'سلّمت الاختبار بالفعل، ابدأه من جديد لتسجيل إجابة.'},
                             status=status.HTTP_403_FORBIDDEN)
+        if not sitting_to_record_in(request.user, assessment, course):
+            return Response({'code': 'start_required', 'detail': 'لم يبدأ الاختبار بعد. حاول مرة أخرى.'},
+                            status=status.HTTP_403_FORBIDDEN)
         upload = request.FILES.get('audio')
         if upload is None:
             return Response({'code': 'audio_required', 'detail': 'ملف التسجيل مطلوب.'}, status=400)
         attempt_no = _int_or_none(request.data.get('attempt_no'))
+        take_id = str(request.data.get('take_id') or '')
+        if not re.fullmatch(r'[A-Za-z0-9-]{0,64}', take_id):
+            return Response({'code': 'bad_take_id', 'detail': 'معرّف التسجيل غير صالح.'}, status=400)
         try:
             sa, created = services.submit_recording(user=request.user, course=course, assessment=assessment,
-                                                    link=link, upload=upload, client=client, attempt_no=attempt_no)
+                                                    link=link, upload=upload, client=client, attempt_no=attempt_no,
+                                                    take_id=take_id)
         except services.SpeakingError as exc:
             return _error(exc)
         config = link.question.speaking_config

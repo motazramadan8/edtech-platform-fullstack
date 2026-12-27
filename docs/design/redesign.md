@@ -57,6 +57,9 @@ tokens file, `frontend/src/styles/tokens.css` (the `styles/` folder does not exi
 | `--status-good / warn / bad` | existing (`index.css`) | existing | results, completion |
 | `--status-good-bg / warn-bg / bad-bg` | **new**: `color-mix(… status 14%, var(--surface-card))` | `… 22% …` | score pills, done marks |
 
+A client may replace the light `--surface-page` and `--tint-primary` with its own hex colours
+(`brand.colors.surfaces`, docs/WHITE_LABEL_CONFIGURATION.md §3); every other token stays derived.
+
 Neutrals (greys, white and the dark surfaces) are fixed by the platform, never per client. The mockups'
 hard-coded greys and the hard-coded green and brown become these tokens. The existing guard
 `scripts/check-hardcoded-colors.mjs` already fails a build that adds a raw colour to `frontend/src`, so every new
@@ -348,6 +351,8 @@ today:
 - Added by SEC-3 (server-side exam time limit): the exam screen calls `startAssessment`
   (`POST /api/courses/<c>/assessments/<id>/start/`) when the student starts, before `submitAssessment`. The v1
   screen does; any v2 exam screen must make the same call at the same moment.
+  A timed exam opens only when that call is confirmed: its questions come with the answer (before it the server sends only
+  their number, the marks and `has_speaking`). When it fails the student stays on the start screen and can try again.
 
 ### 4.5 Every permission, feature and flag check
 
