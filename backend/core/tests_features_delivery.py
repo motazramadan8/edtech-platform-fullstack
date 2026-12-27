@@ -204,9 +204,10 @@ class SignerSignTests(_TmpDir, TestCase):
         code, text = self.sign('--all')
         self.assertEqual(code, 0, text)
         data = feature_file.read_signed_payload(self.out.read_bytes(), feature_file.load_public_key(self.public))
-        released = [f.key for f in CATALOG.values() if f.released and not f.control]
+        released = [f.key for f in CATALOG.values() if f.released and not f.control and not f.opt_in]
         self.assertEqual(data['enabled'], released)
         self.assertTrue(released)
+        self.assertNotIn('ai_speaking', data['enabled'])   # released, but only for a client that asked for it
         self.assertNotIn('suspended_mode', data['enabled'])
 
     def test_all_cannot_turn_suspended_mode_on_even_if_the_registry_marks_it_released(self):
