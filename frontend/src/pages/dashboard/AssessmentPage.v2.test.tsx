@@ -747,6 +747,9 @@ describe("a failing auto submit is not repeated without a pause", { timeout: 20_
     expect(screen.queryByText(/quiz\.sendRetrying/)).toBeNull();
     const took = submitCalls.map((c) => (c as { duration_seconds: number }).duration_seconds);
     expect(took).toEqual([took[0], took[0], took[0], took[0]]);   // the same time each try
+    const keys = new Set(submitCalls.map((c) => (c as { sitting_key: string }).sitting_key));
+    expect(keys.size).toBe(1);   // and the same name of the sitting
+    expect([...keys][0]).toMatch(/^[0-9a-f]{32}$/);
     expect((submitCalls[3] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
   });
   it("the answers are locked when the time is up: a later try sends them as they were", async () => {
