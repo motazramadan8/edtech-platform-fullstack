@@ -28,7 +28,7 @@
   --ui-on-accent: var(--on-accent, #0f172a);
 
   /* light mode (default) */
-  --ui-surface-page: color-mix(in srgb, var(--ui-brand-primary) 7%, var(--ui-neutral-50));
+  --ui-surface-page: var(--brand-surface-page, color-mix(in srgb, var(--ui-brand-primary) 7%, var(--ui-neutral-50)));
   --ui-surface-card: var(--ui-neutral-0);
   --ui-surface-sunken: var(--ui-neutral-50);
   --ui-line: var(--ui-neutral-100);
@@ -36,7 +36,7 @@
   --ui-ink: var(--ui-neutral-900);
   --ui-ink-soft: var(--ui-neutral-600);
   --ui-ink-muted: #5b6a7e;
-  --ui-tint-primary: color-mix(in srgb, var(--ui-brand-primary) 10%, var(--ui-surface-card));
+  --ui-tint-primary: var(--brand-surface-soft, color-mix(in srgb, var(--ui-brand-primary) 10%, var(--ui-surface-card)));
   --ui-tint-accent: color-mix(in srgb, var(--ui-brand-accent) 22%, var(--ui-surface-card));
   --ui-primary-ink: var(--primary-ink-light, #194e6b);
   --ui-accent-ink: var(--accent-ink-light, #5b6e7f);

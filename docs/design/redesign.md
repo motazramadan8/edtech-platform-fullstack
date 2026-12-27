@@ -57,6 +57,9 @@ tokens file, `frontend/src/styles/tokens.css` (the `styles/` folder does not exi
 | `--status-good / warn / bad` | existing (`index.css`) | existing | results, completion |
 | `--status-good-bg / warn-bg / bad-bg` | **new**: `color-mix(… status 14%, var(--surface-card))` | `… 22% …` | score pills, done marks |
 
+A client may replace the light `--surface-page` and `--tint-primary` with its own hex colours
+(`brand.colors.surfaces`, docs/WHITE_LABEL_CONFIGURATION.md §3); every other token stays derived.
+
 Neutrals (greys, white and the dark surfaces) are fixed by the platform, never per client. The mockups'
 hard-coded greys and the hard-coded green and brown become these tokens. The existing guard
 `scripts/check-hardcoded-colors.mjs` already fails a build that adds a raw colour to `frontend/src`, so every new
