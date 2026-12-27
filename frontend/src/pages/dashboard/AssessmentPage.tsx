@@ -1,3 +1,4 @@
+import { DetailsHidden } from "@/components/results/DetailsHidden";
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { AccessProblem } from '@/components/LockedNotice';
 import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy';
@@ -1144,6 +1145,9 @@ export default function AssessmentPage() {
                   </p>
                 )}
               />
+              {result?.details_hidden ? (
+                <DetailsHidden openAt={result.details_open_at} className="mx-auto w-full max-w-[560px] text-ui-ink-soft" />
+              ) : (
               <section className="mx-auto flex w-full max-w-3xl flex-col gap-4" aria-labelledby="exam-review">
                 <h2 id="exam-review" className="m-0 flex items-center gap-2 font-ui-display text-[18px] font-bold text-ui-ink">
                   <ClipboardList className="h-5 w-5 text-ui-accent-ink" /> {t('quiz.reviewAnswers')}
@@ -1162,6 +1166,7 @@ export default function AssessmentPage() {
                   />
                 ))}
               </section>
+              )}
             </>
           )}
         </div>
@@ -1227,6 +1232,9 @@ export default function AssessmentPage() {
             courseId={cId}
             onRetry={handleRetry}
           />
+          {result?.details_hidden ? (
+            <DetailsHidden openAt={result.details_open_at} className="mt-8 max-w-2xl mx-auto text-muted-foreground" />
+          ) : (
           <div className="mt-8 space-y-4 max-w-2xl mx-auto">
             <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
               <ClipboardList className="w-4 h-4 text-gold" /> {t('quiz.reviewAnswers')}
@@ -1244,6 +1252,7 @@ export default function AssessmentPage() {
               />
             ))}
           </div>
+          )}
         </>
       )}
 

@@ -899,8 +899,19 @@
     "deleteAssessment": "حذف «{{title}}»؟"
   },
   "library": {
+    "resultsDetail": {
+      "label": "الطالب يشوف تفاصيل الإجابات",
+      "immediate": "بعد التسليم على طول",
+      "afterDate": "في ميعاد أحدده",
+      "onRelease": "لما أعرضها بنفسي",
+      "date": "الميعاد",
+      "hint": "لحد وقتها الطالب وولي الأمر بيشوفوا الدرجة بس، من غير الأسئلة ولا الإجابات ولا التعليقات.",
+      "showNow": "اعرض التفاصيل دلوقتي",
+      "shownSince": "التفاصيل ظاهرة للطلاب من {{date}}.",
+      "noAnswers": "بعد التسليم، من غير الإجابات الصحيحة",
+      "noAnswersHint": "الطالب بيشوف الأسئلة وإجاباته ودرجاته، ومش هيشوف الإجابات الصحيحة أبدًا."
+    },
     "activeVisibleToStudentsWhere": "نشط (ظاهر للطلاب حيث وُضع)",
-    "afterSubmit": "بعد التسليم",
     "anIndependentCopyIsAdded": "تُضاف نسخة مستقلة إلى المكتبة. لا يتغير الأصل.",
     "assessments": "التقييمات",
     "contentLibrary": "مكتبة المحتوى",
@@ -928,7 +939,6 @@
     "marks": "درجة",
     "modules": "الوحدات",
     "mp4MovOrWebmUp": "MP4 أو MOV أو WEBM · حتى 2 جيجابايت",
-    "never": "أبدًا",
     "new": "جديد",
     "noVideo": "بدون فيديو",
     "nothingHereYet": "لا يوجد شيء هنا بعد.",
@@ -938,7 +948,6 @@
     "quiz": "اختبار قصير",
     "search": "بحث…",
     "sharedContentChangesApplyImmediately": "محتوى مشترك: التغييرات تُطبَّق فورًا في كل",
-    "showAnswers": "عرض الإجابات",
     "thumbnailOptional": "الصورة المصغرة (اختياري)",
     "timeLimitMin": "المدة (دقيقة)",
     "title": "العنوان",

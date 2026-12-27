@@ -149,6 +149,17 @@ describe("ui_v2 exam: the same rules", () => {
     expect(screen.getByText("quiz.result.excellent")).toBeInTheDocument();
   });
 
+  it("answer details not open yet: the grade shows, the questions and answers do not", async () => {
+    submitExtra = { review: [], details_hidden: true, details_open_at: null };
+    render(quiz()); start(); answer();
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    expect(screen.getByText("quiz.result.excellent")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("results.detailsOnRelease");
+    expect(screen.queryByText("quiz.reviewAnswers")).toBeNull();
+    expect(screen.queryByText("A")).toBeNull();
+  });
+
   it("the auto submit at time-up sends exactly one request", async () => {
     vi.useFakeTimers();
     timeLimit = 1; startResult = OPENED;

@@ -482,6 +482,10 @@ export interface FamilyAttempt {
   reviewed_at: string | null
   reviewed_by: string | null
   answers_hidden: boolean
+  /** only the grade shows for now (the exam's answer details open on a date or when the teacher releases them) */
+  details_hidden?: boolean
+  /** when they open; null = when the teacher releases them */
+  details_open_at?: string | null
 }
 
 export interface FamilyAttemptDetail extends FamilyAttempt {
@@ -540,6 +544,8 @@ export interface AssessmentAttemptResult {
   /** Submitted after the server-side time limit + grace (accepted and graded, marked late). */
   late?: boolean
   review: AttemptReviewItem[]
+  details_hidden?: boolean
+  details_open_at?: string | null
 }
 
 export interface ParentAssessmentScore extends Partial<Omit<FamilyAttempt, 'marks_awarded' | 'total_marks'>> {
