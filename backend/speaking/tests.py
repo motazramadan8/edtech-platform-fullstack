@@ -1543,7 +1543,7 @@ class StaffNetworkAndSettingsTests(_Base):
             with mock.patch.object(client._http, 'request', return_value=mock.Mock(status=422, data=body)), \
                     self.assertRaises(exc):
                 client.submit(audio=b'x', content_type='audio/wav', student_ref='u1', attempt_id='a',
-                              reference_text='.', language='en-US', criteria={})
+                              reference_text='.', locale='en-US', criteria={})
 
     def test_a_wrong_key_stops_the_batch(self):
         self.fake.fail_with = reviewer.ReviewerError('down')
