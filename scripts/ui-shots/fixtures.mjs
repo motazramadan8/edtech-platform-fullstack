@@ -1649,7 +1649,7 @@ export const SCREENS = {
           words: 'I would like to book a table for two, please.'.split(' '), show_when: 'BEFORE', stale: false, audio_stale: false,
           rhythm: { marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
             notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }], count_in_fluency: true },
-          audio_url: '/fixture-media/model.wav', audio_seconds: 4, updated_at: NOW,
+          audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, updated_at: NOW,
         }]],
       before: { script: `() => document.querySelectorAll('[data-guide-rhythm] [data-word]')[6].click()`, ready: '[data-note-editor]' },
     },

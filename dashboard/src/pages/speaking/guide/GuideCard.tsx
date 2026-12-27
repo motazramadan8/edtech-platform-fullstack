@@ -53,7 +53,7 @@ function ModelPlayer({ url, seconds }: { url: string; seconds: number | null }) 
       <button type="button" aria-label={playing ? t("aiSpeaking.pause") : t("aiSpeaking.play")}
         onClick={() => { const a = audio.current; if (a) { a.playbackRate = rate; if (a.paused) void a.play().catch(() => setPlaying(false)); else a.pause(); } }}
         className={cn("grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-ui-primary text-ui-on-primary hover:opacity-90", FOCUS)}>
-        {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+        {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" className="fill-current" />}
       </button>
       <div dir="ltr" aria-hidden="true" className="flex h-10 min-w-0 flex-1 basis-40 items-center gap-[3px] overflow-hidden">
         {BARS.map((h, i) => <span key={i} style={{ height: h }} className={cn("w-[3px] shrink-0 rounded-sm", length && i / BARS.length < now / length ? "bg-ui-primary" : "bg-ui-line-strong")} />)}
@@ -139,7 +139,7 @@ function Gap({ word, last, mark, open, onOpen, onMark }: {
 }) {
   const choices = last ? (["end"] as GuideMark[]) : MARKS;
   return (
-    <span className="relative inline-flex">
+    <span className={cn("relative inline-flex", mark ? "mx-[3px]" : "-mx-1")}>
       <WriteAction><button type="button" data-gap aria-expanded={open} onClick={() => onOpen(!open)}
         aria-label={mark ? t("pronunciation.markAfter", { word, mark: t(`pronunciation.mark.${mark}`) }) : t("pronunciation.addMark", { word })}
         className={cn("inline-flex cursor-pointer items-center justify-center border-0 bg-transparent p-0", FOCUS, "rounded-[7px]")}>
@@ -249,9 +249,9 @@ function RhythmStep({ words, draft, stale, onDraft }: { words: string[]; draft: 
       {stale && <p role="note" className="m-0 rounded-xl bg-ui-warn-bg px-3 py-2 text-[13px] text-ui-warn">{t("pronunciation.marksStale")}</p>}
       <div className="flex flex-col gap-3.5 rounded-[14px] border border-ui-line-strong bg-ui-sunken px-4 py-5">
         {!words.length ? <Muted>{t("pronunciation.noText")}</Muted> : (
-          <div dir="ltr" className="flex flex-wrap items-center gap-x-0.5 text-[22px] leading-[1.9] text-ui-ink">
+          <div dir="ltr" className="flex flex-wrap items-center text-[22px] leading-[1.9] text-ui-ink">
             {words.map((w, i) => (
-              <span key={i} className="inline-flex items-center gap-0.5">
+              <span key={i} className="inline-flex items-center">
                 <Word word={w} note={draft.notes[i]} selected={word === i} onSelect={() => { setGap(null); setWord(word === i ? null : i); }} />
                 <Gap word={w} last={i === words.length - 1} mark={draft.marks[i]} open={gap === i} onOpen={(o) => { setWord(null); setGap(o ? i : null); }} onMark={(m) => setMark(i, m)} />
               </span>
@@ -300,7 +300,8 @@ export function GuideCard({ words, draft, onDraft, audio, onAudio, showWhen, onS
         <section className="flex flex-col gap-2.5">
           <Step n={4} title={t("pronunciation.scoringTitle")} />
           <label className="flex cursor-pointer items-start gap-3 rounded-[10px] border border-ui-line-strong p-3">
-            <input type="checkbox" role="switch" checked={draft.countInFluency} onChange={(e) => onDraft({ ...draft, countInFluency: e.target.checked })} className="mt-0.5 size-5 shrink-0 accent-ui-good" />
+            <input type="checkbox" role="switch" checked={draft.countInFluency} onChange={(e) => onDraft({ ...draft, countInFluency: e.target.checked })}
+              className={cn("m-0 flex h-6 w-11 shrink-0 cursor-pointer appearance-none items-center rounded-full bg-ui-line-strong p-0.5 checked:justify-end checked:bg-ui-good before:size-5 before:rounded-full before:bg-ui-card before:content-['']", FOCUS)} />
             <span className="flex flex-col gap-1">
               <span className="text-[14.5px] font-semibold text-ui-ink">{t("pronunciation.countPauses")}</span>
               <span className="text-sm leading-relaxed text-ui-ink-muted">{t("pronunciation.countPausesHint")}</span>
