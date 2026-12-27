@@ -13,6 +13,7 @@ from core.feature_entitlements import is_feature_enabled
 from core.permissions import ContentOwnershipPermission, StaffPermission, can_manage_object
 from courses import tree
 from courses.question_types import speaking_enabled
+from courses.results_detail import release
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
     QuestionTopic,
@@ -211,6 +212,7 @@ class LibraryAssessmentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
         'questions': 'courses.view_assessmentquestion',
         'add_question': 'courses.add_assessmentquestion',
         'reorder_questions': 'courses.change_assessmentquestion',
+        'release_details': 'courses.change_assessment',
     }
 
     def base_queryset(self):
@@ -222,6 +224,14 @@ class LibraryAssessmentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
     def _require_edit(self, assessment):
         if not can_manage_object(self.request.user, assessment):
             raise PermissionDenied('لا تملك صلاحية تعديل هذا التقييم.')
+
+    @action(detail=True, methods=['post'], url_path='release-details')
+    def release_details(self, request, pk=None):
+        """Show the answer details to students and parents now (courses.results_detail)."""
+        assessment = self.get_object()
+        self._require_edit(assessment)
+        release(assessment, request.user)
+        return Response(self.get_serializer(self.get_object()).data)
 
     @action(detail=True, methods=['get'])
     def questions(self, request, pk=None):

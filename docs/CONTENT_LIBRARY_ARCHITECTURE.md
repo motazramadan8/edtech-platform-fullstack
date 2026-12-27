@@ -98,6 +98,10 @@ of courses) — never stored, so they cannot drift.
   * Foreign choice ids are ignored; malformed payloads → 400.
 * Answer keys are never sent before submission; after submission correct ids are returned only if
   `reveal_answers == AFTER_SUBMIT`.
+  `results_detail` (IMMEDIATE by default, AFTER_DATE, ON_RELEASE) decides when students and parents see more than the
+  grade; the server leaves the details out until then, staff always see them, and every change of the setting is kept
+  in `ResultsDetailChange` (rules: `courses/results_detail.py`). The staff see ONE setting: these three choices, and
+  `NO_ANSWERS`, which is the older `reveal_answers = NEVER` (everything but the correct answers, at once).
 
 Question types — single source of truth `courses/question_types.py`
 (`MCQ, MULTI_SELECT, TRUE_FALSE, SHORT_ANSWER`); legacy `CHOICES/MULTI_CHOICES/REWRITE` are normalized

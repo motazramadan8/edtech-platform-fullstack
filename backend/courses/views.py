@@ -18,6 +18,7 @@ from payments.access import HasCourseAccess, access_denied, has_course_access, v
 from . import tree
 from . import locks, progress
 from .assessment_rules import passed as rule_passed
+from .results_detail import family_fields
 from .grading import (
     EXAM_RUNNING_GRACE, StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt, submit_totals,
 )
@@ -445,6 +446,7 @@ class SubmitAssessmentView(APIView):
             'passed': rule_passed(assessment, result['score_pct']),
             'pass_mark_pct': assessment.pass_mark_pct,
             'review': review_payload(assessment, result['records'], attempt),
+            **family_fields(assessment),
         }, status=status.HTTP_200_OK if result.get('duplicate') else status.HTTP_201_CREATED)
 
 

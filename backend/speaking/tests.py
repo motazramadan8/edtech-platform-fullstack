@@ -716,6 +716,18 @@ class ExamSubmitTests(_Base):
         self.assertFalse(AnswerReview.objects.exists())
         self.assertEqual(AssessmentAttempt.objects.get().review_status, 'PENDING')
 
+    def test_a_recordings_result_waits_with_the_exams_answer_details(self):
+        from courses.models import Assessment
+        r = self.record()
+        sa = SpeakingAttempt.objects.get(pk=r.json()['id'])
+        self.finish(sa)
+        url = f'{self.rec_url}{sa.pk}/'
+        self.assertIn('points', self.client.get(url).json())
+        Assessment.objects.filter(pk=self.exam.pk).update(results_detail='ON_RELEASE')
+        for got in (self.client.get(url).json(), self.client.get(self.rec_url).json()['results'][0]):
+            self.assertEqual((got['status'], got['details_hidden']), ('ready', True))
+            self.assertFalse({'points', 'total_points', 'evaluation', 'transcript', 'word_errors'} & set(got))
+
     def test_student_result_shows_points_and_evaluation(self):
         sa = self.ready_recording(auto=True)
         attempt_id = self.submit(sa.pk).json()['id']

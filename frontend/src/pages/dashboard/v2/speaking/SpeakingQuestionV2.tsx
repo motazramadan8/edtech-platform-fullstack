@@ -154,7 +154,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const status = locked ? <StatusChip tone="warn">{t('speaking.status.paused')}</StatusChip>
     : recording && showRecorder ? <StatusChip tone="bad">{t('speaking.status.recording')}</StatusChip>
       : rec && !retrying && rec.status === 'pending' ? <StatusChip tone="warn">{t('speaking.status.review')}</StatusChip>
-        : rec && !retrying && rec.status === 'ready' ? <StatusChip tone="good">{t('speaking.status.result')}</StatusChip>
+        : rec && !retrying && rec.status === 'ready' ? <StatusChip tone="good">{t(rec.details_hidden ? 'speaking.status.saved' : 'speaking.status.result')}</StatusChip>
           : null
 
   async function send() {
@@ -286,6 +286,13 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
             <p role="alert" data-speaking-failed className="m-0 rounded-xl bg-ui-bad-bg px-4 py-3.5 text-[14px] leading-relaxed text-ui-bad">{t(submitted ? 'speaking.failedSubmitted' : 'speaking.failed')}</p>
             {canRetry && <div className="flex"><ActionButton variant="outline" className="ms-auto" onClick={() => setRetrying(true)}>{t('speaking.recordAgain')}</ActionButton></div>}
           </>
+        )}
+
+        {rec && !retrying && rec.status === 'ready' && rec.details_hidden && (
+          <div className="flex flex-wrap items-center gap-3" data-speaking-hidden>
+            <p className="m-0 text-[13.5px] leading-relaxed text-ui-ink-soft">{t('speaking.resultLater')}</p>
+            {canRetry && <ActionButton variant="outline" className="ms-auto" onClick={() => setRetrying(true)}>{t('speaking.tryAgain', { count: attemptsLeft })}</ActionButton>}
+          </div>
         )}
 
         {rec && !retrying && rec.status === 'ready' && rec.points && (
