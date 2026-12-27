@@ -2,7 +2,7 @@
 /api/dashboard/speaking/ (before dashboard_api's router)."""
 from django.urls import path
 
-from . import views
+from . import guide_views, views
 
 course_urlpatterns = [   # /api/courses/
     path('<int:course_pk>/assessments/<int:pk>/speaking/<int:question_pk>/recordings/',
@@ -16,6 +16,8 @@ me_urlpatterns = [   # /api/students/me/
 ]
 
 staff_urlpatterns = [   # /api/dashboard/speaking/
+    path('questions/<int:pk>/guide/', guide_views.GuideView.as_view(), name='speaking-guide'),
+    path('questions/<int:pk>/guide/audio/', guide_views.GuideAudioView.as_view(), name='speaking-guide-audio'),
     path('settings/', views.SettingsView.as_view(), name='speaking-settings'),
     path('pool/', views.PoolView.as_view(), name='speaking-pool'),
     path('students/', views.StudentsView.as_view(), name='speaking-students'),

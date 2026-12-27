@@ -302,5 +302,6 @@ EXEMPT: dict[str, str] = {
     'report-watch-time': 'reports API with no page yet (hook defined, unused)',
     'interactive-lecture-results': 'per-lecture in-video results API with no page yet',
     'speaking-recording': 'AI speaking: one recording (detail)',
+    'speaking-guide': 'correct pronunciation of one speaking question (detail; flag pronunciation_reference, off by default; seeded)',
     'speaking-audio': 'AI speaking: a recording behind a signed link (the staff review payload issues it; the demo serves a generated tone)',
 }
