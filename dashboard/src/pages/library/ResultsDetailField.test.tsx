@@ -64,3 +64,15 @@ it("one setting: an exam that never shows the correct answers opens on that choi
   expect(sent()).toMatchObject({ results_detail: "IMMEDIATE" });
   expect(sent()).not.toHaveProperty("reveal_answers");
 });
+
+it("a cleared date is not saved as if it were gone; the retake hint shows only where a retake is possible", async () => {
+  render(<EditDialog kind="assessment" item={exam({ results_detail: "AFTER_DATE", results_detail_at: "2027-01-05T10:00:00Z", max_attempts: 1 })} onClose={() => {}} />);
+  expect(screen.queryByText(t("library.resultsDetail.retakes"))).toBeNull();
+  fireEvent.change(screen.getByLabelText(t("library.resultsDetail.date")), { target: { value: "" } });
+  save();
+  expect(await screen.findByRole("alert")).toHaveTextContent(t("library.resultsDetail.dateMissing"));
+  expect(calls.update).not.toHaveBeenCalled();
+  cleanup();
+  render(<EditDialog kind="assessment" item={exam({ results_detail: "ON_RELEASE", max_attempts: null })} onClose={() => {}} />);
+  expect(screen.getByText(t("library.resultsDetail.retakes"))).toBeInTheDocument();
+});

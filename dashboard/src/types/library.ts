@@ -44,6 +44,8 @@ export interface LibraryAssessment extends LibraryBase {
   results_detail_at?: string | null;
   results_released_at?: string | null;
   details_hidden?: boolean;
+  /** null = no limit */
+  max_attempts?: number | null;
   question_count: number;
   total_marks: string;
   attempt_count: number;

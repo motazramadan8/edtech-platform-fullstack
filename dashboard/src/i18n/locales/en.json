@@ -919,6 +919,8 @@
   },
   "library": {
     "resultsDetail": {
+      "dateMissing": "Choose the date the answer details open.",
+      "retakes": "If a student can take the exam again, the change in the grade may give away the right answers.",
       "label": "Students see the answer details",
       "immediate": "Right after submitting",
       "afterDate": "On a date I set",

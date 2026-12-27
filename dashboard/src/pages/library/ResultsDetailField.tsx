@@ -47,6 +47,9 @@ export function ResultsDetailField({ item, value, onChange }: {
         )}
       </div>
       {value.mode !== "IMMEDIATE" && <p style={{ fontSize: 12, color: "var(--text-500)", margin: 0 }}>{t(value.mode === "NO_ANSWERS" ? "library.resultsDetail.noAnswersHint" : "library.resultsDetail.hint")}</p>}
+      {(value.mode === "AFTER_DATE" || value.mode === "ON_RELEASE") && item?.max_attempts !== 1 && (
+        <p style={{ fontSize: 12, color: "var(--text-500)", margin: 0 }}>{t("library.resultsDetail.retakes")}</p>
+      )}
       {unchanged && hidden && (
         <div><WriteAction><button type="button" className="btn-secondary" disabled={isLoading} onClick={() => void showNow()}>{t("library.resultsDetail.showNow")}</button></WriteAction></div>
       )}

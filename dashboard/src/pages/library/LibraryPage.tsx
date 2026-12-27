@@ -127,6 +127,10 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
 
   async function save() {
     setError(null);
+    // a cleared date would leave the old one in force without a word
+    if (kind === "assessment" && detail.mode === "AFTER_DATE" && !detail.at && exam?.results_detail === "AFTER_DATE") {
+      setError(t("library.resultsDetail.dateMissing")); return;
+    }
     const fd = new FormData();
     fd.append("title", title); fd.append("description", description); fd.append("is_active", String(active));
     if (kind === "lecture") {
