@@ -1198,6 +1198,13 @@ export const SCREENS = {
     },
     // AI Speaking Reviewer (boards LMS-60, 61, 62): the answer in each state, My usage, minutes used up
     'speaking-idle': speakingScreen({}),
+    // the teacher's marks, a word note (opened) and the model audio before recording (board 67)
+    'speaking-guide': speakingScreen({
+      reference_text: 'I would like to book a table for two, please.',
+      guide: { audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, rhythm: {
+        marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+        notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] } },
+    }, { script: `async () => { await (${OPEN_SPEAKING})(); for (let i = 0; i < 100 && !document.querySelector('[data-guide-word]'); i++) await new Promise((r) => setTimeout(r, 25)); document.querySelector('[data-guide-word]').click() }` }),
     'speaking-recording': speakingScreen({}, { script: `async () => {
       // a real MediaRecorder on a generated tone: headless Chrome has no microphone
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

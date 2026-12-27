@@ -3,8 +3,9 @@
 On a Speaking question a teacher may show how the sentence is read well: a recording, marks between the words (short
 pause, long pause, link, end) and notes on single words (how it sounds, IPA, the stressed syllable). All optional.
 
-**State: the server and the staff API only.** The editor card, the student's screens and the call to the AI service
-follow. Nothing reaches a student yet.
+**State:** the teacher's page, and what the student sees BEFORE recording (new student design only: the exam sends
+`speaking.guide` with the question, `speaking/guide.py`). The result screen, `RESULT` / `WITH_DETAILS`, one word's audio
+and the judged pauses follow with the AI service's contract.
 
 - `speaking.PronunciationGuide`, one per question; the recording lies in private storage (`speaking/references/`) and is
   reached through a signed, short-lived link. Removing or replacing it keeps the old file.

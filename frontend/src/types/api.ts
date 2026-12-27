@@ -113,6 +113,14 @@ export interface QuestionChoice {
 
 /** What a SPEAKING question carries for the student (AI Speaking Reviewer; contract wt/AI_SPEAKING_LMS_CONTRACT.md). */
 export type SpeakingPolicy = 'remove_from_total' | 'zero' | 'teacher_decides'
+export type GuideMark = 'short_pause' | 'long_pause' | 'link' | 'end'
+export interface GuideNote { index: number; hint?: string; ipa?: string; syllables?: string[]; stress?: number }
+/** Marks stand after a word, notes on one; words are numbered as in backend/speaking/rhythm.py. */
+export interface PronunciationGuide {
+  rhythm: { marks: { after: number; mark: GuideMark }[]; notes: GuideNote[] }
+  audio_url: string | null
+  audio_seconds: number | null
+}
 export interface SpeakingQuestionConfig {
   reference_text: string
   /** BCP-47, default en-US: decides the direction of the reference text */
@@ -122,6 +130,8 @@ export interface SpeakingQuestionConfig {
   max_attempts: number
   /** points per criterion the teacher set; the per-criterion maximum, when the backend sends it */
   criteria_points?: Record<string, string | number>
+  /** how the sentence is read well, when the teacher shows it before recording */
+  guide?: PronunciationGuide
   /** attempts already used and the newest recording (to resume after a reload); optional until the backend lands */
   attempts_made?: number
   latest_recording_id?: number | null
