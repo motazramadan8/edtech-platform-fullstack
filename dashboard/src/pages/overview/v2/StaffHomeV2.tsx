@@ -363,7 +363,7 @@ function TrendBlock({ trend, canOpenReports }: { trend: NonNullable<OverviewData
               <div role="img" aria-label={t("analytics.trendAria", { label, total: num(total) })} className="flex h-44 items-end gap-1.5">
                 {trend.map((d) => (
                   <div key={d.date} title={`${day(d.date)}: ${num(d.active_students)}`} className="flex h-full min-w-0 flex-1 flex-col justify-end">
-                    <div className="rounded-t-md bg-ui-primary opacity-85"
+                    <div className="rounded-t-md bg-ui-primary-ink"
                       style={{ height: `${Math.max(2, Math.round(((d.active_students || 0) / max) * 100))}%` }} />
                   </div>
                 ))}

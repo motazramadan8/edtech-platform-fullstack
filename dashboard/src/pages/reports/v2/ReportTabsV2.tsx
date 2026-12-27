@@ -11,7 +11,7 @@ import { FOCUS } from "@/components/kit/styles";
 import {
   BarListV2, BarsV2, ChartCardV2, EmptyChartV2, HeatmapV2, KpiTileV2, PctChip, StackedDailyV2, Swatch, TrendChartV2,
 } from "@/components/charts/ChartsV2";
-import { fmtV2 } from "@/components/charts/chartTheme";
+import { fmtV2, ltrRange } from "@/components/charts/chartTheme";
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
 import { useFeatureState, useModuleState } from "@/lib/features";
@@ -332,6 +332,7 @@ export function ExamsV2({ filters }: { filters: Filters }) {
         <ChartCardV2 title={t("analytics.gradeDistribution")} hint={t("analytics.gradeDistributionHint", { scope, pass: data.pass_mark })}
           actions={assessment ? <Btn size="sm" onClick={() => setAssessment()}>{t("analytics.showAll")}</Btn> : undefined}>
           <BarsV2 data={data.distribution} x="range" y="count" label={t("analytics.attemptsLabel")} height={220}
+            xFormatter={ltrRange} tooltipTitle={(d) => ltrRange(d.range)}
             refLine={{ x: `${data.pass_mark}–${data.pass_mark + 9}`, label: t("analytics.passMark") }} />
         </ChartCardV2>
         <ChartCardV2 title={t("analytics.hardestQuestions")} hint={t("analytics.hardestQuestionsHint")}>
