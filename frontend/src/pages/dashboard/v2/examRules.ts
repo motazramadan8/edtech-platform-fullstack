@@ -3,6 +3,7 @@
  * closes_at (courses.assessment_rules). Nothing without a close date. Shown in the platform's time zone
  * (Africa/Cairo, like the server's TIME_ZONE) wherever the student's device is (Supervisor 22:35).
  */
+import { westernDigits } from "@/lib/format";
 import { uiLocale } from "@/lib/format";
 
 export const EXAM_TIME_ZONE = "Africa/Cairo";
@@ -18,7 +19,7 @@ export function closesLine(iso: string | null | undefined, now: Date = new Date(
   if (!iso) return null;
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
-  locale = `${locale}-u-nu-latn`; // Latin digits, as the tiles above it (Exam board)
+  locale = westernDigits(locale); // as the tiles above it (Exam board)
   const time = at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone: EXAM_TIME_ZONE });
   const date = at.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", timeZone: EXAM_TIME_ZONE });
   if (at.getTime() <= now.getTime()) return { key: "quiz.closedOn", date, time };
@@ -33,6 +34,6 @@ export function lastResultView(a: { grade_pct: number; marks_awarded: string; gr
   const pending = a.pending_count > 0;
   const total = (pending ? a.gradable_marks ?? a.total_marks : a.total_marks ?? a.gradable_marks) ?? "";
   const when = new Date(a.submitted_at);
-  const date = Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString(`${locale}-u-nu-latn`, { day: "numeric", month: "long", year: "numeric", timeZone: EXAM_TIME_ZONE });
+  const date = Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString(westernDigits(locale), { day: "numeric", month: "long", year: "numeric", timeZone: EXAM_TIME_ZONE });
   return { awarded: Number(a.marks_awarded), total: total === "" ? null : Number(total), pct: Math.round(a.grade_pct), date, pending: a.pending_count > 0 };
 }

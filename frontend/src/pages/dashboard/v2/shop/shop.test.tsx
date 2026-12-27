@@ -171,17 +171,17 @@ describe('order dates', () => {
     await i18n.changeLanguage('en')
     renderAt('/orders', <OrdersPage />, 'v2')
     expect(screen.getAllByText(long('en-GB')).length).toBeGreaterThan(0)
-    expect(screen.queryByText(long('ar-EG'))).toBeNull()
+    expect(screen.queryByText(long('ar-EG-u-nu-latn'))).toBeNull()
     cleanup()
     await i18n.changeLanguage('ar')
     renderAt('/orders', <OrdersPage />, 'v2')
-    expect(screen.getAllByText(long('ar-EG')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(long('ar-EG-u-nu-latn')).length).toBeGreaterThan(0)
   })
 
   it('v1 keeps its fixed Arabic date in either language', async () => {
     await i18n.changeLanguage('en')
     renderAt('/orders', <OrdersPage />, 'v1')
-    expect(screen.getAllByText(long('ar-EG')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(long('ar-EG-u-nu-latn')).length).toBeGreaterThan(0)
   })
 })
 
