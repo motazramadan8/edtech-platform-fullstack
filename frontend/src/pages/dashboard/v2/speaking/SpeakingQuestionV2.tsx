@@ -101,7 +101,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const [finalFor, setFinalFor] = useState<number | null>(null) // the recording whose answer is final: polling stops
 
   // asked again when the question opens: minutes may have been added since the last answer
-  const { data: usage } = useGetSpeakingUsageQuery(undefined, { refetchOnMountOrArgChange: true })
+  const { data: usage, isFetching: asking } = useGetSpeakingUsageQuery(undefined, { refetchOnMountOrArgChange: true })
   const [upload] = useUploadSpeakingRecordingMutation()
   const { data: polled } = useGetSpeakingRecordingQuery({ ...ref, id: recId ?? 0 }, { skip: recId === null, pollingInterval: finalFor === recId ? 0 : POLL_MS })
   const found = polled?.id === recId ? polled : uploaded?.id === recId ? uploaded : null
@@ -141,7 +141,9 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const attemptsLeft = rec?.attempts_left ?? uploaded?.attempts_left ?? Math.max(0, cfg.max_attempts - (cfg.attempts_made ?? 0))
   const attemptNo = Math.min(cfg.max_attempts, cfg.max_attempts - attemptsLeft + 1)
   const lockedByUsage = typeof usage?.remaining_minutes === 'number' && usage.remaining_minutes <= 0
-  const locked = !settled && !rec && (!!cfg.minutes_used_up || usedUp !== null || lockedByUsage)
+  // the exam was loaded earlier: what the server says now wins over what it said then
+  const lockedNow = !asking && typeof usage?.minutes_used_up === 'boolean' ? usage.minutes_used_up : !!cfg.minutes_used_up || lockedByUsage
+  const locked = !settled && !rec && (usedUp !== null || lockedNow)
   useEffect(() => { onPaused?.(question.id, locked) }, [onPaused, question.id, locked])
   const date = renewDate(usedUp?.resets_on ?? cfg.resets_on ?? usage?.resets_on)
   const policy = usedUp?.out_of_minutes_policy ?? cfg.out_of_minutes_policy

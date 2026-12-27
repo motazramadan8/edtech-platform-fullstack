@@ -458,4 +458,19 @@ describe('minutes added since the last answer (QA G2)', () => {
     await waitFor(() => expect(screen.queryByText('Your speaking minutes are used up')).toBeNull())
     expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(false)
   })
+
+  it('also when the exam itself was loaded without minutes: the answer of now wins', async () => {
+    const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, minutes_used_up: true, resets_on: '2027-01-14' } }
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 10, allowance_minutes: 30, resets_on: '2027-01-14', minutes_used_up: false } }
+    card(q)
+    expect(screen.getByText('Your speaking minutes are used up')).toBeTruthy()   // until the server has answered
+    await waitFor(() => expect(screen.queryByText('Your speaking minutes are used up')).toBeNull())
+    expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('an empty pool of the academy still closes it, whatever the student has left', async () => {
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 0, remaining_minutes: 20, allowance_minutes: 20, resets_on: null, minutes_used_up: true } }
+    card()
+    expect(await screen.findByText('Your speaking minutes are used up')).toBeTruthy()
+  })
 })
