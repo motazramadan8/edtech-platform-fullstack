@@ -605,6 +605,7 @@ class LectureProgress(models.Model):
     def record_open(cls, user, course_id, lecture_id):
         from django.db.models import F
         now = timezone.now()
+        LectureOpening.objects.create(user=user, course_id=course_id, lecture_id=lecture_id, opened_at=now)
         updated = cls.objects.filter(user=user, course_id=course_id, lecture_id=lecture_id).update(
             last_opened_at=now, open_count=F('open_count') + 1)
         if not updated:
@@ -615,6 +616,22 @@ class LectureProgress(models.Model):
             except IntegrityError:  # concurrent first open
                 cls.objects.filter(user=user, course_id=course_id, lecture_id=lecture_id).update(
                     last_opened_at=now, open_count=F('open_count') + 1)
+
+
+class LectureOpening(models.Model):
+    """One opening of a lecture by a student: `LectureProgress` keeps only the first and the last time. Usage data, like
+    WatchBeat: rows are never deleted or trimmed, also not with the student, course or lecture they name."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, related_name='+')
+    lecture = models.ForeignKey(Lecture, on_delete=models.SET_NULL, null=True, related_name='+')
+    opened_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        verbose_name = 'فتح محاضرة'
+        verbose_name_plural = 'مرات فتح المحاضرات'
+
+    def __str__(self):
+        return f'{self.user_id} → {self.course_id}/{self.lecture_id}'
 
 
 class WatchBeat(models.Model):
