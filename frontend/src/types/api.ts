@@ -117,6 +117,8 @@ export interface SpeakingQuestionConfig {
   reference_text: string
   /** BCP-47, default en-US: decides the direction of the reference text */
   language: string
+  /** the language in its own name ("Français"); older backends omit it */
+  language_name?: string
   /** 5..30, the recording cap in seconds */
   max_recording_seconds: number
   max_attempts: number

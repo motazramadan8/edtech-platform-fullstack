@@ -23,7 +23,8 @@ Not configured (either empty): student/staff speaking calls answer `503 {code: '
   `result` (scores, points per criterion, transcript, evaluation, word errors), `recording_seconds`, `exam_attempt`, `override_points`.
 - `SpeakingSettings` (one row): `default_student_minutes` (20), `show_usage_page`, `out_of_minutes_policy`
   (`remove_from_total` default, `zero`, `teacher_decides`).
-- The service sees only `student_ref = u<id>`, the audio, the reference text, the language and the criteria: never a name, phone or email.
+- Question language (owner, 23 Dec): the teacher picks it per question (`SpeakingConfig.language`, default `en-US`; no migration was needed, the column already existed). It is validated against the service's `GET /v1/locales` (`speaking/locales.py`: cached 5 min, last good list kept 7 days, a small built-in set when the service is unreachable or lacks the endpoint, so a teacher is never blocked; a code not on the list is 400) and sent with every recording as the multipart field `locale`. Staff list the options at `GET /api/dashboard/speaking/locales/` -> `{default, results: [{code, native_name, label}]}`; the student payload carries `language` and `language_name` (shown as a chip; text direction is RTL for ar/he/fa/ur).
+- The service sees only `student_ref = u<id>`, the audio, the reference text, the locale and the criteria: never a name, phone or email.
 
 ## Endpoints
 Student (approved student, course licence, exam visible and not locked):

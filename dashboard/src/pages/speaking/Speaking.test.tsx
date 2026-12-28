@@ -53,6 +53,10 @@ vi.mock("@/services/speakingApi", async (orig) => {
       { user_id: 2, name: "Omar Fixture", used_minutes: 5, limit_minutes: 20, remaining_minutes: 15 },
     ] },
     useListSpeakingExtraRequestsQuery: { results: [{ id: "6f1c", ms: 300000000, status: "pending", note: "", cycle_start: null, created_at: "2026-12-20T10:00:00Z", decided_at: null }] },
+    useGetSpeakingLocalesQuery: { default: "en-US", results: [
+      { code: "en-US", native_name: "English (US)", label: "English (United States)" }, { code: "en-GB", native_name: "English (UK)", label: "English (United Kingdom)" },
+      { code: "fr-FR", native_name: "Français", label: "French (France)" }, { code: "ar-EG", native_name: "العربية (مصر)", label: "Arabic (Egypt)" },
+    ] },
     useGetSpeakingPacksQuery: { results: [{ minutes: 1000, price_usd: 30 }, { minutes: 5000, price_usd: 150 }] },
   }, {
     useUpdateSpeakingSettingsMutation: vi.fn((b: unknown) => { h.updates.push(b); return { unwrap: async () => ({}) }; }),
@@ -118,6 +122,32 @@ describe("the question editor, Speaking (screen 56)", () => {
       question_type: "SPEAKING", default_marks: "10", choices: [], expected_time_seconds: null,
       speaking: { reference_text: "I would like a table.", language: "en-US", max_recording_seconds: 30, max_attempts: 3, criteria_points: { accuracy: 4, fluency: 3, completeness: 3 } },
     }) });
+  });
+
+  it("the language dropdown lists native names, defaults to English (US) and saves the pick", async () => {
+    form();
+    choose();
+    const lang = screen.getByRole("combobox", { name: /^Question language/ });
+    expect(lang).toHaveValue("en-US");
+    expect(within(lang).getAllByRole("option").map((o) => o.textContent)).toEqual(["English (US)", "English (UK)", "Français", "العربية (مصر)"]);
+    fireEvent.change(lang, { target: { value: "fr-FR" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Question" }), { target: { value: "Lisez" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^Reference text/ }), { target: { value: "Bonjour tout le monde." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+    await waitFor(() => expect(h.saves).toHaveLength(1));
+    expect((h.saves[0] as { body: { speaking: { language: string } } }).body.speaking.language).toBe("fr-FR");
+  });
+
+  it("an arabic question language makes the reference text right to left; editing keeps the question's own language", () => {
+    form();
+    choose();
+    fireEvent.change(screen.getByRole("combobox", { name: /^Question language/ }), { target: { value: "ar-EG" } });
+    expect(screen.getByRole("textbox", { name: /^Reference text/ })).toHaveAttribute("dir", "rtl");
+    cleanup();
+    const q = { id: 7, question_type: "SPEAKING", text: "Lisez", choices: [], speaking: { reference_text: "Bonjour", language: "de-DE", max_recording_seconds: 30, max_attempts: 2, criteria_points: { accuracy: 4, fluency: 3, completeness: 3 } } } as unknown as BankQuestion;
+    form(q);
+    const lang = screen.getByRole("combobox", { name: /^Question language/ });
+    expect(lang).toHaveValue("de-DE");   // not in the list: still shown, never silently switched
   });
 
   it("refuses an empty reference text or a recording limit out of range", async () => {
