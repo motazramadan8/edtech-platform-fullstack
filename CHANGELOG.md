@@ -26,7 +26,7 @@ Commit `b99a052e1800`; previous release: v1.3.1.
 - #349 fix(dashboard): in every table a heading and its values start at the same edge (`32f9957`)
 - #351 fix(student): the content-hidden cover can be read in light mode (`8edac93`)
 - #278 feat(speaking): the teacher picks the language of each Speaking question (`a58ba41`)
-- #355 fix(elsaeed): the landing shows no invented student reviews (`dc1e371`)
+- #355 fix(landing): a client landing shows no invented student reviews (`dc1e371`)
 - #359 fix(dashboard): deleting a course, lecture or exam never deletes students' history (`f9eaaa4`)
 - #358 fix(seed): the demo has study minutes this week also just after Monday midnight (`494befe`)
 - #343 fix(speaking): refuse a question text without a word (`37d5ce6`)
@@ -117,7 +117,7 @@ Commit `b99a052e1800`; previous release: v1.3.1.
 - #246 fix(course): a finished exam shows as done in the course sidebar (`86d0bc4`)
 - #245 fix(exam): show the last result (and attempts left) when a student returns to a finished exam (`222bc98`)
 - #244 feat(flags): staff_ui_v2 ON by default for every client (R20, owner option B) (`f558457`)
-- #243 feat(core): purge_elsaeed_uat_demo — dry-run-by-default removal of the El-Saeed UAT demo records (R21) (`4da0a98`)
+- #243 feat(core): dry-run-by-default removal of a client's UAT demo records (R21) (`4da0a98`)
 - #242 feat(nginx): real client IP behind Cloudflare, trusted only from Cloudflare ranges (R25 prerequisite) (`94e9a9f`)
 - #247 ci: ignore Pillow GHSA-rr9w-vmjp-9cg9 in the dependency audit (temporary) (`4458ad1`)
 
@@ -155,8 +155,8 @@ signed flags file that enables every one the server uses (`deploy.sh` refuses ot
 
 | Name | Kind | Default | In this release |
 |---|---|---|---|
-| `staff_ui_v2` | server flag | **on** (was off) | Redesigned staff dashboard. A server that does not set it switches with this release. El-Saeed's server already sets `true` by hand, and a deploy never writes that file |
-| `ui_v2` | server flag | off | Redesigned student screens. Default unchanged; **El-Saeed's server turns it on for 1 January** (steps below). **An exam with a Speaking question can only be started with this on** (#318) |
+| `staff_ui_v2` | server flag | **on** (was off) | Redesigned staff dashboard. A server that does not set it switches with this release. A server that already sets it keeps its value: a deploy never writes that file |
+| `ui_v2` | server flag | off | Redesigned student screens. Default unchanged; A client that wants them turns it on (steps below). **An exam with a Speaking question can only be started with this on** (#318) |
 | `content_locks` | server flag | off | New: exam locks (#248, #250, #255) |
 | `course_access_duration` | server flag | off | New: time-limited course access, extend and renew (#249, #254) |
 | `ai_speaking` | signed module | off | Existing name, built in this release (#346: released, **opt-in**: only by name for one client, never through "all features"). Needs `AISR_URL` and `AISR_API_KEY` |
@@ -164,17 +164,17 @@ signed flags file that enables every one the server uses (`deploy.sh` refuses ot
 | `vstream_video` | signed module | off | New name, needs `lecture_studio`. Students see nothing of it yet |
 | `powered_by_khatwa` | signed features file | shown | New: only an explicit `false` in the signed file hides the signature (#288, #291) |
 
-All other flags keep their defaults. One newly gated module, `ai_speaking`. It is new, not taken away: a server that comes from v1.3.1 has no Speaking data and needs no new features file before the deploy. A client that is to have AI Speaking (El-Saeed, if so decided) needs a signed file that names it.
+All other flags keep their defaults. One newly gated module, `ai_speaking`. It is new, not taken away: a server that comes from v1.3.1 has no Speaking data and needs no new features file before the deploy. A client that is to have AI Speaking needs a signed file that names it.
 
 ### Deploy notes
 
 - **No new required setting.** Optional: `AISR_URL`, `AISR_API_KEY`, `AISR_TIMEOUT` (AI Speaking); `VSTREAM_*` and `THROTTLE_VSTREAM_WEBHOOK` (VStream). Left empty, those endpoints answer 503 and nothing else changes.
 - **19 migrations, all safe or compatible**: no `incompatible` one. The previous release can run on the migrated database.
 - **Exam group: deploy at a quiet hour, when no timed exam is running.** A page opened before the deploy shows no questions of a timed exam until it is reloaded once.
-- **El-Saeed: turn on the new student design (`ui_v2`).** A deploy never writes this file, so it is a step by hand on his server:
+- **A client that turns on the new student design (`ui_v2`).** A deploy never writes this file, so it is a step by hand on that server:
   1. In the app folder, open `client-config.json` (next to `docker-compose.prod.yml`; `CLIENT_CONFIG_FILE` in `.env` if it was moved). In `"flags"` set `"ui_v2": true`. Leave `"staff_ui_v2": true` and the rest as they are.
   2. Do it just before the deploy. Django reads the file only when it starts, and the deploy starts it again. Invalid JSON or an unknown flag name stops the start, so check it first: `python3 -m json.tool client-config.json`.
-  3. Check after the deploy: `curl -s https://api.tamkeen-eg.online/api/client-config/` must show `"ui_v2": true` and `"staff_ui_v2": true`. Then sign in as a test student on a phone: the new home opens, and an exam with a Speaking question offers Start.
+  3. Check after the deploy: `curl -s https://<the client's API host>/api/client-config/` must show `"ui_v2": true` and `"staff_ui_v2": true`. Then sign in as a test student on a phone: the new home opens, and an exam with a Speaking question offers Start.
   4. To go back: set it to `false` and recreate `django`. No data changes.
 - **Do not put `content_locks`, `course_access_duration` or `pronunciation_reference` in the file before this release runs.** v1.3.1 does not know these names and refuses to start. For the same reason, take them out before a rollback to v1.3.1.
 - **Before a rollback to v1.3.1: it opens hidden answers.** v1.3.1 does not know the answer-details setting, so every exam set to a date or to the teacher's release shows its details to students at once. Look first, in the django container: `python manage.py shell -c "from courses.models import Assessment; print(list(Assessment.objects.exclude(results_detail='IMMEDIATE').filter(results_released_at=None).values_list('id', 'title', 'results_detail', 'results_detail_at')))"`. If it lists an exam whose answers must stay hidden, set it to «بعد التسليم، من غير الإجابات الصحيحة» before going back: v1.3.1 respects that choice, so the correct answers stay hidden. The student's own answers, marks and the teacher's comments do show. If those must stay hidden too, do not go back before the date. Hiding the exam itself does not help: v1.3.1 still shows its results to students who handed in.
@@ -187,7 +187,7 @@ All other flags keep their defaults. One newly gated module, `ai_speaking`. It i
   v1.3.1 has no AI Speaking tables, so a server that comes straight from v1.3.1 must report `found 0`, or `ai_speaking is off: nothing to do` while the module is off. With the module on but no `AISR_URL`, it ends with `The speaking service is not configured on this server`: set the address and key first, then run it again. Anything else is a reason to stop and look. The command matters on a server that ran a build between v1.3.1 and this release.
 - **When `ai_speaking` is switched on**, schedule `python manage.py sync_speaking` every 1 to 2 minutes on that server. The release does not schedule it. Without it a recording that the service missed is not sent again.
 - **Re-run `edtech-ops-setup.sh`** from this tag with the same arguments as its first run: it installs `purge-demo.sh` and the new dispatcher (#277, #287). `purge-demo.sh` works only on a server marked `--stage uat`. Do not mark a live server.
-- **`purge_uat_demo` replaces the El-Saeed one-off** (#243, #277). Dry run by default. It keeps demo courses that a real user ordered (#296) and refuses while real content sits in a demo course (#297). Run it only from this release on.
+- **`purge_uat_demo` replaces the one-off command of #243** (#277). Dry run by default. It keeps demo courses that a real user ordered (#296) and refuses while real content sits in a demo course (#297). Run it only from this release on.
 - **nginx**: `rate-limit.conf` now reads the student's address behind Cloudflare, trusted only from Cloudflare's own ranges (#242). A running server changes only when the file is installed there. It works with or without Cloudflare.
 - **Backups**: `backup.sh` keeps `purge-*` backups apart from the nightly rotation (#287).
 - **Watch data**: every playback beat is kept in the new `WatchBeat` table, about 240 small rows per hour watched, never deleted (#321).
@@ -213,7 +213,7 @@ With `ui_v2` off and `staff_ui_v2` not set:
 - #275 / #326 Submitting the same sitting twice is one attempt.
 - #348 The exam messages are in Egyptian Arabic, with one label for trying again («جرّب تاني»). Wording only.
 - #328 A short connection failure no longer signs a user out; only a refused session does.
-- #356 Dates and prices in the student app use Western digits (27/12/2026) in Arabic too, also for Captain English (the owner's decision of 28 Dec). #363: the order date stays readable on the current orders page in English.
+- #356 Dates and prices in the student app use Western digits (27/12/2026) in Arabic too, for every client (the owner's decision of 28 Dec). #363: the order date stays readable on the current orders page in English.
 - #360 English questions, choices and answers on the Arabic exam page keep their full stop and question mark at the right end.
 - #351 The "content hidden" cover is readable in light mode and its text is Egyptian Arabic.
 - #349 / #342 Staff dashboard: headings and values of tables start at the same edge; Arabic screens at 1024 px are repaired.
@@ -222,9 +222,9 @@ With `ui_v2` off and `staff_ui_v2` not set:
 - #361 Staff dashboard: Arabic letters in dropdown lists are no longer cut off at the bottom (the dots of «ي»).
 - #329 A cancelled order cannot be approved. #307 Creating a course no longer publishes it without the publish permission.
 
-El-Saeed only: #355 his landing page no longer shows the four sample reviews and the "4.9" rating; the section returns when he sends real ones.
+For one client: #355 its landing page no longer shows the four sample reviews and the "4.9" rating; the section returns when real ones arrive.
 
-El-Saeed only: #341 the page background of the new design is the cream of his landing page, in the student app and the staff dashboard.
+For one client: #341 the page background of the new design is the cream of its landing page, in the student app and the staff dashboard.
 
 With `ai_speaking` on: #302 the notice about used-up minutes is right after a reload and after minutes are added; #303 the AI's evaluation is named as the AI's, never as the teacher's comment.
 
