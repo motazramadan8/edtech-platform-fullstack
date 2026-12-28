@@ -3,8 +3,7 @@
  * closes_at (courses.assessment_rules). Nothing without a close date. Shown in the platform's time zone
  * (Africa/Cairo, like the server's TIME_ZONE) wherever the student's device is (Supervisor 22:35).
  */
-import { westernDigits } from "@/lib/format";
-import { uiLocale } from "@/lib/format";
+import { uiLocale, westernDigits } from "@/lib/format";
 
 export const EXAM_TIME_ZONE = "Africa/Cairo";
 
