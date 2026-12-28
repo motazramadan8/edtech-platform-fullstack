@@ -5,7 +5,7 @@ from unittest import mock
 from django.utils import timezone
 
 from core.testing import BaseAPITest, Factory
-from courses.models import LectureProgress, StudyDay, WatchBeat
+from courses.models import LectureOpening, LectureProgress, StudyDay, WatchBeat
 
 
 class ProgressTests(BaseAPITest):
@@ -113,6 +113,21 @@ class ProgressTests(BaseAPITest):
                                  {'position': 1, 'segments': bad}, format='json')
             self.assertEqual(r.status_code, 400, bad)
         self.assertEqual(WatchBeat.objects.count(), 0)
+
+    def test_every_opening_is_kept_also_without_its_student(self):
+        url = f'/api/courses/{self.course.pk}/lectures/{self.l1.pk}/'
+        for hours in (0, 30):
+            with mock.patch('django.utils.timezone.now', return_value=self.t0 + timedelta(hours=hours)):
+                self.assertEqual(self.client.get(url).status_code, 200)
+        rows = LectureOpening.objects.order_by('id')
+        self.assertEqual([(r.user_id, r.lecture_id, r.opened_at) for r in rows],
+                         [(self.student.pk, self.l1.pk, self.t0), (self.student.pk, self.l1.pk, self.t0 + timedelta(hours=30))])
+        self.assertEqual(LectureProgress.objects.get().open_count, 2)   # as before
+        self.beat(self.l1, 5, 31 * 3600)   # a beat is no opening
+        self.auth(Factory.staff(superuser=True)).get(url)   # staff look at a lecture, they do not study it
+        self.assertEqual(rows.count(), 2)
+        self.student.delete()
+        self.assertEqual([r.user_id for r in LectureOpening.objects.all()], [None, None])
 
     def test_every_beat_is_kept_as_received_also_without_its_student(self):
         self.play(0)

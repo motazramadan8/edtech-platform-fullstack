@@ -280,6 +280,8 @@ describe('result', () => {
     expect(document.querySelector('[data-speaking-score]')).toHaveTextContent('8/10')
     expect(screen.getByText('قراءتك واضحة.')).toBeTruthy()
     expect(screen.getByText('table')).toHaveClass('text-ui-bad')
+    fireEvent.click(screen.getByText('table'))
+    expect(document.querySelector('[data-word-explanation]')).toHaveTextContent('table: This word was not clear. Practise it again.')
     expect(screen.getByRole('button', { name: 'Try again · 2 left' })).toBeTruthy()
   })
 
@@ -414,7 +416,7 @@ describe('after the exam is submitted (QA SP2)', () => {
     answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
     card(withRec, vi.fn(), undefined, undefined, true)
     await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
-    expect(buttons()).toEqual([])
+    expect(buttons()).toEqual(['table', 'please'])   // only the wrong words, which open their explanation
     cleanup()
     card(withRec)   // the same recording inside the exam: attempts are left
     expect(await screen.findByRole('button', { name: /Try again/ })).toBeTruthy()
@@ -470,4 +472,40 @@ it('the pronunciation guide takes the place of the plain text before recording, 
   cleanup()
   card(q, undefined, undefined, undefined, true)   // handed in: nothing to prepare for
   expect(document.querySelector('[data-pronunciation-guide]')).toBeNull()
+})
+
+describe('minutes added since the last answer (QA G2)', () => {
+  it('opening the question again asks for the minutes and shows the recorder', async () => {
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 0, allowance_minutes: 20, resets_on: '2027-01-14' } }
+    const same = store()
+    const open = () => render(
+      <Provider store={same}>
+        <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
+          <Routes><Route path="/courses/:courseId/assessments/:assessmentId" element={
+            <SpeakingQuestionV2 question={QUESTION} index={1} answer={undefined} marked={false} onChange={vi.fn()} onMark={() => undefined} />} /></Routes>
+        </MemoryRouter>
+      </Provider>)
+    const view = open()
+    expect(await screen.findByText('Your speaking minutes are used up')).toBeTruthy()
+    view.unmount()
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 10, allowance_minutes: 30, resets_on: '2027-01-14' } }
+    open()
+    await waitFor(() => expect(screen.queryByText('Your speaking minutes are used up')).toBeNull())
+    expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('also when the exam itself was loaded without minutes: the answer of now wins', async () => {
+    const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, minutes_used_up: true, resets_on: '2027-01-14' } }
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 10, allowance_minutes: 30, resets_on: '2027-01-14', minutes_used_up: false } }
+    card(q)
+    expect(screen.getByText('Your speaking minutes are used up')).toBeTruthy()   // until the server has answered
+    await waitFor(() => expect(screen.queryByText('Your speaking minutes are used up')).toBeNull())
+    expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('an empty pool of the academy still closes it, whatever the student has left', async () => {
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 0, remaining_minutes: 20, allowance_minutes: 20, resets_on: null, minutes_used_up: true } }
+    card()
+    expect(await screen.findByText('Your speaking minutes are used up')).toBeTruthy()
+  })
 })
