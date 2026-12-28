@@ -754,6 +754,30 @@ class ExamSubmitTests(_Base):
         self.assertFalse(AnswerReview.objects.exists())
         self.assertEqual(AssessmentAttempt.objects.get().review_status, 'PENDING')
 
+    def results(self):
+        self.client.force_authenticate(self.student)
+        row = self.client.get('/api/students/me/results/').json()
+        detail = self.client.get(f"/api/students/me/results/{row['results'][0]['id']}/").json()
+        return row, detail, next(r for r in detail['records'] if r['id'] == self.q.pk)
+
+    def test_the_ai_evaluation_is_not_the_teachers_comment(self):
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        self.submit(sa.pk)
+        self.assertTrue(self.finish(sa))
+        sa.refresh_from_db()
+        self.assertEqual(AnswerReview.objects.get().feedback, '')
+        for stored in ('', sa.result['evaluation']):   # the second: a review saved before this fix
+            with self.subTest(stored=stored):
+                AnswerReview.objects.update(feedback=stored)
+                row, detail, rec = self.results()
+                self.assertEqual((row['results'][0]['review_status'], row['results'][0]['graded_by_ai']), ('REVIEWED', True))
+                self.assertEqual(row['overview']['graded_by_teacher'], 0)
+                self.assertEqual((rec['feedback'], rec['speaking']['evaluation']), ('', sa.result['evaluation']))
+        AnswerReview.objects.update(feedback='Good work', reviewed_by=self.superuser)   # a person's note stays theirs
+        row, detail, rec = self.results()
+        self.assertFalse(row['results'][0]['graded_by_ai'])
+        self.assertEqual((rec['feedback'], row['overview']['graded_by_teacher']), ('Good work', 1))
     def test_a_recordings_result_waits_with_the_exams_answer_details(self):
         from courses.models import Assessment
         r = self.record()
@@ -775,6 +799,22 @@ class ExamSubmitTests(_Base):
         self.assertEqual(rec['speaking']['status'], 'ready')
         self.assertEqual(rec['speaking']['points']['accuracy'], '2.40')
         self.assertNotIn('audio_url', rec['speaking'])   # staff only
+        self.assertEqual(rec['speaking']['transcript'], 'I have been studying English')
+        self.assertTrue(rec['speaking']['reference_text'])
+        self.assertEqual([w['word'] for w in rec['speaking']['word_errors']], ['studying'])
+
+    def test_the_student_gets_each_wrong_word_with_its_explanation_and_the_whole_comment(self):
+        long = 'أ' * 3000
+        self.fake.result.update(evaluation=long, word_errors=[
+            {'word': 'studying', 'type': 'mispronunciation', 'index': 3, 'evaluation': 'شرح', 'cost': 1, 'nbest': ['x']},
+            {'word': 'been', 'explanation': 'x'}, 'junk', None])
+        sa = self.ready_recording(auto=True)
+        got = services.recording_payload(sa, services.SpeakingConfig.objects.get(question=self.q))
+        self.assertEqual([w.get('explanation') for w in got['word_errors']], ['شرح', 'x'])
+        self.assertEqual(set(got['word_errors'][0]), {'word', 'type', 'index', 'explanation'})
+        sa.result['word_errors'] = None
+        self.assertEqual(services.word_errors(sa), [])
+        self.assertEqual(got['evaluation'], long)
 
 
 @ON
@@ -865,8 +905,8 @@ class StaffReviewFieldsTests(_Base):
         super().setUp()
         self.teacher = Factory.staff(roles=('Teacher',))
 
-    STAFF_ONLY = ('reference_text', 'duration_seconds', 'max_attempts', 'attempts', 'minutes_used_seconds',
-                  'minutes_ran_out', 'audio_url', 'transcript')
+    STAFF_ONLY = ('duration_seconds', 'max_attempts', 'attempts', 'minutes_used_seconds',
+                  'minutes_ran_out', 'audio_url', )
 
     def url(self, attempt_id, tail=''):
         return f'/api/dashboard/exam-review/attempts/{attempt_id}/{tail}'
@@ -1185,7 +1225,9 @@ class StudentUsageTests(_Base):
         self.client.force_authenticate(self.student)
         r = self.client.get('/api/students/me/speaking-usage/')
         self.assertEqual(r.json(), {'used_minutes': 0.0, 'remaining_minutes': 20.0, 'allowance_minutes': 20.0,
-                                    'resets_on': '2027-01-01', 'recent_recordings': []})
+                                    'resets_on': '2027-01-01', 'minutes_used_up': False, 'recent_recordings': []})
+        with mock.patch.object(self.fake, 'student_quota', return_value={'student_remaining_ms': 600_000, 'tenant_remaining_ms': 0}):
+            self.assertTrue(self.client.get('/api/students/me/speaking-usage/').json()['minutes_used_up'])   # the academy's pool
         row = SpeakingSettings.load()
         row.show_usage_page = False
         row.save()
@@ -1265,7 +1307,7 @@ class HealZeroResultsTests(_Base):
         self.assertEqual({k: old[k] for k in self.ZERO}, self.ZERO)
         self.assertEqual((old['marks_awarded'], old['final_marks'], old['final_pct']), ('0.00', '1.00', 14.3))
         review = AnswerReview.objects.get()
-        self.assertEqual((review.marks_awarded, review.reviewed_by, bool(review.feedback)), (Decimal('4.40'), None, True))
+        self.assertEqual((review.marks_awarded, review.reviewed_by, review.feedback), (Decimal('4.40'), None, ''))
         self.assertEqual((self.attempt.final_marks, self.attempt.final_pct), (Decimal('5.40'), 77.1))
         before = self.everything()
         self.assertIn('found 0', self.heal('--apply'))   # a second run changes nothing
@@ -1425,6 +1467,15 @@ class StudentShapeTests(_Base):
         self.assertEqual(self.client.get(f'{self.base}/').json()['questions'], [])   # nothing at all before a new start
         self.client.post(f'{self.base}/start/')
         self.assertEqual(self.progress(), (0, None))
+
+    def test_a_first_recording_refused_for_an_empty_pool_still_shows_after_a_reload(self):
+        self.assertFalse(self.question()['minutes_used_up'])
+        self.fake.tenant_limit_ms = 0
+        self.assertEqual(self.record().json()['code'], 'minutes_used_up')
+        self.assertFalse(SpeakingAttempt.objects.exists())
+        self.assertTrue(self.question()['minutes_used_up'])
+        self.fake.tenant_limit_ms = 1000 * 60_000   # the academy bought minutes: open again
+        self.assertFalse(self.question()['minutes_used_up'])
 
     def test_question_payload_and_one_service_call(self):
         sp = self.question()   # no recordings: the service is not asked at all
