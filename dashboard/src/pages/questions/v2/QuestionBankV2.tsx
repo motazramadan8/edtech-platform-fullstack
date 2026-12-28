@@ -70,11 +70,11 @@ export function QuestionBankV2() {
       key: "difficulty", header: t("questionBank.difficulty"),
       cell: (q) => <Chip tone={DIFFICULTY_TONE[q.difficulty] ?? "neutral"}>{t(`questionBank.${q.difficulty.toLowerCase()}`)}</Chip>,
     },
-    { key: "marks", header: t("questionBankV2.marks"), align: "end", cell: (q) => q.default_marks },
+    { key: "marks", header: t("questionBankV2.marks"), cell: (q) => q.default_marks },
     {
-      key: "actions", header: <span className="sr-only">{t("questionBankV2.actions")}</span>, align: "end",
+      key: "actions", header: <span className="sr-only">{t("questionBankV2.actions")}</span>,
       cell: (q) => (
-        <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
           {canChange && (
             <WriteAction><Btn size="icon" data-action="edit" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label={t("questionBank.edit")}>
               <Pencil size={14} aria-hidden="true" />

@@ -12,6 +12,8 @@ from courses.models import (
 )
 from courses.answer_key import ensure_key_unchanged, ensure_shape_unchanged
 from courses.question_types import TYPE_RULES, normalize_question_type, question_issues, speaking_enabled
+from courses.choices import RESULTS_DETAIL_CHOICES
+from courses.results_detail import NO_ANSWERS, columns_for, details_hidden, record_change, snapshot, staff_choice
 from courses.tasks import clear_hls, schedule_video_metadata
 from courses.video import apply_video_source, validate_video_source
 from media_access.signing import public_url, signed_url, video_url
@@ -209,14 +211,54 @@ class LibraryAssessmentSerializer(OwnerFieldsMixin, serializers.ModelSerializer)
     total_marks = serializers.SerializerMethodField()
     usage_count = serializers.IntegerField(read_only=True, default=0)
     attempt_count = serializers.IntegerField(read_only=True, default=0)
+    details_hidden = serializers.SerializerMethodField()
+    # ONE setting for the staff: what the columns results_detail and reveal_answers say together (owner, 27 Dec 2026)
+    results_detail = serializers.ChoiceField(choices=[*dict(RESULTS_DETAIL_CHOICES), NO_ANSWERS], required=False)
 
     class Meta:
         model = Assessment
         fields = ('id', 'title', 'description', 'assessment_type', 'time_limit', 'reveal_answers', 'is_active',
                   'closes_at', 'max_attempts', 'pass_mark_pct',
+                  'results_detail', 'results_detail_at', 'results_released_at', 'details_hidden',
                   'question_count', 'total_marks', 'usage_count', 'attempt_count', 'created_by',
                   'created_by_phone', 'can_edit', 'created_at', 'updated_at')
-        read_only_fields = ('created_by', 'created_at', 'updated_at')
+        read_only_fields = ('created_by', 'created_at', 'updated_at', 'results_released_at')
+
+    def get_details_hidden(self, obj):
+        return details_hidden(obj)
+
+    def to_representation(self, obj):
+        return {**super().to_representation(obj), 'results_detail': staff_choice(obj)}
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        attrs.update(columns_for(attrs.get('results_detail'), attrs.get('reveal_answers'), self.instance))
+        get = lambda k: attrs[k] if k in attrs else getattr(self.instance, k, None)  # noqa: E731
+        if attrs.get('results_detail') == 'AFTER_DATE' and not get('results_detail_at') and get('closes_at'):
+            attrs['results_detail_at'] = get('closes_at')   # the default date: when the exam closes
+        if get('results_detail') == 'AFTER_DATE' and not get('results_detail_at'):
+            raise serializers.ValidationError({'results_detail_at': 'حدد الموعد الذي تظهر فيه تفاصيل الإجابات.'})
+        return attrs
+
+    def create(self, validated_data):
+        obj = super().create(validated_data)
+        self._audit(obj, {'results_detail': 'IMMEDIATE', 'results_detail_at': None, 'results_released_at': None,
+                          'reveal_answers': 'AFTER_SUBMIT'})
+        return obj
+
+    def update(self, instance, validated_data):
+        before = snapshot(instance)
+        # A new choice starts over: an earlier release belongs to the old one.
+        if any(k in validated_data and validated_data[k] != getattr(instance, k)
+               for k in ('results_detail', 'results_detail_at', 'reveal_answers')):
+            validated_data['results_released_at'] = None
+        obj = super().update(instance, validated_data)
+        self._audit(obj, before)
+        return obj
+
+    def _audit(self, obj, before):
+        request = self.context.get('request')
+        record_change(obj, before, request.user if request is not None else None)
 
     def get_question_count(self, obj):
         return obj.assessment_questions.count()
@@ -372,7 +414,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         instance = super().update(instance, validated_data)
         self._write_choices(instance, choices)
         if speaking is not None:
-            SpeakingConfig.objects.update_or_create(question=instance, defaults=speaking)
+            # set on the instance: validation may have read the old row, and the answer shows this one
+            instance.speaking_config = SpeakingConfig.objects.update_or_create(question=instance, defaults=speaking)[0]
         return instance
 
 

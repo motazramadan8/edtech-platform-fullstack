@@ -151,6 +151,17 @@ describe("ui_v2 exam: the same rules", () => {
     expect(screen.getByText("quiz.result.excellent")).toBeInTheDocument();
   });
 
+  it("answer details not open yet: the grade shows, the questions and answers do not", async () => {
+    submitExtra = { review: [], details_hidden: true, details_open_at: null };
+    render(quiz()); start(); answer();
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    expect(screen.getByText("quiz.result.excellent")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("results.detailsOnRelease");
+    expect(screen.queryByText("quiz.reviewAnswers")).toBeNull();
+    expect(screen.queryByText("A")).toBeNull();
+  });
+
   it("the auto submit at time-up sends exactly one request", async () => {
     vi.useFakeTimers();
     timeLimit = 1; startResult = OPENED;
@@ -943,5 +954,26 @@ describe.each(["v1", "v2"] as const)("answers left behind by an earlier visit go
     expect(submitCalls).toEqual([]);
     expect(note()).toBeNull();
     expect(startButton()).toBeEnabled();
+  });
+});
+
+describe.each(["v1", "v2"] as const)("English content on the Arabic exam page, %s", (version) => {
+  it("the title, the question, its choices and a written answer each keep their own direction", () => {
+    rules = { title: "Unit 1 exam (A)", questions: [
+      { id: 1, question_type: "MCQ", text: "Where does he go?", image: null, order: 1, max_selections: null, marks: "1.00", expected_time_seconds: null,
+        choices: [{ id: 11, text: "To school.", order: 1 }] },
+      { id: 2, question_type: "SHORT_ANSWER", text: "Rewrite it.", image: null, order: 2, max_selections: null, marks: "1.00", expected_time_seconds: null, choices: [] }] };
+    render(quiz(version));
+    const own = (text: string) => screen.getAllByText(text).every((el) => el.getAttribute("dir") === "auto");   // breadcrumb too
+    expect(own("Unit 1 exam (A)")).toBe(true);
+    start();
+    expect(own("Unit 1 exam (A)")).toBe(true);
+    expect(own("Where does he go?")).toBe(true);
+    expect(own("To school.")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.next/ }));
+    const box = screen.getByRole("textbox");
+    expect(box.getAttribute("dir")).toBeNull();   // empty: the placeholder reads in the page's direction
+    fireEvent.change(box, { target: { value: "He went home." } });
+    expect(box.getAttribute("dir")).toBe("auto");
   });
 });

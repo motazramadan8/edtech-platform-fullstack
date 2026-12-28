@@ -20,6 +20,7 @@ staff_urlpatterns = [   # /api/dashboard/speaking/
     path('pool/', views.PoolView.as_view(), name='speaking-pool'),
     path('students/', views.StudentsView.as_view(), name='speaking-students'),
     path('students/<int:user_id>/limit/', views.StudentLimitView.as_view(), name='speaking-student-limit'),
+    path('locales/', views.LocalesView.as_view(), name='speaking-locales'),
     path('packs/', views.PacksView.as_view(), name='speaking-packs'),
     path('extra-requests/', views.ExtraRequestsView.as_view(), name='speaking-extra-requests'),
     path('courses/<int:course_id>/estimate/', views.CourseEstimateView.as_view(), name='speaking-course-estimate'),

@@ -12,7 +12,9 @@ from accounts.security_log import log_event
 from core.feature_entitlements import is_feature_enabled
 from core.permissions import ContentOwnershipPermission, StaffPermission, can_manage_object
 from courses import tree
+from courses.history import has_student_history
 from courses.question_types import speaking_enabled
+from courses.results_detail import release
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
     QuestionTopic,
@@ -116,10 +118,13 @@ class LibraryViewSetMixin:
                 '. أزله من هذه الأماكن أولاً أو عطّله.'
             return conflict(detail, placements=PlacementSerializer(placements, many=True).data,
                             courses=courses, modules=modules)
+        kept = 'لا يمكن حذف هذا العنصر لوجود سجلات مرتبطة به (مثل محاولات الطلاب). يمكنك تعطيله.'
+        if has_student_history(obj):
+            return conflict(kept)
         try:
             obj.delete()
         except ProtectedError:
-            return conflict('لا يمكن حذف هذا العنصر لوجود سجلات مرتبطة به (مثل محاولات الطلاب). يمكنك تعطيله.')
+            return conflict(kept)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get'])
@@ -211,6 +216,7 @@ class LibraryAssessmentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
         'questions': 'courses.view_assessmentquestion',
         'add_question': 'courses.add_assessmentquestion',
         'reorder_questions': 'courses.change_assessmentquestion',
+        'release_details': 'courses.change_assessment',
     }
 
     def base_queryset(self):
@@ -222,6 +228,14 @@ class LibraryAssessmentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
     def _require_edit(self, assessment):
         if not can_manage_object(self.request.user, assessment):
             raise PermissionDenied('لا تملك صلاحية تعديل هذا التقييم.')
+
+    @action(detail=True, methods=['post'], url_path='release-details')
+    def release_details(self, request, pk=None):
+        """Show the answer details to students and parents now (courses.results_detail)."""
+        assessment = self.get_object()
+        self._require_edit(assessment)
+        release(assessment, request.user)
+        return Response(self.get_serializer(self.get_object()).data)
 
     @action(detail=True, methods=['get'])
     def questions(self, request, pk=None):

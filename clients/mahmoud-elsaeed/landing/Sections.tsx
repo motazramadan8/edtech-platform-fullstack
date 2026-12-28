@@ -97,6 +97,7 @@ export function Testimonials() {
   // relative: contains the absolutely positioned sr-only heading, which otherwise escaped 1px past the
   // page edge (RTL document, LTR landing). overflow-x-clip guards the section without creating a scroll
   // container, so sticky/scroll effects keep working.
+  if (!FEATURED_TESTIMONIAL) return null;
   return (
     <section id="testimonials" aria-labelledby="me-testimonials-title" className="relative overflow-x-clip bg-[var(--me-cream-2)] pb-28">
       <h2 id="me-testimonials-title" className="sr-only">What students say</h2>
@@ -135,12 +136,12 @@ export function Testimonials() {
                   <p className="text-sm text-[var(--me-body)]">{FEATURED_TESTIMONIAL.role}</p>
                 </figcaption>
               </div>
-              <div className="border-t border-[var(--me-line)] pt-6 text-center sm:border-l sm:border-t-0 sm:pl-10 sm:pt-0">
+              {RATING && <div className="border-t border-[var(--me-line)] pt-6 text-center sm:border-l sm:border-t-0 sm:pl-10 sm:pt-0">
                 <p data-count={RATING.value} className="me-serif text-[3.4rem] leading-none tabular-nums text-[var(--me-burgundy)]">
                   {RATING.value}
                 </p>
                 <p className="mt-2 text-[0.72rem] font-semibold uppercase tracking-[0.16em] text-[var(--me-body)]">{RATING.label}</p>
-              </div>
+              </div>}
             </figure>
           </Reveal>
         </div>
