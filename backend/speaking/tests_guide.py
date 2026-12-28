@@ -126,3 +126,49 @@ class GuideApiTests(_Base):
 
     def test_only_a_speaking_question_has_one(self):
         self.assertEqual(self.client.get(f'/api/dashboard/speaking/questions/{self.mcq.pk}/guide/').status_code, 404)
+
+
+class StudentGuideTests(_Base):
+    def setUp(self):
+        super().setUp()
+        SpeakingConfig.objects.filter(question=self.q).update(reference_text=TEXT)
+        self.guide = PronunciationGuide.objects.create(question=self.q, rhythm=RHYTHM, words=rhythm.split_words(TEXT),
+                                                       audio_path='speaking/references/x.wav', audio_seconds=4,
+                                                       audio_words=rhythm.split_words(TEXT))
+
+    def run(self, result=None):
+        with ON, flags(pronunciation_reference=True):
+            return super().run(result)
+
+    def speaking(self):
+        self.client.force_authenticate(self.student)
+        data = self.client.get(f'{self.base}/').json()
+        return next(q for q in data['questions'] if q['id'] == self.q.pk)['speaking']
+
+    def test_shown_before_recording(self):
+        guide = self.speaking()['guide']
+        self.assertEqual([m['after'] for m in guide['rhythm']['marks']], [2, 6, 8, 9])
+        self.assertEqual((guide['rhythm']['notes'], guide['audio_seconds']), (RHYTHM['notes'], 4))
+        self.assertIn('/api/media/f/', guide['audio_url'])
+        self.assertNotIn('count_in_fluency', guide['rhythm'])
+
+    def test_absent_when_it_is_for_later_or_the_flag_is_off(self):
+        for when in ('RESULT', 'WITH_DETAILS'):
+            PronunciationGuide.objects.update(show_when=when)
+            self.assertNotIn('guide', self.speaking())
+        PronunciationGuide.objects.update(show_when='BEFORE')
+        with flags(pronunciation_reference=False):
+            self.assertNotIn('guide', self.speaking())
+
+    def test_a_part_made_for_another_text_is_left_out(self):
+        PronunciationGuide.objects.update(audio_words=['Other', 'words'])
+        self.assertIsNone(self.speaking()['guide']['audio_url'])
+        PronunciationGuide.objects.update(words=['Other', 'words'])
+        self.assertNotIn('guide', self.speaking())   # nothing left to show
+
+    def test_a_timed_exam_keeps_it_back_until_the_start(self):
+        from courses.models import Assessment
+        Assessment.objects.filter(pk=self.exam.pk).update(time_limit=20)
+        self.client.force_authenticate(self.student)
+        self.assertNotIn('TAY-bul', self.client.get(f'{self.base}/').content.decode())
+

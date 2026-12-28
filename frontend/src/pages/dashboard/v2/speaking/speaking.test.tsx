@@ -460,6 +460,20 @@ describe('the exam was submitted in another tab', () => {
   })
 })
 
+it('the pronunciation guide takes the place of the plain text before recording, and only when the server sends one', () => {
+  card()
+  expect(document.querySelector('[data-pronunciation-guide]')).toBeNull()
+  cleanup()
+  const guide = { rhythm: { marks: [{ after: 2, mark: 'short_pause' as const }], notes: [] }, audio_url: null, audio_seconds: null }
+  const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, guide } }
+  card(q)
+  expect(document.querySelectorAll('[data-speaking-reference]')).toHaveLength(1)
+  expect(document.querySelector('[data-pronunciation-guide]')).not.toBeNull()
+  cleanup()
+  card(q, undefined, undefined, undefined, true)   // handed in: nothing to prepare for
+  expect(document.querySelector('[data-pronunciation-guide]')).toBeNull()
+})
+
 describe('minutes added since the last answer (QA G2)', () => {
   it('opening the question again asks for the minutes and shows the recorder', async () => {
     answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 0, allowance_minutes: 20, resets_on: '2027-01-14' } }

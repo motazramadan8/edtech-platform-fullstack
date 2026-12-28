@@ -22,6 +22,7 @@ from core.feature_entitlements import is_feature_enabled
 from courses.results_detail import details_hidden
 
 from . import client as reviewer
+from .guide import before_recording
 from . import locales
 from .models import (
     MinutesRefusal,
@@ -526,6 +527,9 @@ def question_student_payload(question, assessment_id, user, request):
            'max_recording_seconds': cfg.max_recording_seconds, 'max_attempts': cfg.max_attempts,
            'criteria_points': {k: str(v) for k, v in cfg.criteria_points.items()},
            'attempts_made': 0, 'latest_recording_id': None}
+    guide = before_recording(question, request)
+    if guide is not None:   # absent otherwise: the answer is as it was without the feature
+        out['guide'] = guide
     if user is not None and getattr(user, 'is_authenticated', False):
         rows = current_rows(user, assessment_id, question.pk)
         if next_start_is_new(user, assessment_id):

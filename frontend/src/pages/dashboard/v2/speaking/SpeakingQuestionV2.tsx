@@ -22,6 +22,7 @@ import { currentLanguage } from '@/i18n'
 import type { Question, SpeakingPolicy } from '@/types/api'
 import type { ExamAnswer } from '../ExamV2'
 import { RecorderBoundary } from './RecorderBoundary'
+import { PronunciationGuideV2 } from './PronunciationGuideV2'
 import { useRecorder } from './useRecorder'
 import {
   ActionButton, HintRow, Pending, RecorderNotice, RecorderRow, ResultView, RoundButton, StatusChip,
@@ -238,7 +239,10 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
           </button>}
         </div>
 
-        {cfg.reference_text && (!rec || retrying || locked) && (
+        {cfg.guide && !submitted && (!rec || retrying || locked) && (
+          <PronunciationGuideV2 text={cfg.reference_text} lang={cfg.language} rtl={rtl} guide={cfg.guide} />
+        )}
+        {cfg.reference_text && !(cfg.guide && !submitted) && (!rec || retrying || locked) && (
           <div className="py-0.5">
             <span dir={rtl ? 'rtl' : 'ltr'} lang={cfg.language} data-speaking-reference
               className={cn('isolate block text-[24px] leading-[1.7] text-ui-ink', locked && 'opacity-60')}>
