@@ -179,7 +179,7 @@ function LatestResults({ results, pending }: { results: FamilyAttempt[]; pending
             <Link to="/results" className="-mx-2 flex items-center justify-between gap-3 rounded-xl px-2 py-2 hover:bg-ui-sunken">
               <span className="flex min-w-0 flex-col gap-1">
                 <span className="truncate text-[14.5px] font-semibold" dir="auto">{r.title}</span>
-                <span><ReviewChip status={r.review_status} pending={r.pending_count} /></span>
+                <span><ReviewChip status={r.review_status} pending={r.pending_count} byAi={r.graded_by_ai} /></span>
                 {r.teacher_feedback && <span className="line-clamp-1 text-[12.5px] text-ui-ink-muted" dir="auto">{r.teacher_feedback}</span>}
               </span>
               <Chip tone={gradeKitTone(r.grade_pct)} className="flex-none text-sm tabular-nums">
