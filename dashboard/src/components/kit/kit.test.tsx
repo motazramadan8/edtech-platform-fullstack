@@ -83,7 +83,7 @@ describe("tabs", () => {
 describe("table", () => {
   const columns = [
     { key: "name", header: "Name", cell: (r: { id: number; name: string; n: number }) => r.name },
-    { key: "n", header: "Count", align: "end" as const, cell: (r: { id: number; name: string; n: number }) => r.n },
+    { key: "n", header: "Count", cell: (r: { id: number; name: string; n: number }) => r.n },
   ];
   it("a captioned table with header cells; rows can be picked; an empty state in place of rows", () => {
     const pick = vi.fn();

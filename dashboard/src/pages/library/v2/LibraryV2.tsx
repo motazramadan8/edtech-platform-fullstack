@@ -66,18 +66,18 @@ export function LibraryV2() {
       },
     }] : []),
     ...(kind === "assessment" ? [{
-      key: "marks", header: t("library.marks"), align: "end" as const,
+      key: "marks", header: t("library.marks"),
       cell: (item: LibraryItem) => <Chip tone="accent">{(item as LibraryAssessment).total_marks} {t("library.marks")}</Chip>,
     }] : []),
     {
-      key: "usage", header: t("library.usedIn"), align: "end",
+      key: "usage", header: t("library.usedIn"),
       // a button: where it is used, with open and remove-from-here (UsedIn.tsx)
       cell: (item) => <UsedInButton target={{ kind, id: item.id, title: item.title }} count={item.usage_count} />,
     },
     {
-      key: "actions", header: <span className="sr-only">{t("courseBuilderV2.actions")}</span>, align: "end",
+      key: "actions", header: <span className="sr-only">{t("courseBuilderV2.actions")}</span>,
       cell: (item) => (
-        <span className="inline-flex items-center justify-end gap-1.5">
+        <span className="inline-flex items-center gap-1.5">
           {kind === "lecture" && (
             <FeatureGate feature="lecture_studio">
               <Link to={`/studio/lectures/${item.id}`} className={btnClass("quiet", "icon")} title={t("studio.openInStudio")} aria-label={t("studio.openInStudio")}>
