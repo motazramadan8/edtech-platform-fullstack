@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeAll, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { PronunciationGuideV2 } from './PronunciationGuideV2'
 import type { PronunciationGuide } from '@/types/api'
@@ -41,4 +41,15 @@ it('without a recording there is no player; with one, a failed load says so', ()
   show(guide())
   fireEvent.error(document.querySelector('audio')!)
   expect(screen.getByRole('alert')).toHaveTextContent("couldn't be played")
+})
+
+it('a word the teacher recorded can be opened and played, with or without a note', () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  show(guide({ word_audio: { two: { url: '/two.wav', seconds: 1 } } }))   // the text says "two,"
+  fireEvent.click(screen.getByRole('button', { name: 'Pronunciation of two' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Hear the word two' }))
+  expect((play.mock.contexts[0] as HTMLAudioElement).getAttribute('src')).toBe('/two.wav')
+  fireEvent.click(screen.getByRole('button', { name: 'Pronunciation of table' }))
+  expect(screen.queryByRole('button', { name: /^Hear the word/ })).toBeNull()   // a note, no recording
+  play.mockRestore()
 })

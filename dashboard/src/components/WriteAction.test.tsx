@@ -226,7 +226,7 @@ const GUARDS: Record<string, number> = {
   "pages/speaking/RequestMinutesDialog.tsx": 1,
   "pages/speaking/SpeakingQuestionPage.tsx": 1,
   "pages/speaking/SpeakingReviewPage.tsx": 3,
-  "pages/speaking/guide/GuideCard.tsx": 7,
+  "pages/speaking/guide/GuideCard.tsx": 9,
   "pages/students/StudentActions.tsx": 12,
   "pages/students/StudentProfilePage.tsx": 8,
   "pages/students/StudentsPage.tsx": 9,

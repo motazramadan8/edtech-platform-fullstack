@@ -974,6 +974,8 @@
   },
   "speaking": {
     "guide": {
+      "title": "The correct pronunciation",
+      "playWord": "Hear the word {{word}}",
       "listen": "Hear the correct pronunciation",
       "teacherVoice": "In your teacher's voice",
       "play": "Play the correct pronunciation",

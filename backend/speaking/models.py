@@ -53,6 +53,9 @@ class PronunciationGuide(models.Model):
     audio_path = models.CharField(max_length=255, blank=True)   # private storage, never publicly served
     audio_words = models.JSONField(default=list, blank=True)    # the words that were read in it
     audio_seconds = models.FloatField(null=True, blank=True)
+    # The teacher saying single words: {word as rhythm.word_key: {path, seconds}}. By word and not by place, so it stays
+    # right when the sentence is edited, and serves every place the word stands in.
+    word_audio = models.JSONField(default=dict, db_default=models.Value({}, models.JSONField()), blank=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

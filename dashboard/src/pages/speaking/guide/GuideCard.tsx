@@ -12,10 +12,12 @@ import { WriteAction } from "@/components/WriteAction";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { GuideMark, GuideShowWhen } from "@/services/speakingApi";
-import { EMPTY_NOTE, MARKS, MARK_SIGN, splitFits, syllables, type GuideDraft, type NoteDraft } from "./rhythm";
+import { EMPTY_NOTE, MARKS, MARK_SIGN, splitFits, syllables, wordKey, type GuideDraft, type NoteDraft } from "./rhythm";
 import { useRecorder } from "./useRecorder";
-import { EncodeError, MAX_SECONDS, toWav } from "./wav";
+import { EncodeError, MAX_SECONDS, WORD_MAX_SECONDS, toWav } from "./wav";
 
+/** Single words the teacher said, by wordKey; null = to be removed on Save. */
+export type WordAudioDraft = Record<string, AudioDraft>;
 /** The recording as the page will save it: what the server has, a new file, or none. */
 export type AudioDraft = { kind: "saved"; url: string; seconds: number | null } | { kind: "new"; blob: Blob; url: string; seconds: number } | null;
 
@@ -164,7 +166,7 @@ function Gap({ word, last, mark, open, onOpen, onMark }: {
   );
 }
 
-function Word({ word, note, selected, onSelect }: { word: string; note?: NoteDraft; selected: boolean; onSelect: () => void }) {
+function Word({ word, note, heard, selected, onSelect }: { word: string; note?: NoteDraft; heard: boolean; selected: boolean; onSelect: () => void }) {
   const parts = note && splitFits(note.split, word) ? syllables(note.split) : [];
   // the stressed syllable is underlined inside the word as it is written (its punctuation included)
   const from = parts.slice(0, note?.stress ?? 0).join("").length;
@@ -174,14 +176,43 @@ function Word({ word, note, selected, onSelect }: { word: string; note?: NoteDra
     <WriteAction><button type="button" data-word aria-pressed={selected} aria-label={t("pronunciation.editWord", { word })} onClick={onSelect}
       className={cn("inline-block cursor-pointer rounded-lg border-2 px-[5px] font-medium text-ui-ink [font-size:inherit] [line-height:inherit]", FOCUS,
         selected ? "border-ui-primary-ink bg-ui-card" : "border-transparent bg-transparent hover:bg-ui-card")}>
-      <span className={cn(note && "border-b-2 border-dotted border-ui-ink-muted")}>
+      <span className={cn((note || heard) && "border-b-2 border-dotted border-ui-ink-muted")}>
         {start >= 0 && stressed ? <>{word.slice(0, start)}<span className="underline decoration-ui-warn decoration-[3px] underline-offset-[6px]">{word.slice(start, start + stressed.length)}</span>{word.slice(start + stressed.length)}</> : word}
       </span>
     </button></WriteAction>
   );
 }
 
-function NoteEditor({ word, note, onSave, onClose }: { word: string; note?: NoteDraft; onSave: (n: NoteDraft | null) => void; onClose: () => void }) {
+/** The teacher says one word: record, hear, record again, delete. Kept with the page's other changes until Save. */
+function WordAudio({ word, audio, onAudio }: { word: string; audio: AudioDraft; onAudio: (a: AudioDraft) => void }) {
+  const recorder = useRecorder(WORD_MAX_SECONDS);
+  const player = useRef<HTMLAudioElement>(null);
+  const [failed, setFailed] = useState(false);
+  const { blob, reset } = recorder;
+  const taken = useRef<Blob | null>(null);
+  useEffect(() => {
+    if (!blob || taken.current === blob) return;
+    taken.current = blob;
+    void toWav(blob, WORD_MAX_SECONDS).then((wav) => { setFailed(false); onAudio({ kind: "new", blob: wav.blob, seconds: wav.seconds, url: URL.createObjectURL(wav.blob) }); }, () => setFailed(true)).then(reset);
+  });
+  const recording = recorder.state === "recording";
+  const problem = recorder.state === "unsupported" ? "noRecorder" : recorder.state === "denied" ? "micDenied" : recorder.state === "error" ? "micError" : null;
+  return (
+    <div data-word-audio className="flex flex-wrap items-center gap-2">
+      {audio && <audio ref={player} src={audio.url} preload="none" className="hidden" />}
+      {audio && !recording && <Btn size="sm" onClick={() => { const a = player.current; if (a) { a.currentTime = 0; void a.play().catch(() => setFailed(true)); } }}><Play size={13} aria-hidden="true" /> {t("pronunciation.hearWord")}</Btn>}
+      {problem ? <Muted>{t(problem === "noRecorder" ? "pronunciation.noWordRecorder" : `pronunciation.${problem}`)}</Muted> : (
+        <WriteAction><Btn size="sm" onClick={() => recording ? recorder.stop() : void recorder.start()} aria-label={recording ? undefined : t("pronunciation.recordWord", { word })}>
+          {recording ? <Square size={13} aria-hidden="true" /> : <Mic size={13} aria-hidden="true" />} {t(recording ? "pronunciation.stop" : audio ? "pronunciation.recordAgain" : "pronunciation.sayWord")}
+        </Btn></WriteAction>
+      )}
+      {audio && !recording && <WriteAction><Btn size="icon" tone="danger" aria-label={t("pronunciation.deleteWord", { word })} onClick={() => onAudio(null)}><Trash2 size={13} aria-hidden="true" /></Btn></WriteAction>}
+      {failed && <span role="alert" className="text-[13px] text-ui-bad">{t("pronunciation.wordFailed")}</span>}
+    </div>
+  );
+}
+
+function NoteEditor({ word, note, audio, onAudio, onSave, onClose }: { word: string; note?: NoteDraft; audio: AudioDraft; onAudio: (a: AudioDraft) => void; onSave: (n: NoteDraft | null) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(note ?? EMPTY_NOTE);
   const parts = syllables(draft.split);
   const fits = splitFits(draft.split, word);
@@ -189,7 +220,10 @@ function NoteEditor({ word, note, onSave, onClose }: { word: string; note?: Note
   const ltr = "font-medium";
   return (
     <div data-note-editor className="flex w-full max-w-[540px] flex-col gap-3 rounded-2xl border border-ui-line-strong bg-ui-card p-4 shadow-ui">
-      <h4 className="m-0 text-[15px] font-bold text-ui-ink">{t("pronunciation.wordTitle")} <bdi dir="ltr">{word}</bdi></h4>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="m-0 text-[15px] font-bold text-ui-ink">{t("pronunciation.wordTitle")} <bdi dir="ltr">{word}</bdi></h4>
+        <WordAudio word={word} audio={audio} onAudio={onAudio} />
+      </div>
       <div className="grid gap-2.5 sm:grid-cols-2">
         <Field label={t("pronunciation.hint")} hint={t("pronunciation.hintHelp")}>
           <Input dir="ltr" maxLength={40} value={draft.hint} placeholder="TAY-bul" className={ltr} onChange={(e) => setDraft({ ...draft, hint: e.target.value })} />
@@ -223,7 +257,10 @@ function NoteEditor({ word, note, onSave, onClose }: { word: string; note?: Note
   );
 }
 
-function RhythmStep({ words, draft, stale, onDraft }: { words: string[]; draft: GuideDraft; stale: boolean; onDraft: (d: GuideDraft) => void }) {
+function RhythmStep({ words, draft, stale, onDraft, wordAudio, onWordAudio }: {
+  words: string[]; draft: GuideDraft; stale: boolean; onDraft: (d: GuideDraft) => void;
+  wordAudio: WordAudioDraft; onWordAudio: (key: string, a: AudioDraft) => void;
+}) {
   const [gap, setGap] = useState<number | null>(null);
   const [word, setWord] = useState<number | null>(null);
   const setMark = (i: number, m: GuideMark | null) => {
@@ -252,21 +289,23 @@ function RhythmStep({ words, draft, stale, onDraft }: { words: string[]; draft: 
           <div dir="ltr" className="flex flex-wrap items-center text-[22px] leading-[1.9] text-ui-ink">
             {words.map((w, i) => (
               <span key={i} className="inline-flex items-center">
-                <Word word={w} note={draft.notes[i]} selected={word === i} onSelect={() => { setGap(null); setWord(word === i ? null : i); }} />
+                <Word word={w} note={draft.notes[i]} heard={!!wordAudio[wordKey(w)]} selected={word === i} onSelect={() => { setGap(null); setWord(word === i ? null : i); }} />
                 <Gap word={w} last={i === words.length - 1} mark={draft.marks[i]} open={gap === i} onOpen={(o) => { setWord(null); setGap(o ? i : null); }} onMark={(m) => setMark(i, m)} />
               </span>
             ))}
           </div>
         )}
-        {word !== null && words[word] && <NoteEditor key={`${word}-${words[word]}`} word={words[word]} note={draft.notes[word]} onSave={(n) => setNote(word, n)} onClose={() => setWord(null)} />}
+        {word !== null && words[word] && <NoteEditor key={`${word}-${words[word]}`} word={words[word]} note={draft.notes[word]}
+          audio={wordAudio[wordKey(words[word])] ?? null} onAudio={(a) => onWordAudio(wordKey(words[word]), a)} onSave={(n) => setNote(word, n)} onClose={() => setWord(null)} />}
       </div>
     </section>
   );
 }
 
-export function GuideCard({ words, draft, onDraft, audio, onAudio, showWhen, onShowWhen, stale, audioStale }: {
+export function GuideCard({ words, draft, onDraft, audio, onAudio, wordAudio, onWordAudio, showWhen, onShowWhen, stale, audioStale }: {
   words: string[]; draft: GuideDraft; onDraft: (d: GuideDraft) => void;
   audio: AudioDraft; onAudio: (a: AudioDraft) => void;
+  wordAudio: WordAudioDraft; onWordAudio: (key: string, a: AudioDraft) => void;
   showWhen: GuideShowWhen; onShowWhen: (w: GuideShowWhen) => void;
   stale: boolean; audioStale: boolean;
 }) {
@@ -282,7 +321,7 @@ export function GuideCard({ words, draft, onDraft, audio, onAudio, showWhen, onS
       </div>
       <AudioStep audio={audio} stale={audioStale} onAudio={onAudio} />
       <hr className="m-0 w-full border-0 border-t border-ui-line" />
-      <RhythmStep words={words} draft={draft} stale={stale} onDraft={onDraft} />
+      <RhythmStep words={words} draft={draft} stale={stale} onDraft={onDraft} wordAudio={wordAudio} onWordAudio={onWordAudio} />
       <hr className="m-0 w-full border-0 border-t border-ui-line" />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
         <section className="flex flex-col gap-2.5">

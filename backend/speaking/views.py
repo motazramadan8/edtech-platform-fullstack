@@ -83,7 +83,7 @@ class RecordingsView(_StudentRecording):
         left = services.attempts_left(request.user, assessment, question_pk, config)
         return Response({'attempts_left': left, 'max_attempts': config.max_attempts,
                          'max_recording_seconds': config.max_recording_seconds,
-                         'results': [services.recording_payload(sa, config) for sa in rows]})
+                         'results': [services.recording_payload(sa, config, request=request) for sa in rows]})
 
     def post(self, request, course_pk, pk, question_pk):
         course, assessment, link = self.setup_exam(request, course_pk, pk, question_pk)
@@ -114,7 +114,7 @@ class RecordingsView(_StudentRecording):
             return _error(exc)
         config = link.question.speaking_config
         left = services.attempts_left(request.user, assessment, question_pk, config)
-        return Response(services.recording_payload(sa, config, attempts_left_=left),
+        return Response(services.recording_payload(sa, config, attempts_left_=left, request=request),
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
@@ -128,7 +128,7 @@ class RecordingDetailView(_StudentRecording):
         services.refresh(sa)
         config = link.question.speaking_config
         return Response(services.recording_payload(
-            sa, config, attempts_left_=services.attempts_left(request.user, assessment, question_pk, config)))
+            sa, config, attempts_left_=services.attempts_left(request.user, assessment, question_pk, config), request=request))
 
 
 class MyUsageView(APIView):

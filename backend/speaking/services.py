@@ -22,8 +22,8 @@ from core.feature_entitlements import is_feature_enabled
 from courses.results_detail import details_hidden
 
 from . import client as reviewer
-from .guide import before_recording
 from . import locales
+from .guide import before_recording, with_result
 from .models import (
     MinutesRefusal,
     CRITERIA, POLICY_REMOVE, POLICY_TEACHER, POLICY_ZERO, STATUS_FAILED, STATUS_PENDING, STATUS_READY,
@@ -563,7 +563,7 @@ def word_errors(sa):
     return out
 
 
-def recording_payload(sa, config, *, attempts_left_=None):
+def recording_payload(sa, config, *, attempts_left_=None, request=None):
     number = sitting_number(sa, current_rows(sa.user, sa.assessment_id, sa.question_id))
     out = {'id': sa.pk, 'status': sa.status, 'attempt_no': number, 'recording_seconds': sa.recording_seconds,
            'created_at': sa.created_at}
@@ -576,6 +576,9 @@ def recording_payload(sa, config, *, attempts_left_=None):
                    max_points=str(_q(total_points(config.criteria_points))),
                    evaluation=sa.result.get('evaluation', ''), transcript=sa.result.get('transcript', ''),
                    word_errors=word_errors(sa))
+        guide = with_result(sa, config, request)
+        if guide is not None:
+            out['guide'] = guide
     elif sa.status == STATUS_FAILED:
         out['error'] = sa.error
     return out

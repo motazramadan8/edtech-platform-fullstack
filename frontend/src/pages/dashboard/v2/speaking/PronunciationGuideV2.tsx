@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Play } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { clock } from '@/lib/speaking'
 import type { GuideMark, GuideNote, PronunciationGuide } from '@/types/api'
@@ -17,6 +18,7 @@ const TONE: Record<GuideMark, string> = {
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-primary-ink'
 const STRESS = 'underline decoration-ui-warn decoration-[3px]'
 
+const bare = (word: string) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
 const splitWords = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w))
 
 function Sign({ mark, small, label }: { mark: GuideMark; small?: boolean; label?: string }) {
@@ -72,13 +74,34 @@ function Model({ url, seconds }: { url: string; seconds: number | null }) {
   )
 }
 
+/** The teacher saying one word. */
+function WordButton({ url, word }: { url: string; word: string }) {
+  const { t } = useTranslation()
+  const audio = useRef<HTMLAudioElement>(null)
+  const [failed, setFailed] = useState(false)
+  return (
+    <>
+      <audio ref={audio} src={url} preload="none" className="hidden" />
+      <button type="button" aria-label={t('speaking.guide.playWord', { word })} title={t('speaking.guide.playWord', { word })}
+        onClick={() => { const el = audio.current; if (!el) return; el.currentTime = 0; void el.play().then(() => setFailed(false), () => setFailed(true)) }}
+        className={cn('grid h-[34px] w-[34px] flex-none cursor-pointer place-items-center rounded-full border border-ui-line-strong bg-ui-card text-ui-primary-ink', FOCUS)}>
+        <Play aria-hidden="true" className="h-3.5 w-3.5 fill-current" />
+      </button>
+      {failed && <span role="alert" className="text-[13px] text-ui-bad">{t('speaking.guide.audioFailed')}</span>}
+    </>
+  )
+}
+
 export function PronunciationGuideV2({ text, lang, rtl, guide }: { text: string; lang: string; rtl: boolean; guide: PronunciationGuide }) {
   const { t } = useTranslation()
   const words = splitWords(text)
   const marks = new Map(guide.rhythm.marks.map((m) => [m.after, m.mark]))
   const notes = new Map(guide.rhythm.notes.map((n) => [n.index, n]))
   const [open, setOpen] = useState<number | null>(null)
+  const heard = (i: number) => guide.word_audio?.[bare(words[i]).toLowerCase()]
   const note = open === null ? undefined : notes.get(open)
+  const sound = open === null || !words[open] ? undefined : heard(open)
+  const tappable = words.some((_, i) => notes.has(i) || heard(i))
   const used = (Object.keys(SIGN) as GuideMark[]).filter((m) => guide.rhythm.marks.some((x) => x.mark === m))
   const legend = (key: string, sign: ReactNode, label: string) => (
     <li key={key} className="inline-flex items-center gap-1.5 whitespace-nowrap">{sign}<span>{label}</span></li>
@@ -93,27 +116,28 @@ export function PronunciationGuideV2({ text, lang, rtl, guide }: { text: string;
             const m = marks.get(i)
             return (
               <span key={i} className="contents">
-                {n ? (
-                  <button type="button" data-guide-word aria-expanded={open === i} aria-label={t('speaking.guide.wordNote', { word: w })} onClick={() => setOpen(open === i ? null : i)}
-                    className={cn('cursor-pointer border-0 border-b-2 border-dotted border-ui-ink-muted bg-transparent p-0 text-inherit [font:inherit]', FOCUS)}><Stressed word={w} note={n} /></button>
+                {n || heard(i) ? (
+                  <button type="button" data-guide-word aria-expanded={open === i} aria-label={t('speaking.guide.wordNote', { word: bare(w) })} onClick={() => setOpen(open === i ? null : i)}
+                    className={cn('cursor-pointer border-0 border-b-2 border-dotted border-ui-ink-muted bg-transparent p-0 text-inherit [font:inherit]', FOCUS)}>{n ? <Stressed word={w} note={n} /> : w}</button>
                 ) : <span>{w}</span>}
                 {m && <Sign mark={m} label={t(`speaking.guide.mark.${m}`)} />}
               </span>
             )
           })}
         </p>
-        {note && open !== null && (note.hint || note.ipa) && (
+        {open !== null && words[open] && (note?.hint || note?.ipa || sound) && (
           <div role="status" data-guide-note className="flex flex-wrap items-center gap-3.5 self-center rounded-xl border border-ui-line-strong bg-ui-card px-3.5 py-2 shadow-ui">
-            <bdi dir="ltr" className="text-[15px] font-bold text-ui-ink">{words[open].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')}</bdi>
-            {note.hint && <bdi dir="ltr" className="text-[15px] font-semibold text-ui-ink-soft">{note.hint}</bdi>}
-            {note.ipa && <bdi dir="ltr" className="text-[14px] text-ui-ink-muted">/{note.ipa}/</bdi>}
+            <bdi dir="ltr" className="text-[15px] font-bold text-ui-ink">{bare(words[open])}</bdi>
+            {note?.hint && <bdi dir="ltr" className="text-[15px] font-semibold text-ui-ink-soft">{note.hint}</bdi>}
+            {note?.ipa && <bdi dir="ltr" className="text-[14px] text-ui-ink-muted">/{note.ipa}/</bdi>}
+            {sound && <WordButton key={sound.url} url={sound.url} word={bare(words[open])} />}
           </div>
         )}
-        {(used.length > 0 || notes.size > 0) && (
+        {(used.length > 0 || tappable) && (
           <ul className="m-0 flex list-none flex-wrap justify-center gap-x-[18px] gap-y-2.5 p-0 text-[13.5px] text-ui-ink-soft">
             {used.map((m) => legend(m, <Sign mark={m} small />, t(`speaking.guide.mark.${m}`)))}
             {guide.rhythm.notes.some((n) => n.syllables?.length) && legend('stress', <bdi dir="ltr" aria-hidden="true" className={cn(STRESS, 'font-semibold text-ui-ink underline-offset-4')}>ab</bdi>, t('speaking.guide.stress'))}
-            {notes.size > 0 && legend('note', <bdi dir="ltr" aria-hidden="true" className="border-b-2 border-dotted border-ui-ink-muted font-semibold text-ui-ink">ab</bdi>, t('speaking.guide.tapWord'))}
+            {tappable && legend('note', <bdi dir="ltr" aria-hidden="true" className="border-b-2 border-dotted border-ui-ink-muted font-semibold text-ui-ink">ab</bdi>, t('speaking.guide.tapWord'))}
           </ul>
         )}
       </div>

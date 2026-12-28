@@ -24,6 +24,11 @@ def bare(word):
     return word[start:end]
 
 
+def word_key(word):
+    """The same word whatever its case and punctuation: `Two,` and `two`."""
+    return bare(word).casefold()
+
+
 def _index(value, words):
     if isinstance(value, bool) or not isinstance(value, int):
         return 'wrong_type'
