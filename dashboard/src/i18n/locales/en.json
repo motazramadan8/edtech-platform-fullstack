@@ -2250,6 +2250,7 @@
     "useExams": "Exams",
     "useQuizzes": "Quizzes",
     "useInVideo": "In-video questions",
+    "errorNoWords": "The text needs at least one word.",
     "errorReference": "Type the text students will read aloud.",
     "errorRecording": "Max recording must be between {{min}} and {{max}} seconds.",
     "errorPoints": "Give at least one criterion some points.",

@@ -42,6 +42,10 @@ class AudioRejected(ReviewerError):
         self.status = status
 
 
+class TextRejected(ReviewerError):
+    """422 "reference_text has no words": the question is wrong, not the student's recording."""
+
+
 class NotAvailable(ReviewerError):
     """The service does not offer this call yet (404/405/501)."""
 
@@ -71,6 +75,8 @@ class ReviewerClient:
         if resp.status == 429:
             raise QuotaExhausted(_detail(resp) or 'quota')
         if resp.status in (400, 413, 415, 422) and method == 'POST' and path == '/v1/assessments':
+            if resp.status == 422 and 'no words' in _detail(resp):
+                raise TextRejected('no words')
             raise AudioRejected(resp.status)
         if resp.status in (404, 405, 501):
             raise NotAvailable(path)

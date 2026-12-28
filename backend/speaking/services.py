@@ -381,6 +381,15 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
             sa.status, sa.error = STATUS_FAILED, 'minutes_used_up'
             sa.save()
         raise SpeakingError('minutes_used_up', 'انتهت دقائقك المتاحة لأسئلة النطق.') from None
+    except reviewer.TextRejected:
+        logger.error('speaking question %s has a text without a word: the service refuses every recording of it', qid)
+        drop_audio(sa)
+        if created:
+            sa.delete()
+        else:
+            sa.status, sa.error = STATUS_FAILED, 'question_without_words'
+            sa.save()
+        raise SpeakingError('question_without_words', 'فيه مشكلة في نص السؤال ده، مش في تسجيلك. كلّم مدرسك.', 409) from None
     except reviewer.AudioRejected as exc:
         drop_audio(sa)
         if created:
@@ -451,6 +460,10 @@ def refresh_pending(limit=200, client=None):
                 resent += bool(send(sa, client))
             except reviewer.QuotaExhausted:
                 sa.status, sa.error = STATUS_FAILED, 'minutes_used_up'
+                drop_audio(sa)
+                sa.save(update_fields=['status', 'error', 'audio_path', 'updated_at'])
+            except reviewer.TextRejected:
+                sa.status, sa.error = STATUS_FAILED, 'question_without_words'
                 drop_audio(sa)
                 sa.save(update_fields=['status', 'error', 'audio_path', 'updated_at'])
             except reviewer.AudioRejected as exc:
