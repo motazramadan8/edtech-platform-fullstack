@@ -17,6 +17,7 @@ from courses.video import apply_video_source, validate_video_source
 from media_access.signing import public_url, signed_url, video_url
 from speaking.models import SpeakingConfig
 from speaking.serializers import SpeakingConfigSerializer
+from speaking.text import text_issues
 from media_access.validators import validate_document_upload, validate_image_upload, validate_video_upload
 
 
@@ -193,7 +194,7 @@ class AssessmentQuestionSerializer(serializers.ModelSerializer):
         return normalize_question_type(obj.question.question_type)
 
     def get_issues(self, obj):
-        return question_issues(normalize_question_type(obj.question.question_type), obj.question.choices.all())
+        return question_issues(normalize_question_type(obj.question.question_type), obj.question.choices.all()) + text_issues(obj.question)
 
     def validate_marks(self, value):
         if value is None or value <= 0:
@@ -232,7 +233,7 @@ class LibraryAssessmentDetailSerializer(LibraryAssessmentSerializer):
         fields = LibraryAssessmentSerializer.Meta.fields + ('questions',)
 
     def get_questions(self, obj):
-        links = obj.assessment_questions.select_related('question').prefetch_related('question__choices')
+        links = obj.assessment_questions.select_related('question__speaking_config').prefetch_related('question__choices')
         return AssessmentQuestionSerializer(links, many=True, context=self.context).data
 
 
@@ -292,7 +293,7 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         return data
 
     def get_issues(self, obj):
-        return question_issues(normalize_question_type(obj.question_type), obj.choices.all())
+        return question_issues(normalize_question_type(obj.question_type), obj.choices.all()) + text_issues(obj)
 
     def to_internal_value(self, data):
         if hasattr(data, 'get') and data.get('question_type'):
@@ -371,7 +372,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         instance = super().update(instance, validated_data)
         self._write_choices(instance, choices)
         if speaking is not None:
-            SpeakingConfig.objects.update_or_create(question=instance, defaults=speaking)
+            # set on the instance: validation may have read the old row, and the answer shows this one
+            instance.speaking_config = SpeakingConfig.objects.update_or_create(question=instance, defaults=speaking)[0]
         return instance
 
 

@@ -47,7 +47,7 @@ from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.db.models import ProtectedError
+from django.db.models import F, ProtectedError
 from django.db.models import Q as Qx
 from django.utils import timezone
 
@@ -278,6 +278,17 @@ SPEAKING_GUIDE = {   # words: Practising 0 … day 3, makes 4, you 5 … confide
     'notes': [{'index': 8, 'hint': 'KON-fi-dent', 'ipa': 'ˈkɒn.fɪ.dənt', 'syllables': ['con', 'fi', 'dent'], 'stress': 0}],
     'count_in_fluency': False,
 }
+# The same exam carries one question per language so every language state shows (en-US above, then these).
+SPEAKING_EXTRA_Q = [
+    {'text': 'Read aloud (British English): the weather in London is rather changeable today.',
+     'config': {'reference_text': 'The weather in London is rather changeable today.', 'language': 'en-GB',
+                'max_recording_seconds': 20, 'max_attempts': 2,
+                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
+    {'text': 'Lisez à voix haute : je voudrais un café et un croissant, s\'il vous plaît.',
+     'config': {'reference_text': 'Je voudrais un café et un croissant, s\'il vous plaît.', 'language': 'fr-FR',
+                'max_recording_seconds': 20, 'max_attempts': 2,
+                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
+]
 SPEAKING_RESULTS = {
     'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
              'transcript': 'Practising English every day makes you a more confident speaker.',
@@ -985,7 +996,6 @@ class Command(BaseCommand):
         return f'{DOC_IPS[user.pk % 3]}.{10 + user.pk % 240}'
 
     def _simulate_student(self, user, persona):
-        from courses.grading import submit_attempt
         from courses.models import AssessmentAttempt
         from tracking.models import BehaviorEvent, BehaviorSession
         name, _share, skill, p_active, (lo, hi) = persona
@@ -1069,11 +1079,11 @@ class Command(BaseCommand):
                         is_exam = obj.assessment_type == 'EXAM'
                         ev('exam_start' if is_exam else 'quiz_start', path, {'assessment_id': obj.pk, 'title': obj.title})
                         minutes = rng.randint(6, 14) if not is_exam else rng.randint(25, 55)
-                        attempt, _ = submit_attempt(user=user, assessment=obj, course=course_by_id[cid],
-                                                    data={'answers': self._answers(obj, skill),
-                                                          'duration_seconds': minutes * 60})
+                        attempt = self._submit(user=user, assessment=obj, course=course_by_id[cid],
+                                               data={'answers': self._answers(obj, skill),
+                                                     'duration_seconds': minutes * 60})
                         t += timedelta(minutes=minutes)
-                        AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=t)
+                        self._handed_in(attempt, t)
                         ev('exam_submit' if is_exam else 'quiz_submit', path,
                            {'assessment_id': obj.pk, 'title': obj.title, 'duration': minutes * 60})
                         attempts_to_date.append((attempt.pk, t, skill))
@@ -1277,9 +1287,27 @@ class Command(BaseCommand):
             User.objects.filter(pk=user.pk).update(last_login=start)
             self.stats['sessions'] += 1
 
+    def _minutes_this_week(self, user):
+        """Study minutes in the calendar week of the real clock (it starts on Monday): a run early on a Monday would
+        leave "this week" and the weekly goal at 0."""
+        from courses.models import StudyDay
+        from courses.progress import study_minutes, week_bounds
+        from tracking.models import BehaviorSession
+        now = max(timezone.now(), self.now)
+        monday, sunday = week_bounds(timezone.localtime(now).date())
+        if not study_minutes(user, monday, sunday):
+            StudyDay.objects.update_or_create(user=user, date=timezone.localtime(now).date(), defaults={'seconds': 900})
+        start = timezone.make_aware(datetime.combine(monday, datetime.min.time()))
+        if not BehaviorSession.objects.filter(user=user, started_at__gte=start, ended_at__gt=F('started_at')).exists():
+            sess = BehaviorSession.objects.create(user=user, session_id=f'demo-{user.pk}-{uuid.uuid4().hex[:10]}',
+                                                  user_agent=UAS[0], ip_address=self._ip(user))
+            # at least a minute long, also in the first minute of the week
+            BehaviorSession.objects.filter(pk=sess.pk).update(
+                started_at=start, ended_at=max(min(start + timedelta(minutes=25), now), start + timedelta(minutes=1)), page_views=2)
+            self.stats['sessions'] += 1
+
     def seed_showcase(self):
         """The main student (and so their parent): every student page has data, and each state is shown once."""
-        from courses.grading import submit_attempt
         from courses.models import AssessmentAttempt, LectureProgress, StudyDay, StudyGoal
         from notifications.models import Notification
         from payments.models import Cart, CartItem, Order
@@ -1301,21 +1329,22 @@ class Command(BaseCommand):
             if back % 3 != 2:
                 day, _ = StudyDay.objects.get_or_create(user=me, date=today - timedelta(days=back), defaults={'seconds': 0})
                 StudyDay.objects.filter(pk=day.pk).update(seconds=max(day.seconds, 900 + 300 * (back % 4)))
+        self._minutes_this_week(me)
         # one written answer waiting for the teacher, and at least one result graded by a teacher
         enrolled = {c.pk: c for c, _ in self.enrolled[me.pk]}
         written = [(cid, o) for cid in enrolled for kind, o in self.syllabus[cid]
                    if kind == 'quiz' and o.assessment_questions.filter(question__question_type='SHORT_ANSWER').exists()]
         if written and not AssessmentAttempt.objects.filter(user=me, review_status=AssessmentAttempt.REVIEW_PENDING).exists():
             cid, quiz = written[-1]
-            attempt, _ = submit_attempt(user=me, assessment=quiz, course=enrolled[cid],
-                                        data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 540})
-            AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=self.now - timedelta(hours=5))
+            attempt = self._submit(user=me, assessment=quiz, course=enrolled[cid],
+                                   data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 540})
+            self._handed_in(attempt, self.now - timedelta(hours=5))
         if written and not AssessmentAttempt.objects.filter(user=me, reviewed_by__isnull=False).exists():
             cid, quiz = written[0]
-            attempt, _ = submit_attempt(user=me, assessment=quiz, course=enrolled[cid],
-                                        data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 600})
+            attempt = self._submit(user=me, assessment=quiz, course=enrolled[cid],
+                                   data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 600})
             when = self.now - timedelta(days=4)
-            AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+            self._handed_in(attempt, when)
             self._grade(AssessmentAttempt.objects.get(pk=attempt.pk), when, 0.9)
         # notes for the family and an internal one; the bell: graded results and a shared note (some read)
         cats = self._note_categories()
@@ -1339,6 +1368,26 @@ class Command(BaseCommand):
         if reset is not None:
             User.objects.filter(pk=reset.pk).update(must_change_password=True)
 
+    @staticmethod
+    def _submit(user, assessment, course, data, started_at=None):
+        """Hand in a seeded paper. A timed one is started first, as on the student's page: without a start a paper that happens
+        to hold no answer is refused. `started_at`: before the paper's first recording, which must belong to the sitting."""
+        from courses.grading import submit_attempt
+        from courses.models import AssessmentStart
+        if assessment.time_limit:
+            AssessmentStart.objects.create(user=user, assessment=assessment, course=course,
+                                           started_at=started_at or timezone.now() - timedelta(seconds=data['duration_seconds']))
+        return submit_attempt(user=user, assessment=assessment, course=course, data=data)[0]
+
+    @staticmethod
+    def _handed_in(attempt, when):
+        """Date a seeded attempt, and give a timed one the start a student's page would have recorded (else it is marked late
+        and its questions stay hidden, courses.grading.questions_withheld)."""
+        from courses.models import AssessmentAttempt, AssessmentStart
+        AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+        AssessmentStart.objects.filter(attempt=attempt).update(
+            started_at=when - timedelta(seconds=attempt.duration_seconds), submitted_late=False, made_at_submit=False)
+
     # ── AI speaking (docs/AI_SPEAKING_LMS.md) ────────────────────────────────
     def seed_speaking(self):
         """A demo exam course with a SPEAKING question, recordings in every state (ready with a result in the real
@@ -1351,7 +1400,6 @@ class Command(BaseCommand):
         from django.test.utils import override_settings
 
         from core import feature_entitlements as fe
-        from courses.grading import submit_attempt
         from courses.models import (
             Assessment, AssessmentAttempt, AssessmentQuestion, ContentPlacement, Course, CourseModule, Question,
             QuestionTopic,
@@ -1383,6 +1431,12 @@ class Command(BaseCommand):
             for order, q in enumerate([*mcqs, question]):
                 AssessmentQuestion.objects.create(assessment=exam, question=q, order=order,
                                                   marks=Decimal('10') if q.pk == question.pk else Decimal('2'))
+        for order, spec in enumerate(SPEAKING_EXTRA_Q, start=10):   # one more question per language (en-GB, fr-FR)
+            extra = self.tracked(Question, text=spec['text']) or self.track(Question.objects.create(
+                question_type='SPEAKING', text=spec['text'], topic=topic, difficulty='MEDIUM', created_by=self.teachers[0]))
+            SpeakingConfig.objects.update_or_create(question=extra, defaults=spec['config'])
+            AssessmentQuestion.objects.get_or_create(assessment=exam, question=extra,
+                                                     defaults={'order': order, 'marks': Decimal('10')})
         course = self.tracked(Course, title=SPEAKING_COURSE['title'])
         if course is None:
             course = self.track(Course.objects.create(
@@ -1434,12 +1488,15 @@ class Command(BaseCommand):
                                                                     updated_at=self.now - timedelta(minutes=ago))
                     rows.append(sa)
                 if submit:
-                    answers = {str(question.pk): {'recording_id': rows[-1].pk}} if rows else {}
+                    answers = {str(question.pk): {'recording_id': rows[-1].pk}} if rows else {
+                        str(link.question_id): {'selected_choice_ids': [link.question.choices.filter(is_correct=True).first().pk]}
+                        for link in exam.assessment_questions.filter(question__question_type='MCQ')}
                     with mock.patch.object(sp, 'minutes_used_up', return_value=not rows):   # no recording = out of minutes
-                        attempt, _ = submit_attempt(user=user, assessment=exam, course=course, data={
-                            'answers': answers, 'duration_seconds': 420})
+                        attempt = self._submit(user=user, assessment=exam, course=course, data={
+                            'answers': answers, 'duration_seconds': 420},
+                            started_at=self.now - timedelta(minutes=1 + max(r[1] for r in recordings)) if rows else None)
                     when = self.now - timedelta(minutes=(recordings[-1][1] if rows else 60) - 5)
-                    AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+                    self._handed_in(attempt, when)
         self.stats['speaking'] = SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).count()
 
     # ── VStream (docs/VSTREAM_VIDEO.md) ──────────────────────────────────────

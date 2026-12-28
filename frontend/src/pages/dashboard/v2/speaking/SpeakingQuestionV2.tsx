@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Bookmark, BookmarkCheck, Clock, Sparkles } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Clock, Languages, Sparkles } from 'lucide-react'
 import { Card, Chip } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useFeature } from '@/lib/features'
@@ -43,6 +43,8 @@ interface Props {
   onPaused?: (questionId: number, on: boolean) => void
   /** the server's start of the sitting being answered */
   sittingStart?: string | null
+  /** resolves once the server confirmed that start; a recording sent before it would count for no sitting */
+  confirmStart?: () => Promise<boolean>
 }
 
 export function SpeakingQuestionV2(props: Props) {
@@ -79,7 +81,7 @@ function UsedUpBanner({ date, policy, kept }: { date: string | null; policy?: Sp
 const POLL_MS = 4000
 const SEND_ERROR = { send: 'speaking.sendFailed', encode: 'speaking.encodeFailed', submitted: 'speaking.examSubmitted' } as const
 
-function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, sittingStart, onResult, onPaused }: Props) {
+function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, sittingStart, confirmStart, onResult, onPaused }: Props) {
   const { t } = useTranslation()
   const cfg = question.speaking!
   const params = useParams()
@@ -161,6 +163,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
     setSendError(false)
     try {
       const out = await encodeRecording(recorder.blob)
+      if (confirmStart && !(await confirmStart())) return setSendError('send')   // the recording stays, to send again
       if (take.current?.blob !== recorder.blob) take.current = { blob: recorder.blob, id: newTakeId(), no: attemptNo }
       const res = await upload({ ...ref, audio: out.blob, filename: out.filename, attemptNo: take.current.no, takeId: take.current.id }).unwrap()
       take.current = null
@@ -214,6 +217,14 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
             <span className="flex flex-wrap items-center gap-2.5">
               <span className="text-[12.5px] font-semibold text-ui-ink-muted">{t('quiz.marks', { n: Number(question.marks) })}</span>
               <Chip className="gap-1.5 rounded-md"><Sparkles aria-hidden="true" className="h-3 w-3" />{t('speaking.badge')}</Chip>
+              {cfg.language && (
+                <span data-speaking-language={cfg.language}>
+                  <Chip className="gap-1.5 rounded-md">
+                    <Languages aria-hidden="true" className="h-3 w-3" />
+                    <bdi dir={rtl ? 'rtl' : 'ltr'} lang={cfg.language}>{cfg.language_name || cfg.language}</bdi>
+                  </Chip>
+                </span>
+              )}
               {status}
             </span>
           </div>

@@ -889,6 +889,10 @@ const SPEAKING_API = [
     results: [speakingStudent(61, 'Fixture Student A', 20, 20), speakingStudent(62, 'Fixture Student B', 20, 20), speakingStudent(63, 'Fixture Student C', 30, 30), speakingStudent(64, 'Fixture Student D', 6, 20)],
   }],
   ['GET', /^\/api\/dashboard\/speaking\/extra-requests\/$/, { results: [{ id: '0b9d6e2a', ms: 300000000, status: 'pending', note: '', cycle_start: null, created_at: '2026-12-20T10:00:00Z', decided_at: null }] }],
+  ['GET', /^\/api\/dashboard\/speaking\/locales\/$/, { default: 'en-US', results: [
+    ['en-US', 'English (US)', 'English (United States)'], ['en-GB', 'English (UK)', 'English (United Kingdom)'], ['fr-FR', 'Français', 'French (France)'],
+    ['de-DE', 'Deutsch', 'German (Germany)'], ['es-ES', 'Español', 'Spanish (Spain)'], ['ar-EG', 'العربية (مصر)', 'Arabic (Egypt)'],
+  ].map(([code, native_name, label]) => ({ code, native_name, label })) }],
   ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, { results: [{ minutes: 1000, price_usd: 30 }, { minutes: 5000, price_usd: 150 }] }],
 ]
 // the review as the board shows it: attempt 2 of 3 viewed, the student out of minutes (policy "teacher decides").
@@ -1028,7 +1032,7 @@ const speakingExam = (speaking) => {
   const a = assessment(9)
   a.questions = a.questions.map((q) => q.id !== 502 ? q : {
     id: 502, question_type: 'SPEAKING', text: 'Read this sentence aloud', image: null, order: 2, max_selections: null, marks: '10.00', expected_time_seconds: null, choices: [],
-    speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0, criteria_points: { accuracy: '4', fluency: '3', completeness: '3' }, ...speaking },
+    speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', language_name: 'English (US)', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0, criteria_points: { accuracy: '4', fluency: '3', completeness: '3' }, ...speaking },
   })
   return a
 }
@@ -1208,6 +1212,9 @@ export const SCREENS = {
       document.querySelector('[data-speaking-recorder] button')?.click()
       await sleep(2300)
     }` }),
+    // the language chip: a French question (text direction left to right) and an Arabic one (right to left)
+    'speaking-language-fr': speakingScreen({ language: 'fr-FR', language_name: 'Français', reference_text: "Je voudrais un café et un croissant, s'il vous plaît." }),
+    'speaking-language-ar': speakingScreen({ language: 'ar-EG', language_name: 'العربية (مصر)', reference_text: 'أنا عايز كوباية شاي من فضلك.' }),
     'speaking-pending': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
       ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('pending')]]),
     'speaking-result': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
@@ -1652,7 +1659,32 @@ export const SCREENS = {
           const areas = await until(() => { const a = document.querySelectorAll('[data-question-form] textarea'); return a.length === 2 ? a : null })
           set(areas[0], HTMLTextAreaElement.prototype, ar ? 'اقرا الجملة دي بصوت عالي' : 'Read this sentence aloud', 'input')
           set(areas[1], HTMLTextAreaElement.prototype, 'I would like to book a table for two, please.', 'input')
-          set(document.querySelectorAll('[data-question-form] select')[1], HTMLSelectElement.prototype, '3', 'change')
+          set(document.querySelectorAll('[data-question-form] select')[2], HTMLSelectElement.prototype, '3', 'change')   // 0 type, 1 question language, 2 max attempts
+          await sleep(300)
+        }`,
+        ready: '[data-question-form] [data-estimate]',
+      },
+    },
+    // the language dropdown (native names) with French picked and a French reference text
+    speakingLanguage: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API],
+      before: {
+        script: `async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+          const until = async (find) => { for (let i = 0; i < 200; i++) { const el = find(); if (el) return el; await sleep(25) } throw new Error('speaking form: not ready') }
+          const set = (el, proto, value, type) => { Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new Event(type, { bubbles: true })) }
+          const ar = document.documentElement.lang === 'ar'
+          document.querySelector('[data-screen="question-bank-v2"] header button').click()
+          const type = await until(() => document.querySelector('[data-question-form] select option[value="SPEAKING"]')?.parentElement)
+          set(type, HTMLSelectElement.prototype, 'SPEAKING', 'change')
+          const lang = await until(() => document.querySelector('[data-question-form] select[data-language]'))
+          await until(() => lang.querySelector('option[value="fr-FR"]'))
+          set(lang, HTMLSelectElement.prototype, 'fr-FR', 'change')
+          const areas = await until(() => { const a = document.querySelectorAll('[data-question-form] textarea'); return a.length === 2 ? a : null })
+          set(areas[0], HTMLTextAreaElement.prototype, ar ? 'اقرا الجملة دي بصوت عالي' : 'Read this sentence aloud', 'input')
+          set(areas[1], HTMLTextAreaElement.prototype, "Je voudrais un café et un croissant, s'il vous plaît.", 'input')
+          lang.focus()
           await sleep(300)
         }`,
         ready: '[data-question-form] [data-estimate]',

@@ -23,7 +23,8 @@ Not configured (either empty): student/staff speaking calls answer `503 {code: '
   `result` (scores, points per criterion, transcript, evaluation, word errors), `recording_seconds`, `exam_attempt`, `override_points`.
 - `SpeakingSettings` (one row): `default_student_minutes` (20), `show_usage_page`, `out_of_minutes_policy`
   (`remove_from_total` default, `zero`, `teacher_decides`).
-- The service sees only `student_ref = u<id>`, the audio, the reference text, the language and the criteria: never a name, phone or email.
+- Question language (owner, 23 Dec): the teacher picks it per question (`SpeakingConfig.language`, default `en-US`; no migration was needed, the column already existed). It is validated against the service's `GET /v1/locales` (`speaking/locales.py`: cached 5 min, last good list kept 7 days, a small built-in set when the service is unreachable or lacks the endpoint, so a teacher is never blocked; a code not on the list is 400) and sent with every recording as the multipart field `locale`. Staff list the options at `GET /api/dashboard/speaking/locales/` -> `{default, results: [{code, native_name, label}]}`; the student payload carries `language` and `language_name` (shown as a chip; text direction is RTL for ar/he/fa/ur).
+- The service sees only `student_ref = u<id>`, the audio, the reference text, the locale and the criteria: never a name, phone or email.
 
 ## Endpoints
 Student (approved student, course licence, exam visible and not locked):
@@ -72,6 +73,10 @@ The audio is kept in private storage (`speaking/audio/<attempt_key>.wav`, never 
 and its result is in. If the service is down or times out (connect 3 s, read 8 s), the attempt stays `pending` with an empty
 `remote_id` (the student sees "under review"), the exam submit waits for it like an essay (never auto-zero), and `sync_speaking`
 re-sends it with the SAME attempt key. A failed result's audio is removed after 7 days.
+
+A text without a single letter or digit is refused by the service (422 "reference_text has no words"). The question bank
+refuses to save one, shows an older one as "needs fixing", and `python manage.py speaking_check_texts` lists them (read
+only). The student who meets one is told that the question is wrong, and no attempt is used up.
 
 ## Quotas
 The service owns quotas. The staff students list makes ONE bulk call (`GET /v1/students/quota?refs=u1,u2`, assumed) and falls

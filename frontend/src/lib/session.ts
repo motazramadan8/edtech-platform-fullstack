@@ -11,6 +11,8 @@
  */
 import { getTracker } from '@/lib/tracker'
 import { clearExamDrafts } from '@/lib/examDraft'
+import { clearSittingKeys } from '@/lib/sittingKey'
+import { clearUnsent } from '@/lib/unsentExam'
 import { COOKIE_INIT, hasSession, inCookieMode, MARKER_KEY, REFRESH_KEY, storedRefresh } from '@/lib/authSession'
 
 /** localStorage keys that belong to the signed-in user (theme and other UI prefs are kept). */
@@ -60,6 +62,8 @@ export async function logout(accessToken: string | null, redirect: () => void = 
       })
     } catch { /* offline — the local session is still cleared below */ }
   }
+  clearSittingKeys()
+  clearUnsent()
   clearExamDrafts() // explicit logout only (see clearLocalSession)
   clearLocalSession()
   redirect()

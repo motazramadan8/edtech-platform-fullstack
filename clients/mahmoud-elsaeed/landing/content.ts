@@ -26,25 +26,17 @@ export const PILLARS = [
 export const OUTCOMES = ["Improve your speaking", "Ace your exams", "Achieve your goals"] as const;
 
 /**
- * TODO(client): these are the placeholder testimonials from the design mock-up.
- * Replace with real, consented student reviews before going live.
+ * Reviews of real students, with their consent. Empty until the client sends them: the section and its menu entry stay
+ * hidden, because the design mock-up's names, quotes and 4.9 rating were invented and must not be shown as real.
  */
-export const FEATURED_TESTIMONIAL = {
-  quote: "Mahmoud’s method is clear, engaging, and truly effective. I finally feel confident speaking!",
-  name: "Sara Ahmed",
-  role: "Student, Cairo",
-};
-
-export const RATING = { value: "4.9", label: "Student satisfaction" };
-
-export const TESTIMONIALS = [
-  { quote: "A fantastic teacher! His explanations are simple and precise.", name: "Mohamed Hassan", role: "Student" },
-  { quote: "I improved my speaking skills significantly.", name: "Nour El-Din", role: "Student" },
-  { quote: "Finally, English is easier than I thought!", name: "Rana Ali", role: "Student" },
-] as const;
+interface Testimonial { quote: string; name: string; role: string }
+export const FEATURED_TESTIMONIAL: Testimonial | null = null as Testimonial | null;
+/** Only a measured figure, with where it comes from. */
+export const RATING: { value: string; label: string } | null = null as { value: string; label: string } | null;
+export const TESTIMONIALS: readonly Testimonial[] = [];
 
 export const NAV_LINKS = [
   { label: "What you’ll learn", href: "#learn" },
   { label: "Your next chapter", href: "#chapter" },
-  { label: "Testimonials", href: "#testimonials" },
-] as const;
+  ...(FEATURED_TESTIMONIAL ? [{ label: "Testimonials", href: "#testimonials" }] : []),
+];

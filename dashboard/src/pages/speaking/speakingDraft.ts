@@ -48,6 +48,7 @@ export function speakingBody(d: SpeakingDraft) {
 /** The first thing wrong with the form, as the text to show, or null. */
 export function speakingProblem(d: SpeakingDraft): string | null {
   if (!d.reference_text.trim()) return t("aiSpeaking.errorReference");
+  if (!/[\p{L}\p{N}]/u.test(d.reference_text)) return t("aiSpeaking.errorNoWords");   // the server's rule (speaking/text.py)
   const sec = num(d.max_recording_seconds);
   if (sec < MIN_RECORDING_SECONDS || sec > MAX_RECORDING_SECONDS) return t("aiSpeaking.errorRecording", { min: MIN_RECORDING_SECONDS, max: MAX_RECORDING_SECONDS });
   if (speakingTotal(d) <= 0) return t("aiSpeaking.errorPoints");

@@ -54,6 +54,12 @@ class ModuleKeysTests(SimpleTestCase):
         self.assertEqual(f.requires, ())
         self.assertNotIn('suspended_mode', released_keys())
 
+    def test_ai_speaking_is_released_but_only_by_name(self):
+        f = CATALOG['ai_speaking']
+        self.assertEqual((f.released, f.opt_in, f.default), (True, True, False))
+        self.assertNotIn('ai_speaking', released_keys())
+        self.assertEqual([k for k, f in CATALOG.items() if f.opt_in], ['ai_speaking'])
+
     def test_released_keys_are_complete(self):
         # --all signs released_keys(): it must never enable a feature without its requirements.
         self.assertEqual(missing_requirements(released_keys()), {})
@@ -61,7 +67,7 @@ class ModuleKeysTests(SimpleTestCase):
     def test_gated_modules(self):
         # One entry per gating PR (docs/design/all-modules-behind-flags.md §8); the release value is QUESTIONS §19.
         self.assertEqual({k: f.gated_since for k, f in CATALOG.items() if f.gated_since},
-                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0', 'student_tracking': 'v1.3.0'})
+                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0', 'student_tracking': 'v1.3.0', 'ai_speaking': 'v1.4.0'})
 
     def test_missing_requirements(self):
         self.assertEqual(missing_requirements([]), {})
@@ -73,6 +79,10 @@ class ModuleKeysTests(SimpleTestCase):
 
 class CatalogChecksTests(SimpleTestCase):
     """The catalog refuses, at import time, requirements that could let a file enable a feature without its base."""
+
+    def test_opt_in_needs_released_and_nothing_in_all_needs_it(self):
+        self.refused(features.Feature('x_feature', 'x', opt_in=True), message='opt_in')
+        self.refused(features.Feature('x_feature', 'x', released=True, requires=('ai_speaking',)), message='opt-in feature')
 
     def refused(self, *extra, replace=None, message):
         base = tuple(replace(f) if replace else f for f in features._FEATURES)

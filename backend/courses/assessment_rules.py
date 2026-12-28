@@ -12,6 +12,7 @@ from .models import AssessmentAttempt
 
 CLOSED = 'closed'
 ATTEMPTS_USED_UP = 'attempts_used_up'
+NEWER_SITTING = 'newer_sitting_open'   # at submit only: see courses.grading
 
 
 def attempts_used(user, assessment, course):
