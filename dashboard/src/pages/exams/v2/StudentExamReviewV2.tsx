@@ -84,7 +84,7 @@ function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
   return (
     <div className="self-start lg:sticky lg:top-20" data-attempt-list>
       <Card className="flex flex-col overflow-hidden">
-        <div className="flex flex-col gap-2.5 border-b border-ui-line px-4 py-3">
+        <div className="flex flex-col gap-2.5 border-b border-ui-line px-3 py-3">
           <div className="flex flex-col gap-1">
             <h2 dir="auto" className="m-0 font-ui-display text-sm font-semibold text-ui-ink">
               {studentName ? t("examReview.allSubmissionsBy", { name: studentName }) : t("examReview.submissions")}
@@ -103,7 +103,7 @@ function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
                     className={cn("flex w-full cursor-pointer flex-col gap-1.5 border-0 border-s-[3px] px-4 py-3 text-start", FOCUS,
                       selected === a.id ? "border-ui-primary-ink bg-ui-tint-primary" : "border-transparent bg-transparent hover:bg-ui-sunken")}>
                     <span className="flex items-center justify-between gap-2">
-                      <span dir="auto" className="truncate text-[13.5px] font-semibold text-ui-ink">{a.assessment_title}</span>
+                      <span dir="auto" className="line-clamp-2 min-w-0 break-words text-[13.5px] font-semibold leading-snug text-ui-ink">{a.assessment_title}</span>
                       <PctChip pct={a.grade_pct} />
                     </span>
                     <span className="flex flex-wrap items-center gap-2">

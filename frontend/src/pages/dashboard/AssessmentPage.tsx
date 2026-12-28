@@ -1,3 +1,4 @@
+import { DetailsHidden } from "@/components/results/DetailsHidden";
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { AccessProblem } from '@/components/LockedNotice';
 import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy';
@@ -255,7 +256,7 @@ function ChoiceOption({
           {selected && <span className="w-2 h-2 rounded-full bg-white" />}
         </span>
       )}
-      {text}
+      <span dir="auto">{text}</span>
     </button>
   );
 }
@@ -325,7 +326,7 @@ function QuestionCard({
 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-foreground leading-relaxed">
-            {question.text}
+            <span dir="auto">{question.text}</span>
           </p>
           <p className="text-xs font-semibold text-gold mt-1">
             {submitted && question.marks_awarded !== undefined
@@ -440,7 +441,7 @@ function QuestionCard({
                     {sel && <span className="w-2 h-2 rounded-sm bg-white" />}
                   </span>
                 )}
-                {choice.text}
+                <span dir="auto">{choice.text}</span>
               </button>
             );
           })}
@@ -452,6 +453,8 @@ function QuestionCard({
         <div className="space-y-2">
           <textarea
             disabled={submitted}
+            // an English answer is written from the left; empty: the page's own direction, for the placeholder
+            dir={answer?.text ? "auto" : undefined}
             value={answer?.text ?? ""}
             onChange={(e) => onChange({ selectedIds: [], text: e.target.value })}
             placeholder={t('quiz.answerPlaceholder')}
@@ -540,9 +543,9 @@ function StartScreen({
         <span className={`text-xs font-bold px-3 py-1 rounded-full ${isExam ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400" : "bg-astral/10 text-astral"}`}>
           {isExam ? t('quiz.typeExam') : t('quiz.typeQuizShort')}
         </span>
-        <h1 className="text-xl font-bold text-foreground mt-3 leading-snug">{title}</h1>
+        <h1 className="text-xl font-bold text-foreground mt-3 leading-snug"><span dir="auto">{title}</span></h1>
         {description && (
-          <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{description}</p>
+          <p className="text-sm text-muted-foreground mt-2 leading-relaxed"><span dir="auto">{description}</span></p>
         )}
       </div>
 
@@ -1144,6 +1147,9 @@ export default function AssessmentPage() {
                   </p>
                 )}
               />
+              {result?.details_hidden ? (
+                <DetailsHidden openAt={result.details_open_at} className="mx-auto w-full max-w-[560px] text-ui-ink-soft" />
+              ) : (
               <section className="mx-auto flex w-full max-w-3xl flex-col gap-4" aria-labelledby="exam-review">
                 <h2 id="exam-review" className="m-0 flex items-center gap-2 font-ui-display text-[18px] font-bold text-ui-ink">
                   <ClipboardList className="h-5 w-5 text-ui-accent-ink" /> {t('quiz.reviewAnswers')}
@@ -1162,6 +1168,7 @@ export default function AssessmentPage() {
                   />
                 ))}
               </section>
+              )}
             </>
           )}
         </div>
@@ -1182,10 +1189,10 @@ export default function AssessmentPage() {
         </Link>
         <span className="opacity-40">/</span>
         <Link to={`/courses/${cId}`} className="hover:text-gold transition-colors duration-150 cursor-pointer truncate max-w-40">
-          {course?.title ?? "..."}
+          <span dir="auto">{course?.title ?? "..."}</span>
         </Link>
         <span className="opacity-40">/</span>
-        <span className="text-foreground font-medium truncate max-w-48">{assessment.title}</span>
+        <span className="text-foreground font-medium truncate max-w-48"><span dir="auto">{assessment.title}</span></span>
       </nav>
 
       {/* START */}
@@ -1227,6 +1234,9 @@ export default function AssessmentPage() {
             courseId={cId}
             onRetry={handleRetry}
           />
+          {result?.details_hidden ? (
+            <DetailsHidden openAt={result.details_open_at} className="mt-8 max-w-2xl mx-auto text-muted-foreground" />
+          ) : (
           <div className="mt-8 space-y-4 max-w-2xl mx-auto">
             <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
               <ClipboardList className="w-4 h-4 text-gold" /> {t('quiz.reviewAnswers')}
@@ -1244,6 +1254,7 @@ export default function AssessmentPage() {
               />
             ))}
           </div>
+          )}
         </>
       )}
 
@@ -1317,7 +1328,7 @@ export default function AssessmentPage() {
             <div className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm border-b border-border pb-3 pt-1 -mx-1 px-1">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <p className="font-bold text-foreground text-sm line-clamp-1">{assessment.title}</p>
+                  <p className="font-bold text-foreground text-sm line-clamp-1"><span dir="auto">{assessment.title}</span></p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {t('quiz.answeredOf', { count: answeredCount, total: questions.length })}
                   </p>

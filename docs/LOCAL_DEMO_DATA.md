@@ -20,7 +20,7 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   father fills the parent portal.
 - **Content:** 5 courses (paid with audience rules, paid, free, two short paid courses) with nested units, lectures
   (external video placeholders), PDFs, a topic-tagged question bank, quizzes and exams (pass mark and close date
-  on the final exam), chapters and in-video questions.
+  on the grammar final, answer details that open three days ahead on the writing exam), chapters and in-video questions.
 - **Activity, relative to now (60 days by default):** orders in every status with payment proofs (to review,
   rejected, accepted), enrollments (purchase, free, admin grant), carts, sessions and events (including rule
   violations), lecture progress and study days, attempts graded by teachers or waiting, in-video answers, staff

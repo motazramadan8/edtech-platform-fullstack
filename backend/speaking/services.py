@@ -19,6 +19,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core.feature_entitlements import is_feature_enabled
+from courses.results_detail import details_hidden
 
 from . import client as reviewer
 from . import locales
@@ -548,7 +549,9 @@ def recording_payload(sa, config, *, attempts_left_=None):
            'created_at': sa.created_at}
     if attempts_left_ is not None:
         out['attempts_left'] = attempts_left_
-    if sa.status == STATUS_READY:
+    if sa.status == STATUS_READY and details_hidden(sa.assessment):
+        out['details_hidden'] = True   # the student knows it is marked; the result waits (courses.results_detail)
+    elif sa.status == STATUS_READY:
         out.update(points=sa.result.get('points', {}), total_points=str(_q(total_points(sa.result.get('points', {})))),
                    max_points=str(_q(total_points(config.criteria_points))),
                    evaluation=sa.result.get('evaluation', ''), transcript=sa.result.get('transcript', ''),
