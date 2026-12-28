@@ -1185,7 +1185,9 @@ class StudentUsageTests(_Base):
         self.client.force_authenticate(self.student)
         r = self.client.get('/api/students/me/speaking-usage/')
         self.assertEqual(r.json(), {'used_minutes': 0.0, 'remaining_minutes': 20.0, 'allowance_minutes': 20.0,
-                                    'resets_on': '2027-01-01', 'recent_recordings': []})
+                                    'resets_on': '2027-01-01', 'minutes_used_up': False, 'recent_recordings': []})
+        with mock.patch.object(self.fake, 'student_quota', return_value={'student_remaining_ms': 600_000, 'tenant_remaining_ms': 0}):
+            self.assertTrue(self.client.get('/api/students/me/speaking-usage/').json()['minutes_used_up'])   # the academy's pool
         row = SpeakingSettings.load()
         row.show_usage_page = False
         row.save()
@@ -1425,6 +1427,15 @@ class StudentShapeTests(_Base):
         self.assertEqual(self.client.get(f'{self.base}/').json()['questions'], [])   # nothing at all before a new start
         self.client.post(f'{self.base}/start/')
         self.assertEqual(self.progress(), (0, None))
+
+    def test_a_first_recording_refused_for_an_empty_pool_still_shows_after_a_reload(self):
+        self.assertFalse(self.question()['minutes_used_up'])
+        self.fake.tenant_limit_ms = 0
+        self.assertEqual(self.record().json()['code'], 'minutes_used_up')
+        self.assertFalse(SpeakingAttempt.objects.exists())
+        self.assertTrue(self.question()['minutes_used_up'])
+        self.fake.tenant_limit_ms = 1000 * 60_000   # the academy bought minutes: open again
+        self.assertFalse(self.question()['minutes_used_up'])
 
     def test_question_payload_and_one_service_call(self):
         sp = self.question()   # no recordings: the service is not asked at all

@@ -498,14 +498,15 @@ def refresh_pending(limit=200, client=None):
 
 def student_context(request, user):
     """{minutes_used_up, resets_on, out_of_minutes_policy} for a student, computed once per request (cached on it).
-    The service is asked only when the student has any recording at all (a student with none cannot have used minutes
-    here); unreachable or unconfigured = not used up (the POST still refuses when the service says so)."""
+    The service is asked only when the student has any recording or was ever refused one for minutes (the academy's pool
+    can be empty before their first recording); unreachable or unconfigured = not used up (the POST still refuses when the service says so)."""
     cached = getattr(request, '_speaking_ctx', None)
     if cached is not None:
         return cached
     ctx = {'minutes_used_up': False, 'resets_on': None,
            'out_of_minutes_policy': SpeakingSettings.load().out_of_minutes_policy}
-    client = reviewer.get_client() if SpeakingAttempt.objects.filter(user=user).exists() else None
+    asked = SpeakingAttempt.objects.filter(user=user).exists() or MinutesRefusal.objects.filter(user=user).exists()
+    client = reviewer.get_client() if asked else None
     if client is not None:
         try:
             st = client.student_quota(student_ref(user))
@@ -580,7 +581,8 @@ def usage_payload(user, client):
     st = client.student_quota(student_ref(user))
     remember_standing(student_ref(user), st)
     return {'used_minutes': _minutes(st.get('student_used_ms')), 'remaining_minutes': _minutes(st.get('student_remaining_ms')),
-            'allowance_minutes': _minutes(st.get('student_limit_ms')), 'resets_on': _resets_on(st)}
+            'allowance_minutes': _minutes(st.get('student_limit_ms')), 'resets_on': _resets_on(st),
+            'minutes_used_up': no_minutes(st)}   # the pool too, as the exam's own answer (student_context)
 
 
 def _resets_on(standing):
