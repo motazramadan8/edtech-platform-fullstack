@@ -39,6 +39,29 @@ class SpeakingConfig(models.Model):
         return f'speaking config of question {self.question_id}'
 
 
+class PronunciationGuide(models.Model):
+    """How a SPEAKING question's sentence is read well (flag `pronunciation_reference`, docs/PRONUNCIATION_GUIDE.md): the
+    teacher's recording, marks between words, and notes on words. Every part is optional."""
+    SHOW_CHOICES = [('BEFORE', 'قبل التسجيل وفي النتيجة'), ('RESULT', 'في النتيجة فقط'),
+                    ('WITH_DETAILS', 'مع تفاصيل إجابات الامتحان')]
+    question = models.OneToOneField('courses.Question', on_delete=models.CASCADE, related_name='pronunciation_guide')
+    # {marks: [{after, mark}], notes: [{index, hint, ipa, syllables, stress}], count_in_fluency}: speaking/rhythm.py
+    rhythm = models.JSONField(default=dict, blank=True)
+    # The words the marks and the recording belong to. When the question's text changes, they no longer fit.
+    words = models.JSONField(default=list, blank=True)
+    show_when = models.CharField(max_length=12, choices=SHOW_CHOICES, default='BEFORE')
+    audio_path = models.CharField(max_length=255, blank=True)   # private storage, never publicly served
+    audio_words = models.JSONField(default=list, blank=True)    # the words that were read in it
+    audio_seconds = models.FloatField(null=True, blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'النطق الصحيح لسؤال'
+        verbose_name_plural = 'النطق الصحيح للأسئلة'
+
+
 class SpeakingAttempt(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='speaking_attempts')
     course = models.ForeignKey('courses.Course', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')

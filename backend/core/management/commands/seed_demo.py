@@ -273,6 +273,11 @@ SPEAKING_Q = {
                'max_recording_seconds': 30, 'max_attempts': 3,
                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}},
 }
+SPEAKING_GUIDE = {   # words: Practising 0 … day 3, makes 4, you 5 … confident 8, speaker. 9
+    'marks': [{'after': 3, 'mark': 'short_pause'}, {'after': 4, 'mark': 'link'}, {'after': 9, 'mark': 'end'}],
+    'notes': [{'index': 8, 'hint': 'KON-fi-dent', 'ipa': 'ˈkɒn.fɪ.dənt', 'syllables': ['con', 'fi', 'dent'], 'stress': 0}],
+    'count_in_fluency': False,
+}
 # The same exam carries one question per language so every language state shows (en-US above, then these).
 SPEAKING_EXTRA_Q = [
     {'text': 'Read aloud (British English): the weather in London is rather changeable today.',
@@ -1407,7 +1412,8 @@ class Command(BaseCommand):
         from payments.models import Enrollment
         from settings_app.models import EnglishLevel
         from speaking import services as sp
-        from speaking.models import POLICY_TEACHER, SpeakingAttempt, SpeakingConfig, SpeakingSettings
+        from speaking.models import POLICY_TEACHER, PronunciationGuide, SpeakingAttempt, SpeakingConfig, SpeakingSettings
+        from speaking.rhythm import split_words
 
         topic = self.tracked(QuestionTopic, name='Speaking') or self.track(
             QuestionTopic.objects.create(name='Speaking', name_ar='المحادثة'))
@@ -1418,6 +1424,9 @@ class Command(BaseCommand):
                 created_by=self.teachers[0]))
         SpeakingConfig.objects.update_or_create(question=question, defaults=SPEAKING_Q['config'])
         config = SpeakingConfig.objects.get(question=question)
+        # marks and a word note, no recording: a made-up voice would teach nothing
+        PronunciationGuide.objects.get_or_create(question=question, defaults={
+            'rhythm': SPEAKING_GUIDE, 'words': split_words(config.reference_text), 'updated_by': self.teachers[0]})
         exam = self.tracked(Assessment, title=SPEAKING_COURSE['exam'])
         if exam is None:
             exam = self.track(Assessment.objects.create(

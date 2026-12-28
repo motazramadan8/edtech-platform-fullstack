@@ -94,8 +94,9 @@ MODULES: dict[str, Module] = {
     'ai_speaking': Module(
         routes=('speaking-recordings', 'speaking-recording', 'my-speaking-usage', 'speaking-settings', 'speaking-pool',
                 'speaking-students', 'speaking-student-limit', 'speaking-packs', 'speaking-extra-requests',
-                'speaking-course-estimate', 'speaking-audio'),
-        models=('speaking.SpeakingConfig', 'speaking.SpeakingAttempt', 'speaking.SpeakingSettings'),
+                'speaking-course-estimate', 'speaking-audio', 'speaking-guide', 'speaking-guide-audio'),
+        models=('speaking.SpeakingConfig', 'speaking.SpeakingAttempt', 'speaking.SpeakingSettings',
+                'speaking.PronunciationGuide'),
         per_view=True,
     ),
     # Gated per view with requires_feature (vstream/views.py); needs `lecture_studio`.
