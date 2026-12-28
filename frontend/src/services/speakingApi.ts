@@ -19,6 +19,8 @@ export interface SpeakingRecording {
   recording_seconds: number | null
   created_at: string
   attempts_left?: number
+  /** marked, but the exam's answer details are not open yet: no result fields */
+  details_hidden?: boolean
   points?: SpeakingPoints
   total_points?: string
   max_points?: string

@@ -90,13 +90,13 @@ export function OrdersV2() {
         </span>
       ),
     },
-    { key: "total", header: t("ordersV2.total"), align: "end", cell: (o) => <span className="font-semibold">{formatMoney(o.total_amount)}</span> },
+    { key: "total", header: t("ordersV2.total"), cell: (o) => <span className="font-semibold">{formatMoney(o.total_amount)}</span> },
     {
       key: "proof", header: t("ordersV2.proof"), className: "min-w-[8.5rem]",
       cell: (o) => (o.status === "CANCELLED" && o.proof_status === "NONE" ? <span className="text-ui-ink-muted">—</span>
         : <Chip wrap tone={(PROOF[o.proof_status] ?? PROOF.NONE).tone}>{(PROOF[o.proof_status] ?? PROOF.NONE).label()}</Chip>),
     },
-    { key: "date", header: t("ordersV2.date"), align: "end", cell: (o) => <span className="whitespace-nowrap text-ui-ink-soft">{fmtDate(o.created_at)}</span> },
+    { key: "date", header: t("ordersV2.date"), cell: (o) => <span className="whitespace-nowrap text-ui-ink-soft">{fmtDate(o.created_at)}</span> },
   ];
 
   return (

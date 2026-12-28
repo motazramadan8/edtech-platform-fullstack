@@ -127,6 +127,8 @@ export interface SpeakingQuestionConfig {
   reference_text: string
   /** BCP-47, default en-US: decides the direction of the reference text */
   language: string
+  /** the language in its own name ("Français"); older backends omit it */
+  language_name?: string
   /** 5..30, the recording cap in seconds */
   max_recording_seconds: number
   max_attempts: number
@@ -494,6 +496,10 @@ export interface FamilyAttempt {
   reviewed_at: string | null
   reviewed_by: string | null
   answers_hidden: boolean
+  /** only the grade shows for now (the exam's answer details open on a date or when the teacher releases them) */
+  details_hidden?: boolean
+  /** when they open; null = when the teacher releases them */
+  details_open_at?: string | null
 }
 
 export interface FamilyAttemptDetail extends FamilyAttempt {
@@ -552,6 +558,8 @@ export interface AssessmentAttemptResult {
   /** Submitted after the server-side time limit + grace (accepted and graded, marked late). */
   late?: boolean
   review: AttemptReviewItem[]
+  details_hidden?: boolean
+  details_open_at?: string | null
 }
 
 export interface ParentAssessmentScore extends Partial<Omit<FamilyAttempt, 'marks_awarded' | 'total_marks'>> {

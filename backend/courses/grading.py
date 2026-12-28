@@ -43,6 +43,7 @@ from core.permissions import is_content_staff
 
 from .models import AnswerReview, AssessmentAttempt, AssessmentStart
 from .question_types import TYPE_RULES, normalize_question_type
+from .results_detail import details_hidden, family_fields
 from .question_types import speaking_enabled as is_speaking_on
 
 MAX_TEXT_ANSWER = 5000
@@ -184,6 +185,7 @@ def resumable_start(user, assessment, course, now=None):
     return current if now <= end else None
 
 
+@transaction.atomic
 def start_attempt(*, user, assessment, course, resume_only=False):
     """Record (or return) the student's current start. Idempotent: starting again while the current start is
     still running returns it unchanged (the clock is not reset). Only a start whose time (plus grace) is over
@@ -191,6 +193,8 @@ def start_attempt(*, user, assessment, course, resume_only=False):
 
     `resume_only`: the student may only continue a running sitting (their access ended or a lock appeared while they
     were inside), so a sitting that ran out since the caller checked is refused, never replaced by a fresh one."""
+    # One start at a time per student (the lock of `submit_attempt`): two tabs or a double click open one sitting, one clock.
+    type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
     now = timezone.now()
     current = resumable_start(user, assessment, course, now)
     if current is not None:
@@ -496,7 +500,7 @@ def questions_withheld(attempt):
 
 def review_payload(assessment, records, attempt=None):
     """Per-question review returned after submission. Correct answers only if the assessment allows it."""
-    if attempt is not None and questions_withheld(attempt):
+    if details_hidden(assessment) or (attempt is not None and questions_withheld(attempt)):
         return []
     reveal = assessment.reveal_answers == 'AFTER_SUBMIT'
     return [{
@@ -658,9 +662,10 @@ def family_records(attempt):
 
     Correct answers are withheld when the assessment is set to never reveal them
     (assessment.reveal_answers == 'NEVER'); the student's own answer and the teacher's comment
-    are always shown. Empty for an attempt whose questions are withheld (`questions_withheld`).
+    are always shown. Empty for an attempt whose questions are withheld (`questions_withheld`), and while the
+    exam's answer details are hidden (courses.results_detail).
     """
-    if questions_withheld(attempt):
+    if details_hidden(attempt.assessment) or questions_withheld(attempt):
         return []
     hide = attempt.assessment.reveal_answers == 'NEVER'
     records = effective_records(attempt)
@@ -680,6 +685,7 @@ def family_attempt_summary(attempt):
     pending = 0
     if attempt.review_status == AssessmentAttempt.REVIEW_PENDING:
         pending = summarize(effective_records(attempt))['pending_count']
+    details = family_fields(attempt.assessment)
     return {
         'id': attempt.id,
         'assessment_id': attempt.assessment_id,
@@ -696,8 +702,9 @@ def family_attempt_summary(attempt):
         'total_marks': fmt(attempt.total_marks) if attempt.total_marks is not None else None,
         'review_status': attempt.review_status,
         'pending_count': pending,
-        'teacher_feedback': attempt.teacher_feedback,
+        'teacher_feedback': '' if details['details_hidden'] else attempt.teacher_feedback,
         'reviewed_at': attempt.reviewed_at,
         'reviewed_by': ((getattr(attempt.reviewed_by, 'full_name', '') or None) if attempt.reviewed_by_id else None),
         'answers_hidden': attempt.assessment.reveal_answers == 'NEVER',
+        **details,
     }

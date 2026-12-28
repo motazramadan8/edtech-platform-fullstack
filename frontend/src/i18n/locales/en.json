@@ -560,7 +560,7 @@
     "adblockStep2": "Turn it off for this site (in Brave: lower the Shields for this site).",
     "adblockStep3": "Come back here and press “Check again”.",
     "adblockTitle": "Please turn off your ad blocker",
-    "blurBody": "Lecture content is hidden while this window isn't active. Click here to continue.",
+    "blurBody": "The content is hidden while you are away from this page. Click here to continue.",
     "blurTitle": "Content hidden",
     "checkAgain": "Check again",
     "continue": "Continue watching",
@@ -857,6 +857,8 @@
     }
   },
   "results": {
+    "detailsOpenOn": "Answer details open on {{date}}. Until then only the grade shows.",
+    "detailsOnRelease": "Answer details open when the teacher shows them. Until then only the grade shows.",
     "allResults": "All exams and quizzes",
     "answersHidden": "Correct answers are hidden for this exam.",
     "autoGraded": "Auto-graded",
@@ -988,6 +990,7 @@
       "stress": "Stress this syllable",
       "tapWord": "Tap the word to see how it is said"
     },
+    "resultLater": "Your recording arrived and was marked. The result shows together with the answer details.",
     "badge": "AI Speaking Reviewer",
     "record": "Record",
     "stop": "Stop recording",
@@ -1012,6 +1015,7 @@
     "skipNext": "Skip to next question",
     "recordingDisabled": "Recording is disabled until renewal.",
     "status": {
+      "saved": "Recorded",
       "recording": "Recording",
       "review": "Under review",
       "result": "Result",

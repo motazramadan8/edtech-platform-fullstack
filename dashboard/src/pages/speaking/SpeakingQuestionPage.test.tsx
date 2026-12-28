@@ -13,7 +13,7 @@ vi.mock("@/lib/uiVersion", async (o) => ({ ...(await o<object>()), useStaffUiVer
 vi.mock("@/lib/suspension", async (o) => ({ ...(await o<object>()), useReadOnly: () => false }));
 vi.mock("@/services/libraryApi", async (o) => ({ ...(await o<object>()), useListTopicsQuery: () => ({ data: [] }), useCreateTopicMutation: mutation(() => ({})),
   useSaveQuestionMutation: mutation(api.save), useGetQuestionQuery: () => ({ data: api.question }) }));
-vi.mock("@/services/speakingApi", async (o) => ({ ...(await o<object>()), useGetSpeakingEstimateQuery: () => ({}), useGetSpeakingSettingsQuery: () => ({}),
+vi.mock("@/services/speakingApi", async (o) => ({ ...(await o<object>()), useGetSpeakingEstimateQuery: () => ({}), useGetSpeakingSettingsQuery: () => ({}), useGetSpeakingLocalesQuery: () => ({}),
   useGetPronunciationGuideQuery: () => ({ data: api.guide, isSuccess: true }), useSavePronunciationGuideMutation: mutation(api.saveGuide),
   useUploadGuideAudioMutation: mutation(api.upload), useDeleteGuideAudioMutation: mutation(api.remove),
   useUploadGuideWordMutation: mutation(api.uploadWord), useDeleteGuideWordMutation: mutation(api.removeWord) }));
@@ -42,7 +42,7 @@ afterEach(cleanup);
 
 it("a new question: marks and a word note are saved after the question itself", async () => {
   open("/question-bank/speaking/new");
-  fireEvent.change(screen.getByLabelText(new RegExp(`^${t("questionBank.question")}`)), { target: { value: "Read it" } });
+  fireEvent.change(screen.getByLabelText(new RegExp(`^${t("questionBank.question")}(?! )`)), { target: { value: "Read it" } });
   fireEvent.change(screen.getByLabelText(new RegExp(`^${t("aiSpeaking.referenceText")}`)), { target: { value: "Book a table." } });
   press(t("pronunciation.addMark", { word: "Book" }));
   press(t("pronunciation.mark.short_pause"));

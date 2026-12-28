@@ -133,7 +133,8 @@ class SeedDemoTests(TestCase):
         from speaking.models import SpeakingAttempt, SpeakingConfig, SpeakingSettings
         rows = SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids())
         self.assertEqual(set(rows.values_list('status', flat=True)), {'pending', 'ready', 'failed'})
-        self.assertEqual(SpeakingConfig.objects.get().criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        self.assertEqual(SpeakingConfig.objects.get(language='en-US').criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        self.assertEqual(set(SpeakingConfig.objects.values_list('language', flat=True)), {'en-US', 'en-GB', 'fr-FR'})
         ready = rows.filter(status='ready').first()
         self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds'})
         self.assertTrue(all(0 <= v <= 1 for v in ready.result['scores'].values()))   # normalised from 0-100
@@ -146,11 +147,12 @@ class SeedDemoTests(TestCase):
 
     def test_seeded_word_errors_point_at_their_reference_word(self):
         from speaking.models import SpeakingAttempt, SpeakingConfig
-        reference = [w.strip('.,;:!?"\'').lower() for w in SpeakingConfig.objects.get().reference_text.split()]
+        references = {c.question_id: [w.strip('.,;:!?"\'').lower() for w in c.reference_text.split()]
+                      for c in SpeakingConfig.objects.all()}   # one per question (each language has its own)
         seen = 0
         for sa in SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids(), status='ready'):
             for err in sa.result['word_errors']:
-                self.assertEqual(reference[err['index']], err['word'].lower(), err)
+                self.assertEqual(references[sa.question_id][err['index']], err['word'].lower(), err)
                 self.assertTrue(str(err.get('explanation', '')).strip(), err)   # the review shows it per word
                 self.assertNotIn('اتسمعت', err['explanation'])   # a fix to make, never a claim of what was heard
                 self.assertNotIn('سمع', err['explanation'])
@@ -450,6 +452,20 @@ class SeedGuardTests(TestCase):
 class SeedDemoJustAfterMidnightTests(TestCase):
     """A run a few minutes after local midnight still fills "today" (the staff overview's today figures): no
     session of seed_today may start on the previous day or end in the future (seed_coverage found today=0 at 00:02)."""
+
+    def test_monday_just_after_midnight_has_minutes_this_week(self):
+        """The week starts on Monday: at 00:02 the home's minutes and the weekly goal were 0 (CI of 28 Dec 2026). The
+        history may also have been made for Sunday, by a run that began before midnight."""
+        local = timezone.localtime()
+        monday = (local - timedelta(days=local.weekday())).replace(hour=0, minute=2, second=0, microsecond=0)
+        for history in (monday, monday - timedelta(minutes=62)):
+            with mock.patch('django.utils.timezone.now', return_value=monday), \
+                    mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}), \
+                    features(*released_keys(), 'ai_speaking', 'vstream_video'):
+                call_command('seed_demo', '--days', '14', '--now', history.isoformat(), stdout=StringIO())
+                cov = Coverage().run()
+            self.assertEqual([p.page for p, _r, _d in cov.empties if 'week' in p.page], [], history)
+            self.assertFalse(BehaviorSession.objects.filter(ended_at__gt=monday).exists())
 
     def test_todays_sessions_stay_today(self):
         local = timezone.localtime()

@@ -17,7 +17,7 @@ const STATUS_STYLE: Record<OrderStatus, { icon: typeof Clock; cls: string }> = {
 }
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('ar-EG', {
+  return new Date(iso).toLocaleDateString('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',

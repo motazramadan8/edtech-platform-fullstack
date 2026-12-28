@@ -8,6 +8,8 @@ export type QuestionType = "MCQ" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER
 export interface SpeakingConfig {
   reference_text: string;
   language: string;
+  /** the language in its own name ("Français"); read only */
+  language_name?: string;
   max_recording_seconds: number;
   max_attempts: number;
   criteria_points: { accuracy: number; fluency: number; completeness: number };
@@ -34,10 +36,18 @@ export interface LibraryLecture extends LibraryBase {
   metadata_status: string;
 }
 export interface LibraryDocument extends LibraryBase { file_url: string | null; file_size: number | null; content_type: string }
+export type ResultsDetail = "IMMEDIATE" | "AFTER_DATE" | "ON_RELEASE" | "NO_ANSWERS";
 export interface LibraryAssessment extends LibraryBase {
   assessment_type: "EXAM" | "QUIZ";
   time_limit: number | null;
   reveal_answers: "AFTER_SUBMIT" | "NEVER";
+  /** when students see more than the grade (backend courses/results_detail.py) */
+  results_detail?: ResultsDetail;
+  results_detail_at?: string | null;
+  results_released_at?: string | null;
+  details_hidden?: boolean;
+  /** null = no limit */
+  max_attempts?: number | null;
   question_count: number;
   total_marks: string;
   attempt_count: number;
