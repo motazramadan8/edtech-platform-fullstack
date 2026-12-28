@@ -213,6 +213,9 @@ class StudentGuideTests(_Base):
         self.assertNotIn('guide', self.client.get(url).json())   # the exam still runs
         self.submit(sa.pk)
         self.assertIn('guide', self.client.get(url).json())
+        self.exam.__class__.objects.filter(pk=self.exam.pk).update(results_detail='ON_RELEASE')
+        self.assertNotIn('guide', self.client.get(url).json())   # it waits with the result itself
+        self.exam.__class__.objects.filter(pk=self.exam.pk).update(results_detail='IMMEDIATE')
         with flags(pronunciation_reference=False):
             self.assertNotIn('guide', self.client.get(url).json())
 
