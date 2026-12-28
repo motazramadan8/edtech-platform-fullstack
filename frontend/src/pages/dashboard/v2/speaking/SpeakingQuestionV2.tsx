@@ -213,7 +213,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
         <div className="flex items-start gap-3">
           <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-ui-primary text-sm font-bold text-ui-on-primary">{index + 1}</span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="m-0 text-[16px] font-bold leading-relaxed text-ui-ink">{question.text}</p>
+            <p className="m-0 text-[16px] font-bold leading-relaxed text-ui-ink"><span dir="auto">{question.text}</span></p>
             <span className="flex flex-wrap items-center gap-2.5">
               <span className="text-[12.5px] font-semibold text-ui-ink-muted">{t('quiz.marks', { n: Number(question.marks) })}</span>
               <Chip className="gap-1.5 rounded-md"><Sparkles aria-hidden="true" className="h-3 w-3" />{t('speaking.badge')}</Chip>
