@@ -6,10 +6,11 @@ Each release lists the database migrations it runs and their expand/contract cla
 
 ## v1.4.0 (2026-12-28)
 
-Commit `6f0e6eae0263`; previous release: v1.3.1.
+Commit `b99a052e1800`; previous release: v1.3.1.
 
 ### Changes
 
+- #363 fix(orders): the order date reads in its own order in the English interface (`b99a052`)
 - #357 feat(speaking): the teacher records single words; the guide comes with the result too (`6f0e6ea`)
 - #350 feat(speaking): the student sees how to read the sentence before recording (flag off) (`a68c78b`)
 - #345 feat(speaking): the teacher's page for correct pronunciation and rhythm (flag off) (`a7f12e0`)
@@ -212,7 +213,7 @@ With `ui_v2` off and `staff_ui_v2` not set:
 - #275 / #326 Submitting the same sitting twice is one attempt.
 - #348 The exam messages are in Egyptian Arabic, with one label for trying again («جرّب تاني»). Wording only.
 - #328 A short connection failure no longer signs a user out; only a refused session does.
-- #356 Dates and prices in the student app use Western digits (27/12/2026) in Arabic too, also for Captain English (the owner's decision of 28 Dec).
+- #356 Dates and prices in the student app use Western digits (27/12/2026) in Arabic too, also for Captain English (the owner's decision of 28 Dec). #363: the order date stays readable on the current orders page in English.
 - #360 English questions, choices and answers on the Arabic exam page keep their full stop and question mark at the right end.
 - #351 The "content hidden" cover is readable in light mode and its text is Egyptian Arabic.
 - #349 / #342 Staff dashboard: headings and values of tables start at the same edge; Arabic screens at 1024 px are repaired.
