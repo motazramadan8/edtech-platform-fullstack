@@ -10,6 +10,9 @@ export type RecordingStatus = 'pending' | 'ready' | 'failed'
 /** Points per criterion, as strings (backend speaking/services.py recording_payload). */
 export type SpeakingPoints = Partial<Record<'accuracy' | 'fluency' | 'completeness', string>>
 
+/** A wrong word: `index` is its place in the reference text, `explanation` the reviewer's Arabic text about it. */
+export interface SpeakingWordError { word: string; type?: string; index?: number; explanation?: string }
+
 /** The real recording payload. The result fields are present only when `status` is `ready`. */
 export interface SpeakingRecording {
   id: number
@@ -26,8 +29,7 @@ export interface SpeakingRecording {
   /** the short Arabic evaluation written for the student */
   evaluation?: string
   transcript?: string
-  /** words of the reference text that need practice */
-  word_errors?: { word: string; type?: string; index?: number }[]
+  word_errors?: SpeakingWordError[]
   /** why a failed recording failed */
   error?: string
 }
