@@ -739,7 +739,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-0.5">
             <Badge variant={assessment.assessment_type === "EXAM" ? "danger" : "default"} className="text-[10px]">
-              {assessment.assessment_type}
+              {assessment.assessment_type === "EXAM" ? t("courseEditor.exam") : t("courseEditor.quiz")}
             </Badge>
             {assessment.time_limit && (
               <span className="text-xs text-[#445A7A] flex items-center gap-1">
