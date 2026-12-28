@@ -46,7 +46,8 @@ The server reads it at the next deploy (or when `django` and `worker` are recrea
 
 ## Each time: sign a file for one client
 
-Pick the features by name (the list is `backend/core/features.py`), or use `--all` for every released feature:
+Pick the features by name (the list is `backend/core/features.py`), or use `--all` for every released feature
+except the opt-in ones (`ai_speaking` must be named):
 today `interactive_questions`, `lecture_chapters`, `lecture_studio` and the six platform modules `exams`,
 `online_sales`, `parent_portal`, `student_tracking`, `student_notes` and `reports`
 ([design](design/all-modules-behind-flags.md); nothing checks the module keys yet, so naming them changes nothing

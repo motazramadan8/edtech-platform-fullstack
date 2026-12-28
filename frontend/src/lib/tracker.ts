@@ -4,6 +4,8 @@
  * Started for signed-in students by <TrackerBridge /> (components/TrackerBridge.tsx).
  */
 
+import { deviceClass } from "./deviceClass";
+
 interface TrackEvent {
   /** random; the server stores an event with the same id once, so sending again is always safe */
   event_id: string;
@@ -250,7 +252,7 @@ class BehaviorTracker {
   start() {
     const signal = this.abort.signal;
     if (this.config.userId !== undefined) this.queue = readKept(this.config.userId);
-    this.push("session_start", { referrer: document.referrer });
+    this.push("session_start", { referrer: document.referrer, device: deviceClass(navigator.userAgent, navigator.maxTouchPoints || 0) });
 
     const activity = () => this.resetIdleTimer();
     document.addEventListener("mousemove", activity, { passive: true, signal });

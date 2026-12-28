@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Bookmark, BookmarkCheck, Clock, Sparkles } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Clock, Languages, Sparkles } from 'lucide-react'
 import { Card, Chip } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useFeature } from '@/lib/features'
@@ -43,6 +43,8 @@ interface Props {
   onPaused?: (questionId: number, on: boolean) => void
   /** the server's start of the sitting being answered */
   sittingStart?: string | null
+  /** resolves once the server confirmed that start; a recording sent before it would count for no sitting */
+  confirmStart?: () => Promise<boolean>
 }
 
 export function SpeakingQuestionV2(props: Props) {
@@ -79,7 +81,7 @@ function UsedUpBanner({ date, policy, kept }: { date: string | null; policy?: Sp
 const POLL_MS = 4000
 const SEND_ERROR = { send: 'speaking.sendFailed', encode: 'speaking.encodeFailed', submitted: 'speaking.examSubmitted' } as const
 
-function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, sittingStart, onResult, onPaused }: Props) {
+function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, sittingStart, confirmStart, onResult, onPaused }: Props) {
   const { t } = useTranslation()
   const cfg = question.speaking!
   const params = useParams()
@@ -152,7 +154,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const status = locked ? <StatusChip tone="warn">{t('speaking.status.paused')}</StatusChip>
     : recording && showRecorder ? <StatusChip tone="bad">{t('speaking.status.recording')}</StatusChip>
       : rec && !retrying && rec.status === 'pending' ? <StatusChip tone="warn">{t('speaking.status.review')}</StatusChip>
-        : rec && !retrying && rec.status === 'ready' ? <StatusChip tone="good">{t('speaking.status.result')}</StatusChip>
+        : rec && !retrying && rec.status === 'ready' ? <StatusChip tone="good">{t(rec.details_hidden ? 'speaking.status.saved' : 'speaking.status.result')}</StatusChip>
           : null
 
   async function send() {
@@ -161,6 +163,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
     setSendError(false)
     try {
       const out = await encodeRecording(recorder.blob)
+      if (confirmStart && !(await confirmStart())) return setSendError('send')   // the recording stays, to send again
       if (take.current?.blob !== recorder.blob) take.current = { blob: recorder.blob, id: newTakeId(), no: attemptNo }
       const res = await upload({ ...ref, audio: out.blob, filename: out.filename, attemptNo: take.current.no, takeId: take.current.id }).unwrap()
       take.current = null
@@ -210,10 +213,18 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
         <div className="flex items-start gap-3">
           <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-ui-primary text-sm font-bold text-ui-on-primary">{index + 1}</span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="m-0 text-[16px] font-bold leading-relaxed text-ui-ink">{question.text}</p>
+            <p className="m-0 text-[16px] font-bold leading-relaxed text-ui-ink"><span dir="auto">{question.text}</span></p>
             <span className="flex flex-wrap items-center gap-2.5">
               <span className="text-[12.5px] font-semibold text-ui-ink-muted">{t('quiz.marks', { n: Number(question.marks) })}</span>
               <Chip className="gap-1.5 rounded-md"><Sparkles aria-hidden="true" className="h-3 w-3" />{t('speaking.badge')}</Chip>
+              {cfg.language && (
+                <span data-speaking-language={cfg.language}>
+                  <Chip className="gap-1.5 rounded-md">
+                    <Languages aria-hidden="true" className="h-3 w-3" />
+                    <bdi dir={rtl ? 'rtl' : 'ltr'} lang={cfg.language}>{cfg.language_name || cfg.language}</bdi>
+                  </Chip>
+                </span>
+              )}
               {status}
             </span>
           </div>
@@ -283,6 +294,13 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
             <p role="alert" data-speaking-failed className="m-0 rounded-xl bg-ui-bad-bg px-4 py-3.5 text-[14px] leading-relaxed text-ui-bad">{t(submitted ? 'speaking.failedSubmitted' : 'speaking.failed')}</p>
             {canRetry && <div className="flex"><ActionButton variant="outline" className="ms-auto" onClick={() => setRetrying(true)}>{t('speaking.recordAgain')}</ActionButton></div>}
           </>
+        )}
+
+        {rec && !retrying && rec.status === 'ready' && rec.details_hidden && (
+          <div className="flex flex-wrap items-center gap-3" data-speaking-hidden>
+            <p className="m-0 text-[13.5px] leading-relaxed text-ui-ink-soft">{t('speaking.resultLater')}</p>
+            {canRetry && <ActionButton variant="outline" className="ms-auto" onClick={() => setRetrying(true)}>{t('speaking.tryAgain', { count: attemptsLeft })}</ActionButton>}
+          </div>
         )}
 
         {rec && !retrying && rec.status === 'ready' && rec.points && (

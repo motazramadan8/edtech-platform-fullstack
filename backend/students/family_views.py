@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.feature_entitlements import is_feature_enabled, module_fields, module_on
-from courses.grading import attempt_grade, family_attempt_summary, family_records, summarize
+from courses.grading import attempt_grade, effective_records, family_attempt_summary, family_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt
 from project.pagination import OptionalPagination
@@ -89,10 +89,12 @@ class MyResultDetailView(APIView):
 
     def get(self, request, pk):
         attempt = get_object_or_404(
-            AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by')
+            AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by', 'start')
             .prefetch_related('answer_reviews'), pk=pk, user=request.user)
+        # The totals come from the whole attempt, also when its questions are withheld (records is then empty).
         records = family_records(attempt)
-        return Response({**family_attempt_summary(attempt), 'records': records, 'summary': summarize(records)})
+        return Response({**family_attempt_summary(attempt), 'records': records,
+                         'summary': summarize(records or effective_records(attempt))})
 
 
 class MyNotesView(APIView):

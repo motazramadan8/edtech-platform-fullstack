@@ -1,3 +1,4 @@
+import { DetailsHidden } from "@/components/results/DetailsHidden";
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { AccessProblem } from '@/components/LockedNotice';
 import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy';
@@ -14,13 +15,16 @@ import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
+import { agreeSittingKey, confirmSittingKey, openSittingKey, sentSittingKey, type SittingKey } from "@/lib/sittingKey";
+import { dropUnsent, keepUnsent, sendFinal, type UnsentSubmit } from "@/lib/unsentExam";
+import { settles, useUnsentSubmit, type UnsentState } from "./useUnsentSubmit";
 import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
 import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
 import type { Question } from "@/types/api";
 import { canSubmitWithout, finalResult, isQuestionAnswered, withoutSent, scoreQuestion, withReview } from "@/lib/assessment";
-import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
+import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft, type DraftScope } from "@/lib/examDraft";
 import { useTranslation } from "react-i18next";
 import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
 import { ExamActiveV2, ExamCrumbsV2, ExamResultV2, ExamStartV2, QuestionCardV2 } from "./v2/ExamV2";
@@ -252,7 +256,7 @@ function ChoiceOption({
           {selected && <span className="w-2 h-2 rounded-full bg-white" />}
         </span>
       )}
-      {text}
+      <span dir="auto">{text}</span>
     </button>
   );
 }
@@ -322,7 +326,7 @@ function QuestionCard({
 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-foreground leading-relaxed">
-            {question.text}
+            <span dir="auto">{question.text}</span>
           </p>
           <p className="text-xs font-semibold text-gold mt-1">
             {submitted && question.marks_awarded !== undefined
@@ -437,7 +441,7 @@ function QuestionCard({
                     {sel && <span className="w-2 h-2 rounded-sm bg-white" />}
                   </span>
                 )}
-                {choice.text}
+                <span dir="auto">{choice.text}</span>
               </button>
             );
           })}
@@ -449,6 +453,8 @@ function QuestionCard({
         <div className="space-y-2">
           <textarea
             disabled={submitted}
+            // an English answer is written from the left; empty: the page's own direction, for the placeholder
+            dir={answer?.text ? "auto" : undefined}
             value={answer?.text ?? ""}
             onChange={(e) => onChange({ selectedIds: [], text: e.target.value })}
             placeholder={t('quiz.answerPlaceholder')}
@@ -467,6 +473,22 @@ function QuestionCard({
   );
 }
 
+/** What became of the answers of the sitting before (lib/unsentExam.ts), on the start screen of both designs. */
+function UnsentNote({ unsent }: { unsent: NonNullable<UnsentState> }) {
+  const { t } = useTranslation();
+  return (
+    <p data-unsent={unsent.kind} role={unsent.kind === "refused" || unsent.kind === "held" ? "alert" : "status"} className="m-0">
+      {t(`quiz.unsent.${unsent.kind}`)}
+      {(unsent.kind === "refused" || unsent.kind === "held") && unsent.message ? <> <bdi>{unsent.message}</bdi></> : null}
+      {(unsent.kind === "retrying" || unsent.kind === "held") && (
+        <> <button type="button" data-send-now disabled={unsent.busy} onClick={unsent.sendNow} className="font-bold underline cursor-pointer disabled:cursor-default disabled:opacity-60">
+          {unsent.busy ? t('quiz.sendingNow') : t('quiz.sendNow')}
+        </button></>
+      )}
+    </p>
+  );
+}
+
 // ── Start Screen ──────────────────────────────────────────────────────────────
 
 function StartScreen({
@@ -480,6 +502,10 @@ function StartScreen({
   blocked,
   refusal,
   notice,
+  starting,
+  startFailed,
+  unsent,
+  unsentWaits,
   onStart,
 }: {
   title: string;
@@ -496,6 +522,12 @@ function StartScreen({
   refusal?: string | null;
   /** stands in place of the Start button: the exam cannot be started on these screens */
   notice?: ReactNode;
+  /** a timed exam opens only when the server confirmed its start: waiting for it, or it could not be reached */
+  starting?: boolean;
+  startFailed?: boolean;
+  /** the answers of the sitting before, not sent yet or just sent; nothing starts while they wait */
+  unsent?: ReactNode;
+  unsentWaits?: boolean;
   onStart: () => void;
 }) {
   const isExam = type === "EXAM";
@@ -511,9 +543,9 @@ function StartScreen({
         <span className={`text-xs font-bold px-3 py-1 rounded-full ${isExam ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400" : "bg-astral/10 text-astral"}`}>
           {isExam ? t('quiz.typeExam') : t('quiz.typeQuizShort')}
         </span>
-        <h1 className="text-xl font-bold text-foreground mt-3 leading-snug">{title}</h1>
+        <h1 className="text-xl font-bold text-foreground mt-3 leading-snug"><span dir="auto">{title}</span></h1>
         {description && (
-          <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{description}</p>
+          <p className="text-sm text-muted-foreground mt-2 leading-relaxed"><span dir="auto">{description}</span></p>
         )}
       </div>
 
@@ -558,12 +590,15 @@ function StartScreen({
 
       {blocked && lastAttempt && !refusal && <p className="text-xs text-muted-foreground">{t('quiz.blocked.attemptsUsedUp')}</p>}
       {refusal && <p data-start-refused role="alert" className="text-sm font-semibold text-[var(--status-bad)]">{refusal}</p>}
+      {startFailed && !refusal && <p data-start-failed role="alert" className="text-sm font-semibold text-[var(--status-bad)]">{t('quiz.startFailed')}</p>}
+      {unsent && <div className="w-full rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-foreground">{unsent}</div>}
       {notice ?? <button
         onClick={onStart}
-        disabled={blocked || !!refusal}
+        aria-busy={starting}
+        disabled={blocked || !!refusal || starting || unsentWaits}
         className="w-full py-3.5 rounded-xl bg-atlantic text-concrete-white font-bold text-base hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20 disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {lastAttempt ? t('quiz.last.again') : t('quiz.start')}
+        {starting ? t('quiz.starting') : startFailed ? t('quiz.startAgain') : lastAttempt ? t('quiz.last.again') : t('quiz.start')}
       </button>}
     </div>
   );
@@ -647,6 +682,11 @@ function refusalOf(res: unknown): { code: string | null; detail: string } | null
   return { code: typeof data.code === "string" ? data.code : null, detail: typeof data.detail === "string" ? data.detail : "" };
 }
 
+/** How long a timed exam waits for the answer to its start before it offers to try again (the server keeps the same start). */
+const NO_QUESTIONS: Question[] = [];
+const START_WAIT_MS = 20_000;
+const timedOut = () => new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), START_WAIT_MS));
+
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function AssessmentPage() {
@@ -688,6 +728,12 @@ export default function AssessmentPage() {
   // Speaking recordings sent with an earlier sitting on this page: they never answer the next one (lib/assessment.ts).
   const [sentRecordings, setSentRecordings] = useState<number[]>([]);
   const [goOnWithout, setGoOnWithout] = useState(false);
+  // A timed exam: its questions come with the start answer (the server sends none before), and the exam opens only then.
+  // They stay for the review after the submit, when the server sends none again. Any other exam uses its own.
+  const [sittingQuestions, setSittingQuestions] = useState<Question[] | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startFailed, setStartFailed] = useState(false);
+  const examQuestions = sittingQuestions ?? assessment?.questions ?? NO_QUESTIONS;
   // v2 only: the course tree names the exam's unit (Exam board chip and breadcrumb); the course page's call, cached
   const { data: tree } = useGetCourseTreeQuery(cId, { skip: !v2 || !assessment });
   const unitNode = tree && assessment ? unitOfLeaf(tree, "assessment", assessment.id) : null;
@@ -695,6 +741,8 @@ export default function AssessmentPage() {
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
   const [serverClock, setServerClock] = useState<ServerClock | null>(null);
   const startToken = useRef(0);
+  // the start call of this sitting: resolves to whether the server confirmed it
+  const startCall = useRef<Promise<boolean> | null>(null);
   // The saved copy of this start's answers (lib/examDraft.ts): known once the server start answers.
   const [draftKey, setDraftKey] = useState<string | null>(null);
   // The server's started_at of the sitting being answered: sent with the submit so the server can tell a repeat of
@@ -707,6 +755,11 @@ export default function AssessmentPage() {
   );
 
   const finalDuration = useRef<number | null>(null);
+  // This sitting's name in every submit of it: the server knows a repeat by it when it has no start on record.
+  const sitting = useRef<{ scope: DraftScope; key: SittingKey } | null>(null);
+  const agreeOnKey = useCallback(() => {
+    if (sitting.current) sitting.current.key = agreeSittingKey(sitting.current.scope, sitting.current.key);
+  }, []);
   const handleSubmit = useCallback(async () => {
     if (submitting) return;
     setSubmitError(null);
@@ -722,25 +775,35 @@ export default function AssessmentPage() {
         ...(ans.recordingId !== undefined ? { recording_id: ans.recordingId } : {}),
       };
     }
+    agreeOnKey();
+    if (sitting.current) sentSittingKey(sitting.current.scope, sitting.current.key);
+    const body: UnsentSubmit = {
+      duration_seconds: duration, answers: payload,
+      ...(startedAt ? { started_at: startedAt } : {}),
+      ...(sitting.current ? { sitting_key: sitting.current.key.key } : {}),
+    };
+    // The time is up: these answers are final. Kept until the server took or refused them, also over a reload.
+    const scope = sitting.current?.scope;
+    if (expired && scope) keepUnsent(scope, body);
     try {
       // The server grades and returns the review; nothing is graded in the browser.
-      const res = await submitAssessment({
-        courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload,
-        ...(startedAt ? { started_at: startedAt } : {}),
-      }).unwrap();
+      const send = (b: UnsentSubmit) => submitAssessment({ courseId: cId, assessmentId: aId, ...b }).unwrap();
+      const res = await (expired ? sendFinal(scope, body, send) : send(body));
+      if (scope) dropUnsent(scope, body);
       if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
       setDraftKey(null);
       setSendFail(null);
       setResult(res);
-      const named = (assessment?.questions ?? []).map((q) => q.speaking?.latest_recording_id);
+      const named = examQuestions.map((q) => q.speaking?.latest_recording_id);
       setSentRecordings((prev) => [...prev, ...[...named, ...Object.values(answers).map((a) => a.recordingId)].filter((id) => id != null)]);
       setPhase("submitted");
     } catch (error) {
+      if (scope && settles(error)) dropUnsent(scope, body);
       setSendFail((before) => sendProblem(error, before, expired));
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, expired, startTime, answers, assessment, draftKey, startedAt, submitAssessment, cId, aId]);
+  }, [submitting, expired, startTime, answers, examQuestions, draftKey, startedAt, submitAssessment, cId, aId, agreeOnKey]);
   const submitNow = useRef(handleSubmit);
   useEffect(() => { submitNow.current = handleSubmit; });
 
@@ -750,6 +813,12 @@ export default function AssessmentPage() {
     if (phase !== "active" || !draftKey) return;
     saveExamDraft(draftKey, { answers, marked });
   }, [phase, draftKey, answers, marked]);
+
+  // Answers of an earlier visit whose time ended before they reached the server: sent first, before a new start.
+  const sendUnsent = useCallback((body: UnsentSubmit) => submitAssessment({ courseId: cId, assessmentId: aId, ...body }).unwrap(), [submitAssessment, cId, aId]);
+  const unsent = useUnsentSubmit({ userId: me?.id ?? storedUserId() ?? "", courseId: cId, assessmentId: aId },
+    phase === "start" && !starting && configReady && !isLoading, sendUnsent);
+  const unsentWaits = unsent?.kind === "sending" || unsent?.kind === "retrying";
 
   // Timer expiry force-submits regardless of completion, as a timer callback (next tick), not synchronously inside the
   // effect; handleSubmit's own `submitting` guard prevents a double submit. When it fails, the wait before the next try
@@ -763,7 +832,11 @@ export default function AssessmentPage() {
 
   function handleStart() {
     if (!configReady) return;
-    setPhase("active");
+    if (starting || unsentWaits) return;
+    const waits = !!timeLimitSeconds;   // opened by openSitting, once the server confirmed the start
+    setStarting(waits);
+    setStartFailed(false);
+    if (!waits) setPhase("active");
     setCurrentIdx(0);
     setAnswers({});
     setMarked({});
@@ -771,8 +844,16 @@ export default function AssessmentPage() {
     setSubmitError(null);
     setStartTime(Date.now());
     finalDuration.current = null;
-    // Server start record (the server enforces the time limit from it). Fire-and-forget: the page does not wait
-    // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour).
+    const scope = { userId: me?.id ?? storedUserId() ?? "", courseId: cId, assessmentId: aId };
+    sitting.current = { scope, key: openSittingKey(scope) };
+    setTimeout(agreeOnKey, 1000);   // another tab that started in the same moment has stored its key by now
+    startCall.current = openSitting(waits);
+  }
+
+  function openSitting(waits = false): Promise<boolean> {
+    // Server start record (the server enforces the time limit from it). A timed exam opens only when it is confirmed
+    // (`waits`: its questions come with the answer; without one the student can try again). An exam without a time limit
+    // does not wait for it and a failure changes nothing on screen; only a Speaking recording waits for it (confirmStart).
     // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
     // SEC-3b: once it answers, the visible clock counts down to the server's started_at + time limit (a reload
     // resumes the same start, so the clock resumes too). No answer / no deadline: the local countdown stays.
@@ -786,8 +867,10 @@ export default function AssessmentPage() {
     setStartedAt(null);
     setStartRefusal(null);
     const userId = me?.id ?? storedUserId();
-    void Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
-      if (token !== startToken.current) return;   // a newer start (or retry) owns the clock
+    const call = Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId }));
+    return (waits ? Promise.race([call, timedOut()]) : call).then((res) => {
+      if (token !== startToken.current) return false;   // a newer start (or retry) owns the clock
+      setStarting(false);
       const refused = refusalOf(res);
       if (refused) {
         // The server will not take answers for this sitting: back to the start screen with its reason, nothing typed is kept.
@@ -797,12 +880,22 @@ export default function AssessmentPage() {
         setSubmitError(null);
         setServerClock(null);
         setStartRefusal({ code: refused.code, detail: refused.detail || t('quiz.blocked.refused') });
-        return;
+        return false;
       }
       const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
+      if (waits) {
+        if (!data?.started_at) {
+          setStartFailed(true);
+          return false;
+        }
+        setSittingQuestions(data.questions ?? null);
+        setStartTime(Date.now());
+        setPhase("active");
+      }
       setStartedAt(data && typeof data.started_at === "string" && data.started_at ? data.started_at : null);
       if (data && typeof data.started_at === "string" && data.started_at && userId != null) {
         const scope = { userId, courseId: cId, assessmentId: aId };
+        if (sitting.current) sitting.current.key = confirmSittingKey(sitting.current.scope, sitting.current.key, data.started_at);
         const key = examDraftKey(scope, data.started_at);
         pruneExamDrafts(scope, key);
         const saved = loadExamDraft(key);
@@ -814,7 +907,16 @@ export default function AssessmentPage() {
         setDraftKey(key);
       }
       setServerClock(serverClockFrom(data, performance.now()));
+      return !!data?.started_at;
     });
+  }
+
+  /** Before a recording is sent: the server counts only recordings made after the sitting's start, so wait for the start
+   *  call, and make it again if it failed (the server returns the open start, it never opens a second one). */
+  async function confirmStart(): Promise<boolean> {
+    if (await startCall.current) return true;
+    startCall.current = openSitting();
+    return startCall.current;
   }
 
   const handlePaused = useCallback((id: number, on: boolean) => {
@@ -823,6 +925,7 @@ export default function AssessmentPage() {
 
   function handleRetry() {
     setGoOnWithout(false);
+    setSittingQuestions(null);
     setDraftKey(null);
     setStartedAt(null);
     setResult(null);
@@ -855,7 +958,7 @@ export default function AssessmentPage() {
       void handleSubmit();   // nothing can be answered any more: send what there is
       return;
     }
-    const questions = withoutSent(assessment?.questions ?? [], sentRecordings);
+    const questions = withoutSent(examQuestions, sentRecordings);
     const unansweredNums = questions
       .map((q, i) => ({ q, i }))
       .filter(({ q }) => !isQuestionAnswered(q, answers[q.id]) && !canSubmitWithout(q, paused[q.id] || !v2))
@@ -870,6 +973,11 @@ export default function AssessmentPage() {
     handleSubmit();
   }
 
+  // The exam is read again after a submit. When that read fails (network, server down) the exam already here stays, and
+  // so does the result: the marks are saved. Only a refusal (locked, expired, gone) closes the page, and never over the
+  // result just given.
+  const failed = isError && isRefusal(loadError) && !submitResult;
+
   const resending = expired && sendFail?.kind === "retry";
   const serverError = !sendFail || (submitting && !resending) ? null
     : resending ? t('quiz.sendRetrying')
@@ -880,11 +988,6 @@ export default function AssessmentPage() {
       </button>
     : serverError && sendFail?.kind === "refused" && sendFail.handedIn
       ? <Link to="/results" className="font-bold underline">{t('quiz.myResults')}</Link> : null;
-
-  // The exam is read again after a submit. When that read fails (network, server down) the exam already here stays, and
-  // so does the result: the marks are saved. Only a refusal (locked, expired, gone) closes the page, and never over the
-  // result just given.
-  const failed = isError && isRefusal(loadError) && !submitResult;
 
   if (isLoading && v2) {
     return (
@@ -943,7 +1046,9 @@ export default function AssessmentPage() {
 
   const result = finalResult(submitResult, assessment.last_attempt);
   const questions = phase === "submitted"
-    ? withReview(assessment.questions ?? [], result) : withoutSent(withReview(assessment.questions ?? [], result), sentRecordings);
+    ? withReview(examQuestions, result) : withoutSent(withReview(examQuestions, result), sentRecordings);
+  // before the start a timed exam has no questions here, only their number
+  const questionCount = questions.length || (assessment.question_count ?? 0);
   const correct = result?.score ?? 0;
   const total = result?.total_scoreable ?? 0;
   const rewriteCount = questions.filter((q) => q.question_type === "SHORT_ANSWER").length;
@@ -954,7 +1059,7 @@ export default function AssessmentPage() {
   // Only the redesigned screens can draw a Speaking question. The current ones are shown when ui_v2 is off, and also when
   // the config request failed (lib/uiVersion.ts): such an exam could be started but never answered or submitted, with its
   // timer running. So it is not started at all; one that is already running may be finished without the recorder.
-  const speakingNotice = configReady && !v2 && !goOnWithout && questions.some((q) => q.question_type === "SPEAKING")
+  const speakingNotice = configReady && !v2 && !goOnWithout && (assessment.has_speaking ?? questions.some((q) => q.question_type === "SPEAKING"))
     ? <SpeakingBlocked courseId={cId} onContinue={assessment.availability?.can_resume ? () => { setGoOnWithout(true); handleStart(); } : undefined} />
     : null;
 
@@ -978,7 +1083,7 @@ export default function AssessmentPage() {
               title={assessment.title}
               description={assessment.description || undefined}
               isExam={isExam}
-              questionCount={questions.length}
+              questionCount={questionCount}
               timeLimit={assessment.time_limit}
               unit={unitTitle}
               maxAttempts={assessment.max_attempts}
@@ -989,6 +1094,10 @@ export default function AssessmentPage() {
               refusal={startRefusal?.detail}
               lastAttempt={assessment.last_attempt}
               attemptsLeft={assessment.availability?.attempts_left}
+              starting={starting}
+              startFailed={startFailed}
+              unsent={unsent ? <UnsentNote unsent={unsent} /> : null}
+              unsentWaits={unsentWaits}
               onStart={handleStart}
             />
           )}
@@ -1006,6 +1115,7 @@ export default function AssessmentPage() {
               onMark={handleToggleMark}
               onPaused={handlePaused}
               sittingStart={startedAt}
+              confirmStart={confirmStart}
               onTrySubmit={handleTrySubmit}
               submitError={submitError}
               locked={expired}
@@ -1037,6 +1147,9 @@ export default function AssessmentPage() {
                   </p>
                 )}
               />
+              {result?.details_hidden ? (
+                <DetailsHidden openAt={result.details_open_at} className="mx-auto w-full max-w-[560px] text-ui-ink-soft" />
+              ) : (
               <section className="mx-auto flex w-full max-w-3xl flex-col gap-4" aria-labelledby="exam-review">
                 <h2 id="exam-review" className="m-0 flex items-center gap-2 font-ui-display text-[18px] font-bold text-ui-ink">
                   <ClipboardList className="h-5 w-5 text-ui-accent-ink" /> {t('quiz.reviewAnswers')}
@@ -1055,6 +1168,7 @@ export default function AssessmentPage() {
                   />
                 ))}
               </section>
+              )}
             </>
           )}
         </div>
@@ -1075,10 +1189,10 @@ export default function AssessmentPage() {
         </Link>
         <span className="opacity-40">/</span>
         <Link to={`/courses/${cId}`} className="hover:text-gold transition-colors duration-150 cursor-pointer truncate max-w-40">
-          {course?.title ?? "..."}
+          <span dir="auto">{course?.title ?? "..."}</span>
         </Link>
         <span className="opacity-40">/</span>
-        <span className="text-foreground font-medium truncate max-w-48">{assessment.title}</span>
+        <span className="text-foreground font-medium truncate max-w-48"><span dir="auto">{assessment.title}</span></span>
       </nav>
 
       {/* START */}
@@ -1087,13 +1201,17 @@ export default function AssessmentPage() {
           title={assessment.title}
           description={assessment.description || undefined}
           type={assessment.assessment_type}
-          questionCount={questions.length}
+          questionCount={questionCount}
           timeLimit={assessment.time_limit}
           lastAttempt={assessment.last_attempt}
           attemptsLeft={assessment.availability?.attempts_left}
           blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start && !assessment.availability.can_resume}
           refusal={startRefusal?.detail}
           notice={speakingNotice}
+          starting={starting}
+          startFailed={startFailed}
+          unsent={unsent ? <UnsentNote unsent={unsent} /> : null}
+          unsentWaits={unsentWaits}
           onStart={handleStart}
         />
       )}
@@ -1116,6 +1234,9 @@ export default function AssessmentPage() {
             courseId={cId}
             onRetry={handleRetry}
           />
+          {result?.details_hidden ? (
+            <DetailsHidden openAt={result.details_open_at} className="mt-8 max-w-2xl mx-auto text-muted-foreground" />
+          ) : (
           <div className="mt-8 space-y-4 max-w-2xl mx-auto">
             <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
               <ClipboardList className="w-4 h-4 text-gold" /> {t('quiz.reviewAnswers')}
@@ -1133,6 +1254,7 @@ export default function AssessmentPage() {
               />
             ))}
           </div>
+          )}
         </>
       )}
 
@@ -1206,7 +1328,7 @@ export default function AssessmentPage() {
             <div className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm border-b border-border pb-3 pt-1 -mx-1 px-1">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <p className="font-bold text-foreground text-sm line-clamp-1">{assessment.title}</p>
+                  <p className="font-bold text-foreground text-sm line-clamp-1"><span dir="auto">{assessment.title}</span></p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {t('quiz.answeredOf', { count: answeredCount, total: questions.length })}
                   </p>

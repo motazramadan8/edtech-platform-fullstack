@@ -160,6 +160,11 @@ It refuses before any push what the guard would refuse:
 that the components already use (`bg-atlantic`, `text-gold`, …). Token names are historical (Captain
 English palette); they are now *roles* (primary/secondary/accent), not brand-specific colours.
 
+**Page background (optional).** The redesigned screens (`ui_v2`, `staff_ui_v2`) tint the page with 7% of the primary and
+selected items with 10%, so a red primary gives a pink page. `brand.colors.surfaces.{page, soft}` (hex) replace those
+two in light mode, in both apps. Unset, nothing is written and the tints stay as they were; dark mode never changes.
+The build stops when body text would fall under 4.5:1 on one of them.
+
 ## 4. What is configurable vs. client-specific code
 
 | Configurable now | Still code (documented limitation) |

@@ -117,6 +117,10 @@ export interface PronunciationGuide {
   audio_url: string | null; audio_seconds: number | null; updated_at: string | null;
 }
 
+/** GET dashboard/speaking/locales/: the languages a question can be assessed in (the reviewer service's list, native names). */
+export interface SpeakingLocale { code: string; native_name: string; label: string }
+export interface SpeakingLocales { default: string; results: SpeakingLocale[] }
+
 export const speakingApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     getPronunciationGuide: build.query<PronunciationGuide, number>({
@@ -156,6 +160,9 @@ export const speakingApi = baseApi.injectEndpoints({
       query: ({ userId, minutes }) => ({ url: `dashboard/speaking/students/${userId}/limit/`, method: "PUT", body: { minutes } }),
       invalidatesTags: ["Speaking"],
     }),
+    getSpeakingLocales: build.query<SpeakingLocales, void>({
+      query: () => "dashboard/speaking/locales/",
+    }),
     getSpeakingPacks: build.query<{ results: SpeakingPack[] }, void>({
       query: () => "dashboard/speaking/packs/",
     }),
@@ -175,7 +182,7 @@ export const speakingApi = baseApi.injectEndpoints({
 
 export const {
   useGetSpeakingSettingsQuery, useUpdateSpeakingSettingsMutation, useGetSpeakingPoolQuery, useListSpeakingStudentsQuery,
-  useSetSpeakingStudentLimitMutation, useGetSpeakingPacksQuery, useListSpeakingExtraRequestsQuery,
+  useSetSpeakingStudentLimitMutation, useGetSpeakingPacksQuery, useGetSpeakingLocalesQuery, useListSpeakingExtraRequestsQuery,
   useCreateSpeakingExtraRequestMutation, useGetSpeakingEstimateQuery,
   useGetPronunciationGuideQuery, useSavePronunciationGuideMutation, useUploadGuideAudioMutation, useDeleteGuideAudioMutation,
 } = speakingApi;

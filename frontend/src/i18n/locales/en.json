@@ -560,7 +560,7 @@
     "adblockStep2": "Turn it off for this site (in Brave: lower the Shields for this site).",
     "adblockStep3": "Come back here and press “Check again”.",
     "adblockTitle": "Please turn off your ad blocker",
-    "blurBody": "Lecture content is hidden while this window isn't active. Click here to continue.",
+    "blurBody": "The content is hidden while you are away from this page. Click here to continue.",
     "blurTitle": "Content hidden",
     "checkAgain": "Check again",
     "continue": "Continue watching",
@@ -649,6 +649,19 @@
     "score": "Score: {{awarded}} / {{total}}",
     "scoreNote": " (out of {{total}} — written questions are marked manually)",
     "sendFailed": "Your answers couldn't be sent. Check your connection and try again.",
+    "unsent": {
+      "sending": "Sending your answers from last time. One moment.",
+      "retrying": "Your answers from last time couldn't be sent. We keep trying: do not close this page.",
+      "sent": "Your answers from last time have been handed in.",
+      "refused": "Your answers from last time were not accepted.",
+      "held": "Your answers from last time can't be handed in right now. They are still saved on this device.",
+      "elsewhere": {
+        "retrying": "The answers of a test whose time ended have not arrived yet. We keep sending them.",
+        "sent": "The answers of the test whose time ended have been handed in.",
+        "refused": "The answers of a test whose time ended were not accepted.",
+        "open": "Open the test"
+      }
+    },
     "sendRetrying": "Your answers couldn't be sent. We keep trying: do not close this page.",
     "sendNow": "Send now",
     "sendingNow": "Sending…",
@@ -663,6 +676,9 @@
     "unansweredTitle": "Unanswered questions",
     "unmark": "Remove review mark",
     "startExam": "Start the exam",
+    "starting": "Starting…",
+    "startFailed": "The test couldn't be started. Check your connection and try again.",
+    "startAgain": "Try again",
     "duration": "Duration",
     "minutesShort": "{{count}} min",
     "attemptsUnit_zero": "attempts",
@@ -841,6 +857,8 @@
     }
   },
   "results": {
+    "detailsOpenOn": "Answer details open on {{date}}. Until then only the grade shows.",
+    "detailsOnRelease": "Answer details open when the teacher shows them. Until then only the grade shows.",
     "allResults": "All exams and quizzes",
     "answersHidden": "Correct answers are hidden for this exam.",
     "autoGraded": "Auto-graded",
@@ -954,6 +972,7 @@
     "breadcrumb": "You are here"
   },
   "speaking": {
+    "resultLater": "Your recording arrived and was marked. The result shows together with the answer details.",
     "badge": "AI Speaking Reviewer",
     "record": "Record",
     "stop": "Stop recording",
@@ -978,6 +997,7 @@
     "skipNext": "Skip to next question",
     "recordingDisabled": "Recording is disabled until renewal.",
     "status": {
+      "saved": "Recorded",
       "recording": "Recording",
       "review": "Under review",
       "result": "Result",

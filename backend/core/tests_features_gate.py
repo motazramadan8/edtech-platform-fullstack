@@ -17,8 +17,8 @@ from core.tests_features import NOW, SLUG, _FeaturesBase
 
 DAY = 86400
 KEY = 'exams'   # the first gated module (flags PR 5); its catalog entry is patched per test
-# a release that gates nothing (flags PR 5, 6 and 7 gate these three)
-NONE = {'exams': None, 'online_sales': None, 'student_tracking': None}
+# a release that gates nothing (flags PR 5, 6 and 7 gate the first three; ai_speaking came with v1.4.0)
+NONE = {'exams': None, 'online_sales': None, 'student_tracking': None, 'ai_speaking': None}
 
 
 def _catalog_with(**gated):
@@ -134,7 +134,7 @@ class FeaturesGateCommandTests(_GateBase):
 
     def test_floor_is_the_first_gating_release(self):
         with mock.patch.object(cmd, 'CATALOG', _catalog_with(exams='v1.10.0', reports='v1.9.0', online_sales='v1.11.0',
-                                                          student_tracking='v1.12.0')):
+                                                          student_tracking='v1.12.0', ai_speaking='v1.13.0')):
             self.assertEqual(cmd.features_floor(), 'v1.9.0')
         with mock.patch.object(cmd, 'CATALOG', _catalog_with(**NONE)):
             self.assertEqual(cmd.features_floor(), '')   # a release that gates nothing
@@ -203,8 +203,9 @@ class ModuleHasDataTests(_GateBase):
 
 
 class ReleaseGatesTests(_GateBase):
-    def test_this_release_gates_exams_online_sales_and_student_tracking_only(self):
+    def test_which_release_gates_which_module(self):
         # Flags PR 5 gates exams, PR 6 online_sales, PR 7 student_tracking; the gate itself shipped in an earlier
-        # release (§5.1 step 1).
+        # release (§5.1 step 1). ai_speaking is new with v1.4.0, not taken away: a server without its data passes.
         self.assertEqual({k: f.gated_since for k, f in features.CATALOG.items() if f.gated_since},
-                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0', 'student_tracking': 'v1.3.0'})
+                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0', 'student_tracking': 'v1.3.0', 'ai_speaking': 'v1.4.0'})
+        self.assertEqual(self.gate('v1.3.1')[0], 0)
