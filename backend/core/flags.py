@@ -69,7 +69,7 @@ _FLAGS = (
          'Correct pronunciation and rhythm on Speaking questions: the teacher records the sentence, marks pauses and '
          'links, and notes how a word is said. Off (default): the guide API answers 404 and nothing is shown. Needs '
          'the signed feature ai_speaking.',
-         default=False, apps=('backend',)),
+         default=False, apps=('backend', 'dashboard')),
     Flag('course_access_duration',
          'Time-limited course access (N days from approval, or a fixed end date) with staff extension and renewal. '
          'Off (default): every enrollment is lifetime, the duration fields and extend action are not offered.',

@@ -70,6 +70,10 @@ export const libraryApi = baseApi.injectEndpoints({
       query: (params) => ({ url: "dashboard/library/questions/", params }),
       providesTags: ["Question"],
     }),
+    getQuestion: build.query<BankQuestion, number>({
+      query: (id) => `dashboard/library/questions/${id}/`,
+      providesTags: ["Question"],
+    }),
     saveQuestion: build.mutation<BankQuestion, { id?: number; body: Record<string, unknown> }>({
       query: ({ id, body }) => ({
         url: id ? `dashboard/library/questions/${id}/` : "dashboard/library/questions/",
@@ -122,7 +126,7 @@ export const {
   useGetUsagesQuery,
   useGetCourseTreeQuery, useAddPlacementMutation, useMovePlacementMutation, useRemovePlacementMutation,
   useReorderPlacementsMutation, useListQuestionsQuery, useSaveQuestionMutation, useDeleteQuestionMutation,
-  useListTopicsQuery, useCreateTopicMutation, useGetAssessmentQuery, useReleaseAssessmentDetailsMutation, useAddAssessmentQuestionMutation,
+  useListTopicsQuery, useCreateTopicMutation, useGetQuestionQuery, useGetAssessmentQuery, useAddAssessmentQuestionMutation, useReleaseAssessmentDetailsMutation,
   useUpdateAssessmentQuestionMutation, useRemoveAssessmentQuestionMutation, useReorderAssessmentQuestionsMutation,
 } = libraryApi;
 

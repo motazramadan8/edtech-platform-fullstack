@@ -1679,6 +1679,22 @@ export const SCREENS = {
     },
     // AI Speaking Reviewer (ai_speaking on): screen 56, the Speaking question in the editor (a new question: type
     // Speaking, the board's text and 3 attempts), screen 57, screen 58 (the request dialog, the 5,000 pack picked), screen 59
+    // correct pronunciation and rhythm (board 66; flag pronunciation_reference): the question's own page, one word open
+    speakingGuide: {
+      path: '/question-bank/speaking/91', ready: '[data-guide-rhythm] [data-word]', widths: [390, 1440],
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API,
+        ['GET', /^\/api\/client-config\/$/, clientConfigWith({ ...FLAGS, pronunciation_reference: true })],
+        ['GET', /^\/api\/dashboard\/library\/questions\/91\/$/, { ...bankQuestion(91, 'SPEAKING', 'اقرا الجملة دي بصوت عالي', { choices: [], default_marks: '10.00', topic_name: 'نطق 1' }),
+          speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3,
+            criteria_points: { accuracy: '4', fluency: '3', completeness: '3' }, seconds_per_attempt: 30 } }],
+        ['GET', /^\/api\/dashboard\/speaking\/questions\/91\/guide\/$/, {
+          words: 'I would like to book a table for two, please.'.split(' '), show_when: 'BEFORE', stale: false, audio_stale: false,
+          rhythm: { marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+            notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }], count_in_fluency: true },
+          audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, updated_at: NOW,
+        }]],
+      before: { script: `() => document.querySelectorAll('[data-guide-rhythm] [data-word]')[6].click()`, ready: '[data-note-editor]' },
+    },
     speakingQuestion: {
       path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
       fixtures: [...SPEAKING_ON, ...SPEAKING_API],
