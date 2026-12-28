@@ -406,6 +406,7 @@ const courseTree = {
 // Staff home (the overview endpoint): what it answers an owner, every block. Times are relative to the run so
 // the feed reads "minutes ago"; the trend is the 14 completed days before the run.
 const ago = (minutes) => new Date(clockNow() - minutes * 60_000).toISOString()
+const ahead = (days) => new Date(clockNow() + days * 86_400_000).toISOString()
 const day = (back) => new Date(clockNow() - back * 86_400_000).toISOString().slice(0, 10)
 const staffOverview = {
   attention: {
@@ -683,6 +684,7 @@ const libraryLists = {
   documents: [1, 2].map((n) => libBase(20 + n, `Fixture worksheet ${n}`, { file_url: null, file_size: 120000, content_type: 'application/pdf' })),
   assessments: [1, 2, 3].map((n) => libBase(30 + n, n === 3 ? 'Fixture unit 1 exam' : `Fixture Quiz ${n}`, {
     assessment_type: n === 3 ? 'EXAM' : 'QUIZ', time_limit: 30, reveal_answers: 'AFTER_SUBMIT', question_count: 10, total_marks: '20.00', attempt_count: 12,
+    ...(n === 3 ? { results_detail: 'AFTER_DATE', results_detail_at: ahead(3), results_released_at: null, details_hidden: true } : {}),
   })),
 }
 
@@ -1101,6 +1103,18 @@ export const SCREENS = {
         ready: '[data-screen="results-v2"] [data-outcome]',
       },
     },
+    // the exam's answer details open later: the grade and the date only (backend courses/results_detail.py)
+    'results-hidden': {
+      path: '/results', ready: '[data-screen="results-v2"] [data-attempt]',
+      fixtures: [['GET', /^\/api\/students\/me\/results\/(\d+)\/$/, (m) => ({
+        ...result(Number(m[1]), 'Fixture Quiz 1', 85, 'REVIEWED'), teacher_feedback: '', details_hidden: true, details_open_at: ahead(3), records: [],
+        summary: { marks_awarded: '17', total_marks: '20', pending_count: 0, pct: 85 },
+      })]],
+      before: {
+        script: `() => document.querySelector('[data-screen="results-v2"] [data-attempt="2"] button')?.click()`,
+        ready: '[data-screen="results-v2"] [data-details-hidden]',
+      },
+    },
     // a student with no results yet: no average or best tile, empty lists
     'results-empty': {
       path: '/results',
@@ -1391,6 +1405,22 @@ export const SCREENS = {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
+    },
+    // the edit dialog of an exam whose answer details wait for a date: the setting, the date and "show now"
+    libraryResultsDetail: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => {
+          document.querySelector('[data-screen="library-v2"] [role="tab"]:nth-child(4)').click()
+          const id = setInterval(() => {
+            const row = [...document.querySelectorAll('[data-screen="library-v2"] table tbody tr')].find((r) => r.textContent.includes('Fixture unit 1 exam'))
+            const edit = row?.querySelector('svg.lucide-pencil')?.closest('button')
+            if (edit) { clearInterval(id); edit.click() }
+          }, 50)
+        }`,
+        ready: '[data-overlay-layer] [data-results-detail] input[type="datetime-local"]',
+      },
     },
     // "used in N" opened on the first lecture: course › unit rows, open links, remove-from-here (owner demo feedback)
     libraryUsedIn: {
