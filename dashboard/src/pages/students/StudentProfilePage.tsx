@@ -302,7 +302,7 @@ function ExamsTab({ p }: { p: StudentProfile }) {
                     </td>
                     <td style={{ padding: "10px" }}>{pctBadge(a.grade_pct)}</td>
                     <td style={{ padding: "10px" }}>{reviewStatusBadge(a.review_status)}</td>
-                    <td style={{ padding: "10px", textAlign: "end" }}>
+                    <td style={{ padding: "10px", textAlign: "start" }}>
                       {canReview && (
                         <WriteAction when={a.review_status === "PENDING" && !!p.permissions.grade}><Link to={`/exams/review/${p.user_id}?attempt=${a.id}`} style={{ color: "var(--blue-400)", fontSize: 12 }}>
                           {a.review_status === "PENDING" && p.permissions.grade ? t("studentProfile.grade_action") : t("studentProfile.viewAnswers")}

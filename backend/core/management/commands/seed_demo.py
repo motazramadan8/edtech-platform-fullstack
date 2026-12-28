@@ -47,7 +47,7 @@ from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.db.models import ProtectedError
+from django.db.models import F, ProtectedError
 from django.db.models import Q as Qx
 from django.utils import timezone
 
@@ -278,6 +278,17 @@ SPEAKING_GUIDE = {   # words: Practising 0 … day 3, makes 4, you 5 … confide
     'notes': [{'index': 8, 'hint': 'KON-fi-dent', 'ipa': 'ˈkɒn.fɪ.dənt', 'syllables': ['con', 'fi', 'dent'], 'stress': 0}],
     'count_in_fluency': False,
 }
+# The same exam carries one question per language so every language state shows (en-US above, then these).
+SPEAKING_EXTRA_Q = [
+    {'text': 'Read aloud (British English): the weather in London is rather changeable today.',
+     'config': {'reference_text': 'The weather in London is rather changeable today.', 'language': 'en-GB',
+                'max_recording_seconds': 20, 'max_attempts': 2,
+                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
+    {'text': 'Lisez à voix haute : je voudrais un café et un croissant, s\'il vous plaît.',
+     'config': {'reference_text': 'Je voudrais un café et un croissant, s\'il vous plaît.', 'language': 'fr-FR',
+                'max_recording_seconds': 20, 'max_attempts': 2,
+                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
+]
 SPEAKING_RESULTS = {
     'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
              'transcript': 'Practising English every day makes you a more confident speaker.',
@@ -741,12 +752,17 @@ class Command(BaseCommand):
         return q
 
     def _exam_rules(self):
-        """The grammar final exam shows the optional rules: a pass mark and a close date a few days ahead."""
+        """The two final exams show the optional rules: a pass mark, a close date and answer details that open later."""
         from courses.models import Assessment
         closes = (timezone.localtime(self.now) + timedelta(days=5)).replace(hour=20, minute=0, second=0, microsecond=0)
         exam = self.tracked(Assessment, title=COURSES[0]['final_exam'][0])
         if exam is not None:
             Assessment.objects.filter(pk=exam.pk).update(pass_mark_pct=50, closes_at=closes)
+        # the writing exam hides its answer details for three days (courses.results_detail): the grade only until then
+        writing = self.tracked(Assessment, title=COURSES[1]['final_exam'][0])
+        if writing is not None:
+            Assessment.objects.filter(pk=writing.pk).update(
+                results_detail='AFTER_DATE', results_detail_at=closes - timedelta(days=2))
 
     # ── students ─────────────────────────────────────────────────────────────
     def _names(self, gender):
@@ -1276,6 +1292,25 @@ class Command(BaseCommand):
             User.objects.filter(pk=user.pk).update(last_login=start)
             self.stats['sessions'] += 1
 
+    def _minutes_this_week(self, user):
+        """Study minutes in the calendar week of the real clock (it starts on Monday): a run early on a Monday would
+        leave "this week" and the weekly goal at 0."""
+        from courses.models import StudyDay
+        from courses.progress import study_minutes, week_bounds
+        from tracking.models import BehaviorSession
+        now = max(timezone.now(), self.now)
+        monday, sunday = week_bounds(timezone.localtime(now).date())
+        if not study_minutes(user, monday, sunday):
+            StudyDay.objects.update_or_create(user=user, date=timezone.localtime(now).date(), defaults={'seconds': 900})
+        start = timezone.make_aware(datetime.combine(monday, datetime.min.time()))
+        if not BehaviorSession.objects.filter(user=user, started_at__gte=start, ended_at__gt=F('started_at')).exists():
+            sess = BehaviorSession.objects.create(user=user, session_id=f'demo-{user.pk}-{uuid.uuid4().hex[:10]}',
+                                                  user_agent=UAS[0], ip_address=self._ip(user))
+            # at least a minute long, also in the first minute of the week
+            BehaviorSession.objects.filter(pk=sess.pk).update(
+                started_at=start, ended_at=max(min(start + timedelta(minutes=25), now), start + timedelta(minutes=1)), page_views=2)
+            self.stats['sessions'] += 1
+
     def seed_showcase(self):
         """The main student (and so their parent): every student page has data, and each state is shown once."""
         from courses.models import AssessmentAttempt, LectureProgress, StudyDay, StudyGoal
@@ -1299,6 +1334,7 @@ class Command(BaseCommand):
             if back % 3 != 2:
                 day, _ = StudyDay.objects.get_or_create(user=me, date=today - timedelta(days=back), defaults={'seconds': 0})
                 StudyDay.objects.filter(pk=day.pk).update(seconds=max(day.seconds, 900 + 300 * (back % 4)))
+        self._minutes_this_week(me)
         # one written answer waiting for the teacher, and at least one result graded by a teacher
         enrolled = {c.pk: c for c, _ in self.enrolled[me.pk]}
         written = [(cid, o) for cid in enrolled for kind, o in self.syllabus[cid]
@@ -1400,6 +1436,12 @@ class Command(BaseCommand):
             for order, q in enumerate([*mcqs, question]):
                 AssessmentQuestion.objects.create(assessment=exam, question=q, order=order,
                                                   marks=Decimal('10') if q.pk == question.pk else Decimal('2'))
+        for order, spec in enumerate(SPEAKING_EXTRA_Q, start=10):   # one more question per language (en-GB, fr-FR)
+            extra = self.tracked(Question, text=spec['text']) or self.track(Question.objects.create(
+                question_type='SPEAKING', text=spec['text'], topic=topic, difficulty='MEDIUM', created_by=self.teachers[0]))
+            SpeakingConfig.objects.update_or_create(question=extra, defaults=spec['config'])
+            AssessmentQuestion.objects.get_or_create(assessment=exam, question=extra,
+                                                     defaults={'order': order, 'marks': Decimal('10')})
         course = self.tracked(Course, title=SPEAKING_COURSE['title'])
         if course is None:
             course = self.track(Course.objects.create(

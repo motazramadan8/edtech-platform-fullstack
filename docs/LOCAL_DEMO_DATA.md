@@ -20,7 +20,7 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   father fills the parent portal.
 - **Content:** 5 courses (paid with audience rules, paid, free, two short paid courses) with nested units, lectures
   (external video placeholders), PDFs, a topic-tagged question bank, quizzes and exams (pass mark and close date
-  on the final exam), chapters and in-video questions.
+  on the grammar final, answer details that open three days ahead on the writing exam), chapters and in-video questions.
 - **Activity, relative to now (60 days by default):** orders in every status with payment proofs (to review,
   rejected, accepted), enrollments (purchase, free, admin grant), carts, sessions and events (including rule
   violations), lecture progress and study days, attempts graded by teachers or waiting, in-video answers, staff
@@ -30,7 +30,7 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   (reference text, criteria points 4 / 3 / 3, three attempts) and two plain questions; six students enrolled, with
   recordings that are ready (results in the reviewer's own 0-100 shape, normalised by `normalize_result`: transcript,
   Arabic evaluation, word errors), pending and failed, four of them submitted with the exam (two wait for grading; one has no recording because the student's minutes ran out, so the teacher decides);
-  the speaking settings (20 minutes, usage page on, policy "teacher decides"). The rows exist always; the pages need
+  two more SPEAKING questions in the same exam (en-GB and fr-FR; the first is en-US) so every question language shows, and the speaking settings (20 minutes, usage page on, policy "teacher decides"). The rows exist always; the pages need
   the signed feature `ai_speaking` (with `exams`: `features_dev sign --enable exams,ai_speaking ...` as for the other
   features) and, for the minutes, packs and extra-minute requests that the reviewer service owns, the server env
   `SPEAKING_DEMO=1`. That switch is off by default, needs `DEBUG=True` and is ignored on a deployed stack

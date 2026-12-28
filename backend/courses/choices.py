@@ -11,6 +11,13 @@ DIFFICULTY_CHOICES = [
     ('HARD', 'صعب'),
 ]
 
+# When a student (and the parent) sees more than the grade of a submitted exam (courses.results_detail).
+RESULTS_DETAIL_CHOICES = [
+    ('IMMEDIATE', 'فور التسليم'),
+    ('AFTER_DATE', 'بعد موعد محدد'),
+    ('ON_RELEASE', 'عندما ينشرها المدرس'),
+]
+
 REVEAL_ANSWERS_CHOICES = [
     ('AFTER_SUBMIT', 'بعد التسليم'),
     ('NEVER', 'لا تظهر'),
