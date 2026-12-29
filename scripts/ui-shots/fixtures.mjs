@@ -913,6 +913,7 @@ const SPEAKING_API = [
     results: [speakingStudent(61, 'Fixture Student A', 20, 20), speakingStudent(62, 'Fixture Student B', 20, 20), speakingStudent(63, 'Fixture Student C', 30, 30), speakingStudent(64, 'Fixture Student D', 6, 20)],
   }],
   ['GET', /^\/api\/dashboard\/speaking\/extra-requests\/$/, { results: [{ id: '0b9d6e2a', ms: 300000000, status: 'pending', note: '', cycle_start: null, created_at: '2026-12-20T10:00:00Z', decided_at: null }] }],
+  ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, { results: [{ id: 'p1000', minutes: 1000, price_usd: '30.00' }, { id: 'p5000', minutes: 5000, price_usd: '150.00' }] }],
   ['GET', /^\/api\/dashboard\/speaking\/locales\/$/, { default: 'en-US', results: [
     ['en-US', 'English (US)', 'English (United States)'], ['en-GB', 'English (UK)', 'English (United Kingdom)'], ['fr-FR', 'Français', 'French (France)'],
     ['de-DE', 'Deutsch', 'German (Germany)'], ['es-ES', 'Español', 'Spanish (Spain)'], ['ar-EG', 'العربية (مصر)', 'Arabic (Egypt)'],

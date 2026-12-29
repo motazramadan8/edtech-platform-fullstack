@@ -30,7 +30,7 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
   const [error, setError] = useState<string | null>(null);
   const [creatingQuestion, setCreatingQuestion] = useState(false);
   const canCreateQuestion = useCanCreateBankQuestion();
-  const { data: bank, isFetching } = useListQuestionsQuery({ search: search || undefined, is_active: "true", page_size: 8 });
+  const { data: bank, isFetching } = useListQuestionsQuery({ search: search || undefined, is_active: "true", exclude_type: "SPEAKING", page_size: 8 });
   const [create, { isLoading: creating }] = useCreateStudioCheckpointMutation();
   const [update, { isLoading: updating }] = useUpdateStudioCheckpointMutation();
   const short = questionType === "SHORT_ANSWER";
