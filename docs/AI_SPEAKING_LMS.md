@@ -23,16 +23,17 @@ Not configured (either empty): student/staff speaking calls answer `503 {code: '
   `result` (scores, points per criterion, transcript, evaluation, word errors), `recording_seconds`, `exam_attempt`, `override_points`.
 - `SpeakingSettings` (one row): `default_student_minutes` (20), `show_usage_page`, `out_of_minutes_policy`
   (`remove_from_total` default, `zero`, `teacher_decides`).
-- The service sees only `student_ref = u<id>`, the audio, the reference text, the language and the criteria: never a name, phone or email.
+- Question language (owner, 23 Dec): the teacher picks it per question (`SpeakingConfig.language`, default `en-US`; no migration was needed, the column already existed). It is validated against the service's `GET /v1/locales` (`speaking/locales.py`: cached 5 min, last good list kept 7 days, a small built-in set when the service is unreachable or lacks the endpoint, so a teacher is never blocked; a code not on the list is 400) and sent with every recording as the multipart field `locale`. Staff list the options at `GET /api/dashboard/speaking/locales/` -> `{default, results: [{code, native_name, label}]}`; the student payload carries `language` and `language_name` (shown as a chip; text direction is RTL for ar/he/fa/ur).
+- The service sees only `student_ref = u<id>`, the audio, the reference text, the locale and the criteria: never a name, phone or email.
 
 ## Endpoints
 Student (approved student, course licence, exam visible and not locked):
-- `GET|POST /api/courses/<c>/assessments/<a>/speaking/<q>/recordings/` (POST multipart `audio`: **WAV only, 16 kHz mono PCM, <= 2 MiB** (the student app encodes it in the browser; no server transcoding), optional `attempt_no` to retry the same request safely): `201 {id, status, attempt_no, attempts_left}`;
+- `GET|POST /api/courses/<c>/assessments/<a>/speaking/<q>/recordings/` (POST multipart `audio`: **WAV only, 16 kHz mono PCM, <= 2 MiB** (the student app encodes it in the browser; no server transcoding), optional `take_id`, a random id per recording (`[A-Za-z0-9-]`, <= 64): the same id again is a resend and is never stored or charged twice, a new id is a new take. `attempt_no` does the same job only for an app that sends no `take_id`; `max_attempts` carries `latest_recording_id`): `201 {id, status, attempt_no, attempts_left}`;
   `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415 unsupported_audio`, `413 audio_too_large`, `400 bad_audio_format | recording_too_long` (duration is read from the WAV header). `attempt_no` counts inside the exam run, from 1, in requests and answers. Attempts, recordings and the exam answer are scoped per exam run: only recordings not yet tied to a submitted attempt and made since the open start can be chosen.
 - `GET .../recordings/<id>/`: status, and when ready points per criterion + evaluation (asks the service while pending).
 - Student question (`Question.speaking`): `{reference_text, language, max_recording_seconds, max_attempts, criteria_points, attempts_made,
   latest_recording_id, minutes_used_up, out_of_minutes_policy, resets_on}`. The service standing is read once per request and only
-  when the student has any recording (fail open: unreachable = `minutes_used_up: false`).
+  when the student has any recording or was refused one for minutes (fail open: unreachable = `minutes_used_up: false`).
 - Recording: `{id, status, attempt_no, recording_seconds, created_at, attempts_left?}` + when ready `points, total_points, max_points,
   evaluation, transcript, word_errors`; when failed `error`.
 - `GET /api/students/me/speaking-usage/`: `{used_minutes, remaining_minutes, allowance_minutes, resets_on, recent_recordings:
@@ -73,6 +74,10 @@ and its result is in. If the service is down or times out (connect 3 s, read 8 s
 `remote_id` (the student sees "under review"), the exam submit waits for it like an essay (never auto-zero), and `sync_speaking`
 re-sends it with the SAME attempt key. A failed result's audio is removed after 7 days.
 
+A text without a single letter or digit is refused by the service (422 "reference_text has no words"). The question bank
+refuses to save one, shows an older one as "needs fixing", and `python manage.py speaking_check_texts` lists them (read
+only). The student who meets one is told that the question is wrong, and no attempt is used up.
+
 ## Quotas
 The service owns quotas. The staff students list makes ONE bulk call (`GET /v1/students/quota?refs=u1,u2`, assumed) and falls
 back to the last known values; the default allowance is pushed with `set_default_allowance` (isolated, assumed
@@ -81,6 +86,16 @@ copy). Exam submit asks the service at most once. nginx: the API location allows
 (`client_max_body_size 2100M`, deploy/nginx/api.conf); the 2 MiB cap is enforced by Django before the body is read.
 
 ## Refreshing results
+The service sends the result fields (`scores` 0..100, `word_errors`, `evaluation`, `transcript`, `billed_seconds`) at the TOP LEVEL
+of `GET /v1/assessments/{id}`; its `openapi.json` is right, its `API.md` (`result`) is not. Both are read. An answer that says `done`
+without a number for every criterion is never stored as zero (NaN and infinite numbers are not scores): it is logged as an error once, the recording stays `pending`
+and is asked about again after 2, 4, 8 ... minutes, at most every hour.
+
+**Recordings stored as 0 before that fix:** `python manage.py speaking_heal_zero_results` lists the ready recordings whose
+criteria are all 0 with no text at all, asks the service for each result again and shows what would change. It writes nothing
+without `--apply`. The old result, mark and grade stay in `result.superseded`; a mark or a grade that a person set is never
+changed (such an exam is listed, to be checked by hand); students are not notified again. Nothing is deleted.
+
 Lazily on every read, and `python manage.py sync_speaking` (cron, every 1 to 2 minutes) refreshes pending recordings and
 drops rows the service never accepted (crash between creating and sending).
 

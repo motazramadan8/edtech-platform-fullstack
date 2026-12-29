@@ -1,3 +1,4 @@
+import type { PronunciationGuide } from '@/types/api'
 import { baseApi } from './baseApi'
 
 /**
@@ -10,6 +11,9 @@ export type RecordingStatus = 'pending' | 'ready' | 'failed'
 /** Points per criterion, as strings (backend speaking/services.py recording_payload). */
 export type SpeakingPoints = Partial<Record<'accuracy' | 'fluency' | 'completeness', string>>
 
+/** A wrong word: `index` is its place in the reference text, `explanation` the reviewer's Arabic text about it. */
+export interface SpeakingWordError { word: string; type?: string; index?: number; explanation?: string }
+
 /** The real recording payload. The result fields are present only when `status` is `ready`. */
 export interface SpeakingRecording {
   id: number
@@ -18,14 +22,17 @@ export interface SpeakingRecording {
   recording_seconds: number | null
   created_at: string
   attempts_left?: number
+  /** marked, but the exam's answer details are not open yet: no result fields */
+  details_hidden?: boolean
   points?: SpeakingPoints
   total_points?: string
   max_points?: string
   /** the short Arabic evaluation written for the student */
   evaluation?: string
   transcript?: string
-  /** words of the reference text that need practice */
-  word_errors?: { word: string; type?: string; index?: number }[]
+  word_errors?: SpeakingWordError[]
+  /** how the sentence is read well, when the teacher shows it with the result */
+  guide?: PronunciationGuide
   /** why a failed recording failed */
   error?: string
 }
@@ -41,6 +48,8 @@ export interface SpeakingUsage {
   used_minutes: number | null
   remaining_minutes: number | null
   allowance_minutes: number | null
+  /** no recording is accepted now: the student's minutes or the academy's pool are used up (absent: an older server) */
+  minutes_used_up?: boolean
   /** ISO date the allowance renews */
   resets_on: string | null
   /** the page shows the table only when the API sends it */
@@ -62,11 +71,12 @@ export const speakingApi = baseApi
         query: () => '/api/students/me/speaking-usage/',
         providesTags: ['SpeakingUsage'],
       }),
-      uploadSpeakingRecording: build.mutation<SpeakingRecording, SpeakingRecordingRef & { audio: Blob; filename: string; attemptNo?: number }>({
-        query: ({ audio, filename, attemptNo, ...ref }) => {
+      uploadSpeakingRecording: build.mutation<SpeakingRecording, SpeakingRecordingRef & { audio: Blob; filename: string; attemptNo?: number; takeId?: string }>({
+        query: ({ audio, filename, attemptNo, takeId, ...ref }) => {
           const body = new FormData()
           body.append('audio', audio, filename)
-          // the backend is idempotent per attempt number: a retry after a lost response must send the SAME number
+          // the backend is idempotent per recording: a retry after a lost response must send the SAME take id
+          if (takeId) body.append('take_id', takeId)
           if (attemptNo !== undefined) body.append('attempt_no', String(attemptNo))
           return { url: base(ref), method: 'POST', body }
         },

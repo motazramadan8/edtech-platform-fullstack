@@ -9,8 +9,9 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Chip, Field, Input, Select, Textarea } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
-import { useGetSpeakingEstimateQuery, useGetSpeakingSettingsQuery, CRITERIA } from "@/services/speakingApi";
+import { useGetSpeakingEstimateQuery, useGetSpeakingLocalesQuery, useGetSpeakingSettingsQuery, CRITERIA } from "@/services/speakingApi";
 import { attemptSeconds, readingSeconds, wordCount } from "./estimate";
+import { isRtlLanguage } from "./languages";
 import { useSpeakingEnabled } from "./useSpeakingEnabled";
 import {
   ATTEMPT_OPTIONS, DEFAULT_RECORDING_SECONDS, MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, num, speakingTotal, type SpeakingDraft,
@@ -39,6 +40,20 @@ function useDraftMath(draft: SpeakingDraft) {
   return { maxSec, attempts, words, reading, perAttempt, perQuestion: perAttempt * attempts, total: speakingTotal(draft) };
 }
 
+/** «لغة السؤال»: the language the question is assessed in, listed with native names. */
+function LanguageField({ value, onChange }: { value: string; onChange: (code: string) => void }) {
+  const { data } = useGetSpeakingLocalesQuery();
+  const options = data?.results?.length ? data.results : [];   // the backend list (service, last good or built-in) is the only source
+  const shown = options.some((o) => o.code === value) ? options : [{ code: value, native_name: value }, ...options];
+  return (
+    <Field label={t("aiSpeaking.language")} hint={t("aiSpeaking.languageHint")}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)} data-language>
+        {shown.map((o) => <option key={o.code} value={o.code}>{o.native_name}</option>)}
+      </Select>
+    </Field>
+  );
+}
+
 /** Reference text, max attempts, and the difficulty / marks / recording-limit row (before the topic row). */
 export function SpeakingTop({ draft, onChange, difficulty, onDifficulty, difficulties }: {
   draft: SpeakingDraft;
@@ -52,9 +67,11 @@ export function SpeakingTop({ draft, onChange, difficulty, onDifficulty, difficu
   const fits = reading <= maxSec;
   return (
     <>
+      <LanguageField value={draft.language} onChange={(language) => set({ language })} />
+
       <Field label={t("aiSpeaking.referenceText")}
         hint={words ? t(fits ? "aiSpeaking.referenceFits" : "aiSpeaking.referenceLong", { words, seconds: reading, max: maxSec }) : t("aiSpeaking.referenceEmpty")}>
-        <Textarea rows={3} dir="ltr" lang={draft.language.split("-")[0]} value={draft.reference_text} maxLength={2000} className="min-h-[70px]"
+        <Textarea rows={3} dir={isRtlLanguage(draft.language) ? "rtl" : "ltr"} lang={draft.language.split("-")[0]} value={draft.reference_text} maxLength={2000} className="min-h-[70px]"
           onChange={(e) => set({ reference_text: e.target.value })} />
       </Field>
 

@@ -4,7 +4,9 @@
 export const FLAG_DEFAULTS = {
   /** Collect student behaviour events (sessions, page views, video play/pause) and show the staff Behaviour page. Off: the tracker does not start, /api/tracking/track/ and the staff behaviour API return 404. */
   behavior_tracking: true,
-  /** Staff dashboard: the redesigned screens (docs/design/redesign.md, phase 2). On by default (owner decision 22 Dec 2026); a server can still set it to false in its client-config.json. Off: the previous screens. Kept while the lecture studio or the course builder is open. */
+  /** Correct pronunciation and rhythm on Speaking questions: the teacher records the sentence, marks pauses and links, and notes how a word is said. Off (default): the guide API answers 404 and nothing is shown. Needs the signed feature ai_speaking. */
+  pronunciation_reference: false,
+  /** Staff dashboard: the redesigned screens (docs/design/redesign.md, phase 2). On by default (owner decision 22 Dec 2026); a server can still set it to false in its client-config.json. Off: the previous screens. Kept while the lecture studio or the course builder is open. The backend only reports it to the panel. */
   staff_ui_v2: true,
 } as const satisfies Record<string, boolean>
 

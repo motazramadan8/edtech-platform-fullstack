@@ -1,3 +1,4 @@
+import { DetailsHidden } from '@/components/results/DetailsHidden'
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, ClipboardCheck, Loader2, StickyNote, Timer } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -31,6 +32,7 @@ function AttemptDetail({ id }: { id: number }) {
   if (isError || !data) return <p className="p-4 text-sm text-red-500">{t('results.loadError')}</p>
   return (
     <div className="border-t border-border p-4 space-y-4 bg-background/40">
+      {data.details_hidden && <DetailsHidden openAt={data.details_open_at} className="text-muted-foreground" />}
       <TeacherFeedback text={data.teacher_feedback} by={data.reviewed_by} />
       <AnswerReviewList records={data.records} />
     </div>
@@ -51,7 +53,7 @@ function AttemptRow({ a }: { a: FamilyAttempt }) {
               {isExam ? t('results.exam') : t('results.quiz')}
             </span>
             <span className="text-sm font-bold text-foreground truncate" dir="auto">{a.title}</span>
-            <ReviewStatusBadge status={a.review_status} pending={a.pending_count} />
+            <ReviewStatusBadge status={a.review_status} pending={a.pending_count} byAi={a.graded_by_ai} />
           </div>
           <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
             {a.course_title && <span dir="auto">{a.course_title}</span>}

@@ -6,6 +6,7 @@ filtered by ?course / ?module / ?assessment) are kept for compatibility; their w
 synchronised into ContentPlacement / AssessmentQuestion so both views stay consistent.
 New UI uses the /library/*, /placements/ and /courses/{id}/tree/ endpoints.
 """
+from courses.history import has_student_history
 from courses.question_types import speaking_enabled
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -30,7 +31,7 @@ from courses.models import (
     QuestionChoice, QuestionTopic,
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
-from payments.models import Enrollment, Order, OrderCourseClosed
+from payments.models import Enrollment, Order, OrderCourseClosed, OrderNotPending
 from payments.queries import QUEUES, awaiting_activation, to_review
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import GeneralSecondaryStudent
@@ -192,6 +193,10 @@ class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
         enrolled = Enrollment.objects.filter(course=course).count()
         if enrolled:
             return self._blocked(enrolled)
+        if has_student_history(course):   # students were here before: their progress would go with it
+            return Response({'code': 'course_has_history', 'detail': (
+                'لا يمكن حذف هذا الكورس لأن عليه سجل مذاكرة أو امتحانات أو طلبات لطلاب سابقين. يمكنك إخفاء الكورس بدلاً من ذلك.')},
+                status=status.HTTP_409_CONFLICT)
         # Deletes only the course and its root placements — shared library content is untouched.
         from django.db.models import ProtectedError
         try:
@@ -286,6 +291,10 @@ class _LegacyLeafViewSet(NoPagination, StaffModelViewSet):
             return Response({'detail': 'العنصر مستخدم في أكثر من مكان. أزله من الأماكن الأخرى أولاً.'},
                             status=status.HTTP_409_CONFLICT)
         from django.db.models import ProtectedError
+        kept = Response({'detail': 'لا يمكن حذف العنصر لوجود سجلات مرتبطة (محاولات طلاب). يمكنك تعطيله.'},
+                        status=status.HTTP_409_CONFLICT)
+        if has_student_history(obj):
+            return kept
         try:
             # One transaction: if the entity cannot be deleted (or anything fails), its placements are kept too, so
             # it never silently disappears from a course.
@@ -293,8 +302,7 @@ class _LegacyLeafViewSet(NoPagination, StaffModelViewSet):
                 obj.placements.all().delete()
                 obj.delete()
         except ProtectedError:
-            return Response({'detail': 'لا يمكن حذف العنصر لوجود سجلات مرتبطة (محاولات طلاب). يمكنك تعطيله.'},
-                            status=status.HTTP_409_CONFLICT)
+            return kept
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -588,7 +596,10 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     def approve(self, request, pk=None):
         order = self.get_object()
         try:
-            order.mark_paid()
+            order.approve()
+        except OrderNotPending:
+            return Response({'detail': 'هذا الطلب ملغي، لا يمكن تفعيله. اطلب من الطالب طلباً جديداً.',
+                             'code': 'order_cancelled'}, status=status.HTTP_409_CONFLICT)
         except OrderCourseClosed as closed:
             return Response({'detail': 'انتهى موعد الاشتراك في: ' + '، '.join(closed.titles)
                                        + '. حدّد تاريخ انتهاء جديداً للكورس أو تعامل مع الطلب يدوياً.',
@@ -619,10 +630,12 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
         order = self.get_object()
-        if order.status == ORDER_STATUS_PAID:
-            return Response({'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'}, status=status.HTTP_400_BAD_REQUEST)
-        order.status = ORDER_STATUS_CANCELLED
-        order.save(update_fields=['status'])
+        with transaction.atomic():   # on the locked row: an order approved a moment ago is not cancelled over it
+            order.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
+            if order.status == ORDER_STATUS_PAID:
+                return Response({'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'}, status=status.HTTP_400_BAD_REQUEST)
+            order.status = ORDER_STATUS_CANCELLED
+            order.save(update_fields=['status'])
         return Response(self.get_serializer(order).data)
 
 

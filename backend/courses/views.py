@@ -18,6 +18,7 @@ from payments.access import HasCourseAccess, access_denied, has_course_access, v
 from . import tree
 from . import locks, progress
 from .assessment_rules import passed as rule_passed
+from .results_detail import family_fields
 from .grading import (
     EXAM_RUNNING_GRACE, StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt, submit_totals,
 )
@@ -219,7 +220,8 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
                                                           active_only=not is_content_staff(request.user))})
 
     def progress(self, request, course_pk=None, pk=None):
-        """POST .../lectures/<pk>/progress/ {"position": seconds}: the player's heartbeat (courses.progress)."""
+        """POST .../lectures/<pk>/progress/ {"position": seconds, "segments": [[from, to], ...]}: the player's heartbeat
+        (courses.progress)."""
         lecture = self._student_lecture(course_pk, pk)
         try:
             position = float(request.data.get('position'))
@@ -227,7 +229,11 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
             return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
         if position != position or position < 0:  # NaN or negative
             return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
-        row = progress.heartbeat(request.user, int(course_pk), lecture, position)
+        try:
+            segments = progress.parse_segments(request.data.get('segments'))
+        except ValueError:
+            return Response({'segments': 'أجزاء الفيديو غير صالحة.'}, status=status.HTTP_400_BAD_REQUEST)
+        row = progress.heartbeat(request.user, int(course_pk), lecture, position, segments)
         return Response(progress.progress_payload(row, lecture))
 
     def complete(self, request, course_pk=None, pk=None):
@@ -374,6 +380,7 @@ def _submittable(request, course_pk, pk, submitting=False):
 _REFUSAL_TEXT = {
     'closed': 'انتهى موعد هذا الاختبار.',
     'attempts_used_up': 'استنفدت عدد المحاولات المسموح بها لهذا الاختبار.',
+    'newer_sitting_open': 'بدأت محاولة أحدث لهذا الاختبار ولم تُسلَّم بعد. إجاباتك السابقة محفوظة على هذا الجهاز.',
 }
 
 
@@ -403,6 +410,9 @@ class StartAssessmentView(APIView):
             'started_at': start.started_at,
             'deadline': deadline(start, assessment),
             'time_limit': assessment.time_limit,
+            # A timed exam's questions come with its start (grading.questions_open); any other exam already has them.
+            **({'questions': StudentAssessmentSerializer(context={'request': request, 'course_id': course.pk})
+                .get_questions(assessment)} if assessment.time_limit else {}),
             # SEC-3b: the server's clock, so the page counts down from the server's times, not the device's.
             'server_now': timezone.now(),
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
@@ -435,7 +445,8 @@ class SubmitAssessmentView(APIView):
             'late': result['late'],
             'passed': rule_passed(assessment, result['score_pct']),
             'pass_mark_pct': assessment.pass_mark_pct,
-            'review': review_payload(assessment, result['records']),
+            'review': review_payload(assessment, result['records'], attempt),
+            **family_fields(assessment),
         }, status=status.HTTP_200_OK if result.get('duplicate') else status.HTTP_201_CREATED)
 
 

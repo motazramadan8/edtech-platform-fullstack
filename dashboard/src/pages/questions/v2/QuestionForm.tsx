@@ -3,7 +3,7 @@
  * editor (QuestionEditor in ../QuestionBankPage.tsx, which the studio and the current screens keep using): an
  * optional new topic first (createTopic), then saveQuestion with the same body, field for field.
  */
-import { useState } from "react";
+import { useImperativeHandle, useState, type Ref } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -16,12 +16,23 @@ import { SpeakingBadge, SpeakingBottom, SpeakingTop } from "@/pages/speaking/Spe
 import { speakingBody, speakingDraft, speakingProblem, speakingTotal } from "@/pages/speaking/speakingDraft";
 import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
 
-export function QuestionForm({ question, onClose, onSaved }: {
+/** Saves the form from outside it (the Speaking page has its Save button at the top). */
+export interface QuestionFormHandle { submit: () => Promise<void> }
+
+export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingOnly, onReferenceText, afterSave, ref }: {
   question: BankQuestion | null;
   onClose: () => void;
   onSaved?: (q: BankQuestion) => void;
+  /** Speaking questions have a page of their own: choosing that type goes there */
+  onSpeaking?: () => void;
+  /** that page: the type is fixed, the page draws the buttons */
+  speakingOnly?: boolean;
+  onReferenceText?: (text: string) => void;
+  /** more to save with the question, before the form closes */
+  afterSave?: (q: BankQuestion) => Promise<void>;
+  ref?: Ref<QuestionFormHandle>;
 }) {
-  const [type, setType] = useState<QuestionType>(question?.question_type ?? "MCQ");
+  const [type, setType] = useState<QuestionType>(question?.question_type ?? (speakingOnly ? "SPEAKING" : "MCQ"));
   const [text, setText] = useState(question?.text ?? "");
   const [difficulty, setDifficulty] = useState(question?.difficulty ?? "MEDIUM");
   const [marks, setMarks] = useState(question?.default_marks ?? "1");
@@ -32,6 +43,8 @@ export function QuestionForm({ question, onClose, onSaved }: {
   const [choices, setChoices] = useState<BankChoice[]>(question?.choices ?? [{ text: "", is_correct: true }, { text: "", is_correct: false }]);
   const [speaking, setSpeaking] = useState(() => speakingDraft(question));
   const [error, setError] = useState<string | null>(null);
+  // a new question that was saved while something after it failed: Save again changes it, never adds a second one
+  const [savedId, setSavedId] = useState(question?.id);
   const speakingOn = useSpeakingEnabled();
   // a Speaking question is offered while the feature is on (and stays editable if one already exists)
   const typeKeys: QuestionType[] = speakingOn || type === "SPEAKING" ? [...TYPE_KEYS, "SPEAKING"] : TYPE_KEYS;
@@ -42,6 +55,7 @@ export function QuestionForm({ question, onClose, onSaved }: {
   const isSpeaking = type === "SPEAKING";
 
   function changeType(next: QuestionType) {
+    if (next === "SPEAKING" && onSpeaking) { onSpeaking(); return; }
     setType(next);
     // the same two choices as the current editor
     if (next === "TRUE_FALSE") setChoices([{ text: "صح", is_correct: true }, { text: "خطأ", is_correct: false }]);
@@ -71,11 +85,15 @@ export function QuestionForm({ question, onClose, onSaved }: {
         body.expected_time_seconds = null;
         body.speaking = speakingBody(speaking);
       }
-      const saved = await save({ id: question?.id, body }).unwrap();
+      const saved = await save({ id: savedId, body }).unwrap();
+      setSavedId(saved.id);
+      await afterSave?.(saved);
       onSaved?.(saved);
       onClose();
     } catch (e) { setError(apiErrorMessage(e)); }
   }
+
+  useImperativeHandle(ref, () => ({ submit }));
 
   return (
     <div className="flex flex-col gap-4" data-question-form>
@@ -86,7 +104,7 @@ export function QuestionForm({ question, onClose, onSaved }: {
       )}
       <Alert message={error} />
       <Field label={t("questionBank.type")}>
-        <Select value={type} onChange={(e) => changeType(e.target.value as QuestionType)}>
+        <Select value={type} disabled={speakingOnly} onChange={(e) => changeType(e.target.value as QuestionType)}>
           {typeKeys.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
         </Select>
       </Field>
@@ -95,7 +113,7 @@ export function QuestionForm({ question, onClose, onSaved }: {
         <Textarea rows={3} dir="auto" value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
       {isSpeaking ? (
-        <SpeakingTop draft={speaking} onChange={setSpeaking} difficulty={difficulty} onDifficulty={(v) => setDifficulty(v as typeof difficulty)}
+        <SpeakingTop draft={speaking} onChange={(d) => { setSpeaking(d); if (d.reference_text !== speaking.reference_text) onReferenceText?.(d.reference_text); }} difficulty={difficulty} onDifficulty={(v) => setDifficulty(v as typeof difficulty)}
           difficulties={DIFFICULTIES.map((d) => ({ value: d, label: t(`questionBank.${d.toLowerCase()}`) }))} />
       ) : (
       <div className="grid gap-3 sm:grid-cols-3">
@@ -154,11 +172,11 @@ export function QuestionForm({ question, onClose, onSaved }: {
           )}
         </fieldset>
       ) : <Muted>{t("questionBank.shortAnswerQuestionsAreNot")}</Muted>}
-      <div className={cn("flex flex-wrap gap-2", isSpeaking && "justify-end border-t border-ui-line pt-4")}>
+      {!speakingOnly && <div className={cn("flex flex-wrap gap-2", isSpeaking && "justify-end border-t border-ui-line pt-4")}>
         {isSpeaking && <Btn onClick={onClose}>{t("questionBankV2.cancel")}</Btn>}
         <WriteAction><Btn tone="primary" disabled={isLoading} onClick={submit}>{isLoading ? t("questionBankV2.saving") : t("questionBankV2.save")}</Btn></WriteAction>
         {!isSpeaking && <Btn onClick={onClose}>{t("questionBankV2.cancel")}</Btn>}
-      </div>
+      </div>}
     </div>
   );
 }

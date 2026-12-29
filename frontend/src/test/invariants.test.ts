@@ -110,6 +110,7 @@ describe('feature and flag checks, per file', () => {
       'components/dashboard/DashboardSidebar.tsx menu online_sales',
       'components/dashboard/PurchasePanel.tsx useFeature online_sales',
       'components/dashboard/PurchasePanel.tsx useFlag cart',
+      'components/dashboard/UnsentExams.tsx useModuleOn exams',
       // flags PR 5 + the board's exams entry (main, #113): it opens the exam list of /results, hidden while exams is OFF
       'components/dashboard/v2/SideNavV2.tsx menu exams',
       'components/dashboard/v2/SideNavV2.tsx menu online_sales',
