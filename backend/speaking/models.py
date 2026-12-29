@@ -39,12 +39,40 @@ class SpeakingConfig(models.Model):
         return f'speaking config of question {self.question_id}'
 
 
+class PronunciationGuide(models.Model):
+    """How a SPEAKING question's sentence is read well (flag `pronunciation_reference`, docs/PRONUNCIATION_GUIDE.md): the
+    teacher's recording, marks between words, and notes on words. Every part is optional."""
+    SHOW_CHOICES = [('BEFORE', 'قبل التسجيل وفي النتيجة'), ('RESULT', 'في النتيجة فقط'),
+                    ('WITH_DETAILS', 'مع تفاصيل إجابات الامتحان')]
+    question = models.OneToOneField('courses.Question', on_delete=models.CASCADE, related_name='pronunciation_guide')
+    # {marks: [{after, mark}], notes: [{index, hint, ipa, syllables, stress}], count_in_fluency}: speaking/rhythm.py
+    rhythm = models.JSONField(default=dict, blank=True)
+    # The words the marks and the recording belong to. When the question's text changes, they no longer fit.
+    words = models.JSONField(default=list, blank=True)
+    show_when = models.CharField(max_length=12, choices=SHOW_CHOICES, default='BEFORE')
+    audio_path = models.CharField(max_length=255, blank=True)   # private storage, never publicly served
+    audio_words = models.JSONField(default=list, blank=True)    # the words that were read in it
+    audio_seconds = models.FloatField(null=True, blank=True)
+    # The teacher saying single words: {word as rhythm.word_key: {path, seconds}}. By word and not by place, so it stays
+    # right when the sentence is edited, and serves every place the word stands in.
+    word_audio = models.JSONField(default=dict, db_default=models.Value({}, models.JSONField()), blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'النطق الصحيح لسؤال'
+        verbose_name_plural = 'النطق الصحيح للأسئلة'
+
+
 class SpeakingAttempt(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='speaking_attempts')
     course = models.ForeignKey('courses.Course', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     assessment = models.ForeignKey('courses.Assessment', on_delete=models.PROTECT, related_name='speaking_attempts')
     question_id = models.PositiveIntegerField()
     attempt_no = models.PositiveSmallIntegerField()
+    # Random id the student app gives each recording: the same id again is a resend, a new id is a new take.
+    take_id = models.CharField(max_length=64, blank=True, default='', db_default='')
     # The reviewer's job id (a UUID string); empty until the service accepted the upload.
     remote_id = models.CharField(max_length=64, blank=True, default='', db_index=True)
     # Idempotency key sent to the service as attempt_id: u<user>-a<assessment>-q<question>-n<no>.
@@ -70,6 +98,23 @@ class SpeakingAttempt(models.Model):
 
     def __str__(self):
         return self.attempt_key
+
+
+class MinutesRefusal(models.Model):
+    """The service refused a student's recording because of minutes. Kept because the balance alone does not show it at
+    submit: the service also refuses while earlier recordings hold minutes or when the academy's pool is empty.
+    Written by the server only; at submit it makes an unrecorded question follow the out-of-minutes policy."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    assessment = models.ForeignKey('courses.Assessment', on_delete=models.CASCADE, related_name='+')
+    question_id = models.PositiveIntegerField()
+    code = models.CharField(max_length=64, blank=True, default='')   # the service's own code (whose minutes)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['user', 'assessment', 'question_id'], name='speaking_refusal_idx')]
+
+    def __str__(self):
+        return f'u{self.user_id}-a{self.assessment_id}-q{self.question_id} {self.code}'
 
 
 class SpeakingSettings(models.Model):

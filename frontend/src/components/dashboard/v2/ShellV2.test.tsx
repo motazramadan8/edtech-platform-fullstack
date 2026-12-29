@@ -11,6 +11,8 @@ vi.mock('@/lib/flags', () => ({ useFlag: (name: 'cart') => flags[name] }))
 vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: features.list, isLoading: false }) }))
 vi.mock('@/services/paymentsApi', () => ({ useGetCartQuery: cartQuery }))
 vi.mock('@/lib/session', () => ({ logout: vi.fn() }))
+// the Khatwa signature in the nav foot reads the client config (its own tests: SupportedByKhatwa.test.tsx)
+vi.mock('@/services/configApi', () => ({ useClientConfigQuery: () => ({ data: { flags: {} } }) }))
 const me = vi.hoisted(() => ({ grade_label: '' }))
 vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, display_name: 'Test Student', phone_number: '01000000000', grade_label: me.grade_label } }) }))
 
@@ -45,6 +47,16 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('ShellV2', () => {
+  it('ends the nav with the "Powered by khatwa" signature, after sign out', () => {
+    renderShell('/dashboard')
+    const nav = screen.getAllByRole('navigation')[0]
+    const sig = nav.querySelector('[data-khatwa-supported]')
+    expect(sig).not.toBeNull()
+    expect(sig?.textContent).toBe(i18n.t('khatwa.supportedBy'))
+    expect(within(nav as HTMLElement).getByRole('img', { name: 'khatwa' })).toBeTruthy()
+    expect(nav.lastElementChild?.lastElementChild).toBe(sig)
+  })
+
   it('links to the same destinations as the current sidebar plus the exams entry, active one marked', () => {
     renderShell('/results')
     const nav = screen.getAllByRole('navigation')[0]

@@ -23,6 +23,10 @@ class OrderCourseClosed(Exception):
         self.titles = titles
 
 
+class OrderNotPending(Exception):
+    """The order does not wait for a decision any more (it was cancelled): staff cannot approve it."""
+
+
 class Enrollment(models.Model):
     """A granted license: this user may access this course's content."""
     user = models.ForeignKey(
@@ -67,13 +71,19 @@ class Enrollment(models.Model):
         from core.feature_flags import is_enabled
         return is_enabled('course_access_duration') and self.expires_at is not None and self.expires_at <= timezone.now()
 
-    def renew(self, order=None):
-        """A new purchase of an expired course: a fresh period under the course's CURRENT rule."""
+    def renew(self, order=None, source=None):
+        """A fresh period under the course's CURRENT rule: a new purchase (`order`), or a free staff re-grant
+        (`source`, e.g. ADMIN). A free re-grant records its true source and drops the link to the old purchase order
+        (that order stays as history); it is never recorded as a purchase."""
         self.expires_at = self.course.access_end()
         fields = ['expires_at']
         if order is not None:
             self.order = order
             fields.append('order')
+        elif source is not None and source != ENROLLMENT_SOURCE_PURCHASE:
+            self.source = source
+            self.order = None
+            fields += ['source', 'order']
         self.save(update_fields=fields)
 
 
@@ -184,6 +194,15 @@ class Order(models.Model):
         """Titles of courses in this order whose fixed end date has already passed: an approval now would grant
         access that is already over (the teacher sets a new date, or the order is handled by hand)."""
         return [i.course.title for i in self.items.select_related('course') if i.course and i.course.access_closed()]
+
+    @transaction.atomic
+    def approve(self):
+        """Staff approve a request: only one that still waits, decided on the locked row (another staff member may have
+        cancelled it since the page was opened). A paid order stays as it is. Raises OrderNotPending."""
+        self.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
+        if self.status not in (ORDER_STATUS_PENDING, ORDER_STATUS_PAID):
+            raise OrderNotPending(self.status)
+        self.mark_paid()
 
     @transaction.atomic
     def mark_paid(self):

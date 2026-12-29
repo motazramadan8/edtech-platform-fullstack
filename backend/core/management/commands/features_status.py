@@ -120,6 +120,7 @@ class Command(BaseCommand):
         # Present or absent only: the link is a join credential and is never printed.
         has_link = feature_file.support_link(data.get('support_whatsapp_url')) is not None
         self.line('support link', 'present' if has_link else 'absent')
+        self.line('powered by', 'hidden (false)' if data.get('powered_by_khatwa') is False else 'shown')
         if unknown:
             self.line('ignored', f'{len(unknown)} key(s) not in core/features.py')
         for key, needs in missing_requirements(known).items():

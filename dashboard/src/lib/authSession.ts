@@ -61,3 +61,25 @@ export function wantsCookie(url: string): boolean {
 
 /** fetch options for a cookie-mode /api/auth/* request. */
 export const COOKIE_INIT = { credentials: 'include' as RequestCredentials, headers: { 'X-Auth-App': AUTH_APP } }
+
+/** Did the server refuse the refresh token (4xx)? Then the session is over. No connection, a server error, "timeout" or "too
+ *  many requests" says nothing about the session: the student or staff member stays signed in and the call can be made again. */
+export function refreshRefused(error: { status: unknown; originalStatus?: number } | undefined): boolean {
+  const status = typeof error?.status === "number" ? error.status : error?.originalStatus;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+const LOCK_WAIT_MS = 10_000;
+
+/** One tab at a time renews the token: it works once, so a second tab must start only after the first one stored the new one
+ *  (or the browser has the new cookie). Without the browser's lock (plain http, old browsers) or when another tab holds it
+ *  too long, it runs at once, as before. */
+export async function oneTabAtATime<T>(renew: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (!locks) return renew();
+  let running: Promise<T> | undefined;
+  try {
+    await locks.request("token-refresh", { signal: AbortSignal.timeout(LOCK_WAIT_MS) }, () => (running = renew()));
+  } catch { /* not given in time */ }
+  return running ?? renew();
+}

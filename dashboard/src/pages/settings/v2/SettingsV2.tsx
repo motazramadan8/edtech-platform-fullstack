@@ -30,7 +30,7 @@ export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
         <StaffTopBar title={t("settings.settings")} eyebrow={t("settings.managePlatformLookupTables")} />
         <div className="flex flex-col gap-4 p-5 lg:p-7">
           {tab && (
-            <Tabs label={t("settingsV2.tables")} value={tab.key} onChange={setActive}
+            <Tabs label={t("settingsV2.tables")} value={tab.key} onChange={setActive} className="flex-wrap"
               tabs={tabs.map(({ key, label, icon: Icon }) => ({ id: key, label: <><Icon size={15} aria-hidden="true" /> {label()}</> }))} />
           )}
           {tab ? (
@@ -66,7 +66,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
     { key: f2.key, header: header(f2), cell: (item) => isEditing(item)
       ? input(editDraft, setEditDraft, f2, () => save(item))
       : <bdi dir={f2.dir} className="text-ui-ink-soft">{item[f2.key] || "—"}</bdi> },
-    ...(tab.usage ? [{ key: "usage", header: tab.usage(), align: "end" as const, cell: (item: SettingItem) => (
+    ...(tab.usage ? [{ key: "usage", header: tab.usage(), cell: (item: SettingItem) => (
       <span className={item.usage_count ? "text-ui-ink" : "text-ui-ink-muted"}>{item.usage_count ?? 0}</span>
     ) }] : []),
     { key: "active", header: t("settings.active"), cell: (item) => isEditing(item) ? null : (
@@ -80,13 +80,13 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
         <span className="sr-only">{item.is_active ? t("settings.active") : t("settings.inactive")}</span>
       </button></WriteAction>
     ) },
-    { key: "actions", header: <span className="sr-only">{t("settingsV2.actions")}</span>, align: "end", cell: (item) => isEditing(item) ? (
-      <div className="flex justify-end gap-1.5">
+    { key: "actions", header: <span className="sr-only">{t("settingsV2.actions")}</span>, cell: (item) => isEditing(item) ? (
+      <div className="flex gap-1.5">
         <WriteAction><Btn size="icon" tone="primary" onClick={() => save(item)} aria-label={t("settings.save")}><Check size={15} aria-hidden="true" /></Btn></WriteAction>
         <Btn size="icon" onClick={() => setEditing(null)} aria-label={t("settings.cancel")}><X size={15} aria-hidden="true" /></Btn>
       </div>
     ) : (
-      <div className="flex justify-end gap-1.5">
+      <div className="flex gap-1.5">
         {allowed.change && <WriteAction><Btn size="icon" aria-label={t("settings.edit")} onClick={() => startEdit(item)} data-action="edit"><Pencil size={15} aria-hidden="true" /></Btn></WriteAction>}
         {allowed.delete && <WriteAction><Btn size="icon" tone="danger" aria-label={t("settings.delete")} onClick={() => remove(item)}><Trash2 size={15} aria-hidden="true" /></Btn></WriteAction>}
       </div>

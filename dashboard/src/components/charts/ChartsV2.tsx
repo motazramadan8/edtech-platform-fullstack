@@ -15,11 +15,12 @@ import { Card } from "@/components/kit/ui";
 import { t, uiLocale } from "@/i18n";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
-import { fmt, shortDate } from "./chartTheme";
+import { fmtV2, shortDate } from "./chartTheme";
 
-/** Chart colour name → the redesign variable it reads (styles/tokens.css). */
+/** Chart colour name → the redesign variable it reads (styles/tokens.css). Chart marks read --ui-chart-*: the brand colours in light, the
+ *  dark ink steps in dark (styles/staff-tokens.css), where the raw brand fill sinks into the card (1.56:1). */
 const VARS = {
-  primary: "--ui-brand-primary", accent: "--ui-brand-accent", good: "--ui-good", warn: "--ui-warn", bad: "--ui-bad",
+  primary: "--ui-chart-primary", accent: "--ui-chart-accent", good: "--ui-good", warn: "--ui-warn", bad: "--ui-bad",
   "ink-soft": "--ui-ink-soft", "ink-muted": "--ui-ink-muted", line: "--ui-line", card: "--ui-surface-card",
 } as const;
 type Token = keyof typeof VARS;
@@ -41,7 +42,7 @@ function useTokenColors() {
 
 /** Categorical series, in order (one colour per violation type, legend always shown). */
 const SERIES_TOKENS: Token[] = ["primary", "accent", "good", "warn", "bad", "ink-soft"];
-const SERIES_CLASS = ["bg-ui-primary", "bg-ui-accent", "bg-ui-good", "bg-ui-warn", "bg-ui-bad", "bg-ui-ink-soft"] as const;
+const SERIES_CLASS = ["bg-ui-chart-primary", "bg-ui-chart-accent", "bg-ui-good", "bg-ui-warn", "bg-ui-bad", "bg-ui-ink-soft"] as const;
 
 const tooltipProps = {
   contentStyle: {
@@ -89,12 +90,12 @@ export function KpiTileV2({ label, value, change, suffix = "", invert = false, h
       <div title={hint} data-kpi>
         <div className="text-xs text-ui-ink-muted">{label}</div>
         <div className="mt-1.5 font-ui-display text-2xl font-bold tabular-nums text-ui-ink">
-          {value === null || value === undefined ? "—" : `${fmt(value, 1)}${suffix}`}
+          {value === null || value === undefined ? "—" : `${fmtV2(value, 1)}${suffix}`}
         </div>
         {change !== undefined && (
           <div className={cn("mt-1 flex items-center gap-1 text-xs", good === null ? "text-ui-ink-muted" : good ? "text-ui-good" : "text-ui-bad")}>
             <Icon size={13} aria-hidden="true" />
-            <span>{change === null ? t("analytics.noComparison") : t("analytics.vsPrevious", { pct: `${change > 0 ? "+" : ""}${fmt(change, 1)}` })}</span>
+            <span>{change === null ? t("analytics.noComparison") : <><bdi dir="ltr">{`${change > 0 ? "+" : ""}${fmtV2(change, 1)}%`}</bdi> {t("analytics.vsPreviousLabel")}</>}</span>
           </div>
         )}
       </div>
@@ -112,7 +113,7 @@ export function TrendChartV2<T extends { date: string }>({ data, dataKey, label,
   return (
     <div ref={ref}>
     {!total ? <EmptyChartV2 /> : (
-    <div role="img" aria-label={t("analytics.trendAria", { label, total: fmt(total) })} style={{ width: "100%", height }}>
+    <div role="img" aria-label={t("analytics.trendAria", { label, total: fmtV2(total) })} style={{ width: "100%", height }}>
       <ResponsiveContainer>
         <AreaChart data={data as Record<string, unknown>[]} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>
           <defs>
@@ -125,7 +126,7 @@ export function TrendChartV2<T extends { date: string }>({ data, dataKey, label,
           <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={24} />
           <YAxis allowDecimals={false} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false} />
           <Tooltip {...tooltipProps} cursor={{ stroke: c.line }} labelFormatter={(v) => shortDate(String(v))}
-            formatter={(v) => [`${fmt(Number(v))}${unit}`, label]} />
+            formatter={(v) => [`${fmtV2(Number(v))}${unit}`, label]} />
           <Area type="monotone" dataKey={dataKey as string} stroke={c.primary} strokeWidth={2} fill={`url(#${id})`}
             activeDot={{ r: 4, stroke: c.card, strokeWidth: 2 }} isAnimationActive={false} />
         </AreaChart>
@@ -147,7 +148,7 @@ export function BarsV2<T extends object>({ data, x, y, label, height = 200, unit
     {!data.some((d) => Number(d[y]) > 0) ? <EmptyChartV2 /> : (
     <div role="img" aria-label={label} style={{ width: "100%", height }}>
       <ResponsiveContainer>
-        <BarChart data={data as Record<string, unknown>[]} margin={{ top: 6, right: 8, bottom: 0, left: -18 }} barCategoryGap="18%">
+        <BarChart data={data as Record<string, unknown>[]} margin={{ top: refLine ? 18 : 6, right: 8, bottom: 0, left: -18 }} barCategoryGap="18%">
           <CartesianGrid stroke={c.line} vertical={false} />
           <XAxis dataKey={x as string} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false}
             tickFormatter={xFormatter} interval="preserveStartEnd" minTickGap={8} />
@@ -157,9 +158,9 @@ export function BarsV2<T extends object>({ data, x, y, label, height = 200, unit
               const row = payload?.[0]?.payload as T | undefined;
               return row && tooltipTitle ? tooltipTitle(row) : String(v);
             }}
-            formatter={(v) => [`${fmt(Number(v), 1)}${unit}`, label]} />
+            formatter={(v) => [`${fmtV2(Number(v), 1)}${unit}`, label]} />
           {refLine && <ReferenceLine x={refLine.x} stroke={c.accent} strokeDasharray="4 3"
-            label={{ value: refLine.label, fill: c.accent, fontSize: 10, position: "top" }} />}
+            label={{ value: refLine.label, fill: c["ink-soft"], fontSize: 10, position: "top" }} />}
           <Bar dataKey={y as string} fill={c.primary} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
@@ -187,7 +188,7 @@ export function StackedDailyV2({ data, keys, labels, height = 200 }: {
             <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={24} />
             <YAxis allowDecimals={false} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false} />
             <Tooltip {...tooltipProps} cursor={{ fill: c.line, fillOpacity: 0.4 }} labelFormatter={(v) => shortDate(String(v))}
-              formatter={(v, name) => [fmt(Number(v)), labels[String(name)] ?? String(name)]} />
+              formatter={(v, name) => [fmtV2(Number(v)), labels[String(name)] ?? String(name)]} />
             {keys.map((k, i) => (
               <Bar key={k} dataKey={k} stackId="v" fill={color(i)} stroke={c.card} strokeWidth={1} maxBarSize={28} isAnimationActive={false} />
             ))}
@@ -225,15 +226,15 @@ export function BarListV2({ rows, max = 100, unit = "%", empty }: {
       {rows.map((r) => (
         <div key={r.key} className="grid grid-cols-[minmax(0,1.4fr)_minmax(80px,1fr)_56px] items-center gap-3">
           <div className="min-w-0">
-            <div className="truncate text-[13px] text-ui-ink" title={r.label}><bdi>{r.label}</bdi></div>
+            <div dir="auto" className="text-[13px] text-ui-ink [overflow-wrap:anywhere] max-xl:line-clamp-2 xl:truncate" title={r.label}><bdi>{r.label}</bdi></div>
             {r.sub && <div className="text-[11px] text-ui-ink-muted">{r.sub}</div>}
           </div>
           <div role="meter" aria-valuemin={0} aria-valuemax={max} aria-valuenow={r.value ?? 0} aria-label={r.label}
             className="h-2 overflow-hidden rounded-full bg-ui-sunken">
-            <span className="block h-full rounded-full bg-ui-primary"
+            <span className="block h-full rounded-full bg-ui-chart-primary"
               style={{ width: `${Math.max(0, Math.min(100, ((r.value ?? 0) / max) * 100))}%` }} />
           </div>
-          <span className="text-end text-[13px] tabular-nums text-ui-ink">{r.value === null ? "—" : `${fmt(r.value, 1)}${unit}`}</span>
+          <span className="text-end text-[13px] tabular-nums text-ui-ink">{r.value === null ? "—" : `${fmtV2(r.value, 1)}${unit}`}</span>
         </div>
       ))}
     </div>
@@ -244,7 +245,7 @@ export function BarListV2({ rows, max = 100, unit = "%", empty }: {
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7]; // ISO: Monday = 1
 const STEPS = 7;
 const shade = (step: number) => (step === 0 ? "var(--ui-surface-sunken)"
-  : `color-mix(in srgb, var(--ui-brand-primary) ${Math.round(12 + (step / (STEPS - 1)) * 88)}%, var(--ui-surface-sunken))`);
+  : `color-mix(in srgb, var(--ui-chart-primary) ${Math.round(12 + (step / (STEPS - 1)) * 88)}%, var(--ui-surface-sunken))`);
 
 export function HeatmapV2({ cells }: { cells: { weekday: number; hour: number; count: number }[] }) {
   const grid = new Map(cells.map((c) => [`${c.weekday}-${c.hour}`, c.count]));

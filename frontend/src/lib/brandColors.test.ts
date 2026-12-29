@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertBrandHex, brandColorVars, contrast, deriveColors, onColor, LIGHT_CARD, DARK_CARD, mix } from '../../../clients/brand-colors'
+import { assertBrandHex, brandColorVars, brandSurfaceVars, contrast, deriveColors, onColor, LIGHT_CARD, DARK_CARD, mix } from '../../../clients/brand-colors'
 import { brandHtml } from '../../../clients/vite-brand-plugin'
 import type { BrandConfig } from '../../../clients/brand.types'
 
@@ -44,6 +44,22 @@ describe('derived brand colours (docs/design/redesign.md §1.3)', () => {
       '--brand-primary', '--brand-accent', '--on-primary', '--on-accent',
       '--primary-ink-light', '--accent-ink-light', '--primary-ink-dark', '--accent-ink-dark',
     ])
+  })
+})
+
+describe('optional page and soft backgrounds (brand.colors.surfaces)', () => {
+  const d = deriveColors('#194e6b', '#98b8d4')
+
+  it('writes nothing when unset, and only what is set', () => {
+    expect(brandSurfaceVars(undefined, d)).toEqual({})
+    expect(brandSurfaceVars({}, d)).toEqual({})
+    expect(brandSurfaceVars({ page: '#FFF8EE' }, d)).toEqual({ '--brand-surface-page': '#fff8ee' })
+    expect(brandSurfaceVars({ page: '#fff8ee', soft: '#f5ebdd' }, d)).toEqual({ '--brand-surface-page': '#fff8ee', '--brand-surface-soft': '#f5ebdd' })
+  })
+
+  it('stops the build on a colour text cannot be read on, and on anything but hex', () => {
+    expect(() => brandSurfaceVars({ page: '#c9b79c' }, d)).toThrow(/surfaces\.page #c9b79c: text .*needs 4\.5:1/)
+    expect(() => brandSurfaceVars({ soft: 'beige' }, d)).toThrow('brand.colors.surfaces.soft must be a hex colour')
   })
 })
 

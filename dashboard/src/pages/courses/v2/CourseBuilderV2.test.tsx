@@ -41,6 +41,7 @@ vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.fe
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/services/libraryApi", async (orig) => (await import("@/test/apiStubs")).stubHooks(await orig(), h.lib, h.m));
 vi.mock("@/services/coursesApi", async (orig) => (await import("@/test/apiStubs")).stubHooks(await orig(), h.courses, h.m));
+vi.mock("@/services/locksApi", async (orig) => (await import("@/test/apiStubs")).stubHooks(await orig(), { useGetCourseLocksQuery: [] }));
 vi.mock("@/services/settingsApi", async (orig) => (await import("@/test/apiStubs")).stubHooks(await orig(), {}));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
 

@@ -27,6 +27,7 @@ Refuses to run with DEBUG=False or on a deployed stack (DEPLOY_CLIENT_SLUG set),
 did not create (a phone of its layout that belongs to a real user, student, parent or staff).
 """
 import argparse
+import contextlib
 import io
 import logging
 import os
@@ -46,7 +47,7 @@ from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.db.models import ProtectedError
+from django.db.models import F, ProtectedError
 from django.db.models import Q as Qx
 from django.utils import timezone
 
@@ -240,6 +241,18 @@ def student_status(track, i, count):
     return 'approved'
 
 
+@contextlib.contextmanager
+def _features_on(module, keys):
+    """The signed-feature check answers `keys` inside the block (the seed submits exam answers through the real
+    speaking hooks, which exist only while `ai_speaking` is on); restored on exit, whatever happens."""
+    original = module.enabled_features
+    module.enabled_features = lambda: keys
+    try:
+        yield
+    finally:
+        module.enabled_features = original
+
+
 def demo_ids(model):
     return set(DemoRecord.objects.filter(content_type=ContentType.objects.get_for_model(model))
                .values_list('object_id', flat=True))
@@ -247,6 +260,74 @@ def demo_ids(model):
 
 def demo_user_ids():
     return demo_ids(User)
+
+# AI speaking demo (seed_speaking): one SPEAKING question in its own exam course; results in the reviewer's own shape
+# (scores 0-100), normalised by speaking.services.normalize_result like a real answer.
+SPEAKING_COURSE = {
+    'title': 'Speaking Lab — معمل النطق', 'exam': 'Speaking Practice Exam — اختبار النطق',
+    'description': 'اقرأ الجملة بصوت عالٍ وسجّلها، ويراجع الذكاء الاصطناعي نطقك وطلاقتك واكتمال القراءة.',
+}
+SPEAKING_Q = {
+    'text': 'Read the sentence aloud: practising English every day makes you a more confident speaker.',
+    'config': {'reference_text': 'Practising English every day makes you a more confident speaker.', 'language': 'en-US',
+               'max_recording_seconds': 30, 'max_attempts': 3,
+               'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}},
+}
+SPEAKING_GUIDE = {   # words: Practising 0 … day 3, makes 4, you 5 … confident 8, speaker. 9
+    'marks': [{'after': 3, 'mark': 'short_pause'}, {'after': 4, 'mark': 'link'}, {'after': 9, 'mark': 'end'}],
+    'notes': [{'index': 8, 'hint': 'KON-fi-dent', 'ipa': 'ˈkɒn.fɪ.dənt', 'syllables': ['con', 'fi', 'dent'], 'stress': 0}],
+    'count_in_fluency': False,
+}
+# The same exam carries one question per language so every language state shows (en-US above, then these).
+SPEAKING_EXTRA_Q = [
+    {'text': 'Read aloud (British English): the weather in London is rather changeable today.',
+     'config': {'reference_text': 'The weather in London is rather changeable today.', 'language': 'en-GB',
+                'max_recording_seconds': 20, 'max_attempts': 2,
+                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
+    {'text': 'Lisez à voix haute : je voudrais un café et un croissant, s\'il vous plaît.',
+     'config': {'reference_text': 'Je voudrais un café et un croissant, s\'il vous plaît.', 'language': 'fr-FR',
+                'max_recording_seconds': 20, 'max_attempts': 2,
+                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
+]
+SPEAKING_RESULTS = {
+    'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
+             'transcript': 'Practising English every day makes you a more confident speaker.',
+             'evaluation': 'أداء ممتاز: نطق واضح وطلاقة جيدة. حافظ على نفس الإيقاع.',
+             'word_errors': [{'word': 'confident', 'type': 'mispronunciation',
+                              'explanation': 'الضغط يكون على أول مقطع: CON-fi-dent.'}],
+             'billed_seconds': 12},
+    'fair': {'scores': {'accuracy': 78, 'fluency': 60, 'completeness': 90, 'overall': 76},
+             'transcript': 'Practising English every day makes you more confident speaker.',
+             'evaluation': 'نطق جيد لكن تخطّيت كلمة وتحتاج لتقليل التوقف بين الكلمات.',
+             'word_errors': [{'word': 'a', 'type': 'omission',
+                              'explanation': 'الكلمة دي ناقصة، قولها قبل more.'},
+                             {'word': 'speaker', 'type': 'mispronunciation',
+                              'explanation': 'اطّول صوت الـ ea وخلّي الضغط على أول مقطع.'}],
+             'billed_seconds': 12},
+    'weak': {'scores': {'accuracy': 45, 'fluency': 40, 'completeness': 70, 'overall': 52},
+             'transcript': 'Practicing English every day make you more confidence speaker.',
+             'evaluation': 'يحتاج إلى مزيد من التدريب على نطق الكلمات الطويلة وإكمال الجملة كاملة.',
+             'word_errors': [{'word': 'makes', 'type': 'mispronunciation',
+                              'explanation': 'انطق الـ s في آخر الكلمة بوضوح.'},
+                             {'word': 'a', 'type': 'omission',
+                              'explanation': 'الكلمة دي ناقصة، قولها قبل more.'},
+                             {'word': 'confident', 'type': 'mispronunciation',
+                              'explanation': 'الكلمة بتخلص بـ dent مش dence.'}],
+             'billed_seconds': 17},
+}
+
+
+def _with_indexes(results):
+    """word_errors[].index is the 0-based position among the reference's whitespace-separated words (what the student
+    app marks by): worked out from the reference text, never typed by hand."""
+    words = [w.strip('.,;:!?"\'').lower() for w in SPEAKING_Q['config']['reference_text'].split()]
+    for result in results.values():
+        for err in result['word_errors']:
+            err['index'] = words.index(err['word'].lower())
+    return results
+
+
+_with_indexes(SPEAKING_RESULTS)
 
 
 class Command(BaseCommand):
@@ -309,6 +390,8 @@ class Command(BaseCommand):
         with transaction.atomic():
             self.seed_today()
             self.seed_showcase()
+            self.seed_speaking()
+            self.seed_vstream()
             self.seed_staff_activity()
 
     # ── registry ─────────────────────────────────────────────────────────────
@@ -321,16 +404,19 @@ class Command(BaseCommand):
         """The demo row of `model` matching `lookup` (DemoRecord-tracked rows only), or None."""
         return model.objects.filter(pk__in=demo_ids(model), **lookup).order_by('pk').first()
 
-    def remove(self):
+    def remove(self, defer_files=False):
+        """Delete the registered demo rows. With defer_files the stored files are not deleted here: the caller
+        gets the list back and deletes them once its own transaction has committed (core purge_uat_demo)."""
         from courses.models import (
             Assessment, ContentPlacement, Course, CourseModule, Document, Lecture, Question, QuestionTopic,
         )
+        self.remove_vstream()
         ids = defaultdict(set)
         for ct_id, oid in DemoRecord.objects.values_list('content_type_id', 'object_id'):
             ids[ContentType.objects.get_for_id(ct_id).model_class()].add(oid)
         if not ids:
             self.stdout.write('No demo data found.')
-            return
+            return []
         users = User.objects.filter(pk__in=ids[User])
         storage_files = self._user_files(users)
         with transaction.atomic():
@@ -346,7 +432,8 @@ class Command(BaseCommand):
                 | Qx(document_id__in=ids[Document]) | Qx(assessment_id__in=ids[Assessment])).delete()
             blocked = []
             # lectures (and their chapters / in-video questions) before the questions those reference
-            for model in (Assessment, Lecture, Document, CourseModule, Question, QuestionTopic, Course):
+            from speaking.models import SpeakingSettings
+            for model in (Assessment, Lecture, Document, CourseModule, Question, QuestionTopic, Course, SpeakingSettings):
                 try:
                     model.objects.filter(pk__in=ids[model]).delete()
                 except ProtectedError as exc:
@@ -361,7 +448,9 @@ class Command(BaseCommand):
         if kept[Course]:
             titles = ', '.join(Course.objects.filter(pk__in=kept[Course]).values_list('title', flat=True))
             self.stdout.write(self.style.WARNING(f'Kept demo courses that real users use (enrolled, in progress, '
-                                                 f'in a cart or an exam): {titles}. Their content stays too.'))
+                                                 f'in a cart, an order or an exam): {titles}. Their content stays too.'))
+        if defer_files:
+            return storage_files
         self._delete_files(storage_files)
         self.stdout.write(self.style.SUCCESS(f'Removed demo data ({n_users} users and their activity, '
                                              f'{len(ids[Course])} courses, {len(ids[Question])} questions).'))
@@ -371,16 +460,20 @@ class Command(BaseCommand):
     @staticmethod
     def _content_in_real_use(ids):
         """{model: pks} of demo content to keep: every demo course a remaining (real) user is enrolled in, has
-        progress, an exam start or a cart item on, with everything placed in it and the questions it uses; and any
+        progress, an exam start or attempt, a speaking recording, an in-video answer or a cart item on, or has ordered
+        (any order status: a pending order could not be approved without its course, a paid or cancelled one is sales
+        history), with everything placed in it and the questions it uses; and any
         demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds."""
         from courses.models import (
-            Assessment, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule, Document,
-            Lecture, LectureProgress, Question, QuestionTopic,
+            Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule,
+            Document, Lecture, LectureProgress, Question, QuestionTopic,
         )
-        from interactive.models import LectureCheckpoint
-        from payments.models import CartItem, Enrollment
+        from interactive.models import CheckpointAttempt, LectureCheckpoint
+        from payments.models import CartItem, Enrollment, OrderItem
+        from speaking.models import SpeakingAttempt
         kept = defaultdict(set)
-        for model in (Enrollment, LectureProgress, AssessmentStart, CartItem):
+        for model in (Enrollment, LectureProgress, AssessmentStart, AssessmentAttempt, SpeakingAttempt, CheckpointAttempt,
+                      CartItem, OrderItem):
             kept[Course] |= set(model.objects.filter(course_id__in=ids[Course]).values_list('course_id', flat=True))
         # demo content placed (by staff) straight in a real course or a real unit stays too, with what it holds
         demo_item = (Qx(module_id__in=ids[CourseModule]) | Qx(lecture_id__in=ids[Lecture])
@@ -639,18 +732,37 @@ class Command(BaseCommand):
                                                   created_by=self.author)
             if not LectureCheckpoint.objects.filter(lecture=first).exists():
                 choice_qs = [q for t in (topic, 'Reading') for q in self.bank[t] if q.question_type in ('MCQ', 'TRUE_FALSE')]
-                for at, q, rule in ((0.5, choice_qs[0], ON_WRONG_CONTINUE), (0.8, choice_qs[1], ON_WRONG_RETRY)):
+                for at, source, rule in ((0.5, choice_qs[0], ON_WRONG_CONTINUE), (0.8, choice_qs[1], ON_WRONG_RETRY)):
+                    q = self._in_video_question(source)
                     LectureCheckpoint.objects.create(
                         lecture=first, at_seconds=int(total * at), question=q, on_wrong=rule, created_by=self.author,
                         feedback_correct='أحسنت! إجابة صحيحة.', feedback_wrong='راجع هذا الجزء من الشرح ثم أكمل.')
 
+    def _in_video_question(self, source):
+        """The question's own in-video copy. The bank's originals sit in the quizzes, and an exam question can never be
+        an in-video one (interactive.services.validate_checkpoint): the studio would refuse every edit of it."""
+        from courses.models import Question, QuestionChoice
+        text = f'Quick check: {source.text}'
+        q = self.tracked(Question, text=text, topic=source.topic)
+        if q is None:
+            q = self.track(Question.objects.create(question_type=source.question_type, text=text, topic=source.topic,
+                                                   difficulty=source.difficulty, created_by=source.created_by))
+            for c in source.choices.order_by('order', 'id'):
+                QuestionChoice.objects.create(question=q, text=c.text, is_correct=c.is_correct, order=c.order)
+        return q
+
     def _exam_rules(self):
-        """The grammar final exam shows the optional rules: a pass mark and a close date a few days ahead."""
+        """The two final exams show the optional rules: a pass mark, a close date and answer details that open later."""
         from courses.models import Assessment
         closes = (timezone.localtime(self.now) + timedelta(days=5)).replace(hour=20, minute=0, second=0, microsecond=0)
         exam = self.tracked(Assessment, title=COURSES[0]['final_exam'][0])
         if exam is not None:
             Assessment.objects.filter(pk=exam.pk).update(pass_mark_pct=50, closes_at=closes)
+        # the writing exam hides its answer details for three days (courses.results_detail): the grade only until then
+        writing = self.tracked(Assessment, title=COURSES[1]['final_exam'][0])
+        if writing is not None:
+            Assessment.objects.filter(pk=writing.pk).update(
+                results_detail='AFTER_DATE', results_detail_at=closes - timedelta(days=2))
 
     # ── students ─────────────────────────────────────────────────────────────
     def _names(self, gender):
@@ -889,7 +1001,6 @@ class Command(BaseCommand):
         return f'{DOC_IPS[user.pk % 3]}.{10 + user.pk % 240}'
 
     def _simulate_student(self, user, persona):
-        from courses.grading import submit_attempt
         from courses.models import AssessmentAttempt
         from tracking.models import BehaviorEvent, BehaviorSession
         name, _share, skill, p_active, (lo, hi) = persona
@@ -973,11 +1084,11 @@ class Command(BaseCommand):
                         is_exam = obj.assessment_type == 'EXAM'
                         ev('exam_start' if is_exam else 'quiz_start', path, {'assessment_id': obj.pk, 'title': obj.title})
                         minutes = rng.randint(6, 14) if not is_exam else rng.randint(25, 55)
-                        attempt, _ = submit_attempt(user=user, assessment=obj, course=course_by_id[cid],
-                                                    data={'answers': self._answers(obj, skill),
-                                                          'duration_seconds': minutes * 60})
+                        attempt = self._submit(user=user, assessment=obj, course=course_by_id[cid],
+                                               data={'answers': self._answers(obj, skill),
+                                                     'duration_seconds': minutes * 60})
                         t += timedelta(minutes=minutes)
-                        AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=t)
+                        self._handed_in(attempt, t)
                         ev('exam_submit' if is_exam else 'quiz_submit', path,
                            {'assessment_id': obj.pk, 'title': obj.title, 'duration': minutes * 60})
                         attempts_to_date.append((attempt.pk, t, skill))
@@ -1181,9 +1292,27 @@ class Command(BaseCommand):
             User.objects.filter(pk=user.pk).update(last_login=start)
             self.stats['sessions'] += 1
 
+    def _minutes_this_week(self, user):
+        """Study minutes in the calendar week of the real clock (it starts on Monday): a run early on a Monday would
+        leave "this week" and the weekly goal at 0."""
+        from courses.models import StudyDay
+        from courses.progress import study_minutes, week_bounds
+        from tracking.models import BehaviorSession
+        now = max(timezone.now(), self.now)
+        monday, sunday = week_bounds(timezone.localtime(now).date())
+        if not study_minutes(user, monday, sunday):
+            StudyDay.objects.update_or_create(user=user, date=timezone.localtime(now).date(), defaults={'seconds': 900})
+        start = timezone.make_aware(datetime.combine(monday, datetime.min.time()))
+        if not BehaviorSession.objects.filter(user=user, started_at__gte=start, ended_at__gt=F('started_at')).exists():
+            sess = BehaviorSession.objects.create(user=user, session_id=f'demo-{user.pk}-{uuid.uuid4().hex[:10]}',
+                                                  user_agent=UAS[0], ip_address=self._ip(user))
+            # at least a minute long, also in the first minute of the week
+            BehaviorSession.objects.filter(pk=sess.pk).update(
+                started_at=start, ended_at=max(min(start + timedelta(minutes=25), now), start + timedelta(minutes=1)), page_views=2)
+            self.stats['sessions'] += 1
+
     def seed_showcase(self):
         """The main student (and so their parent): every student page has data, and each state is shown once."""
-        from courses.grading import submit_attempt
         from courses.models import AssessmentAttempt, LectureProgress, StudyDay, StudyGoal
         from notifications.models import Notification
         from payments.models import Cart, CartItem, Order
@@ -1205,21 +1334,22 @@ class Command(BaseCommand):
             if back % 3 != 2:
                 day, _ = StudyDay.objects.get_or_create(user=me, date=today - timedelta(days=back), defaults={'seconds': 0})
                 StudyDay.objects.filter(pk=day.pk).update(seconds=max(day.seconds, 900 + 300 * (back % 4)))
+        self._minutes_this_week(me)
         # one written answer waiting for the teacher, and at least one result graded by a teacher
         enrolled = {c.pk: c for c, _ in self.enrolled[me.pk]}
         written = [(cid, o) for cid in enrolled for kind, o in self.syllabus[cid]
                    if kind == 'quiz' and o.assessment_questions.filter(question__question_type='SHORT_ANSWER').exists()]
         if written and not AssessmentAttempt.objects.filter(user=me, review_status=AssessmentAttempt.REVIEW_PENDING).exists():
             cid, quiz = written[-1]
-            attempt, _ = submit_attempt(user=me, assessment=quiz, course=enrolled[cid],
-                                        data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 540})
-            AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=self.now - timedelta(hours=5))
+            attempt = self._submit(user=me, assessment=quiz, course=enrolled[cid],
+                                   data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 540})
+            self._handed_in(attempt, self.now - timedelta(hours=5))
         if written and not AssessmentAttempt.objects.filter(user=me, reviewed_by__isnull=False).exists():
             cid, quiz = written[0]
-            attempt, _ = submit_attempt(user=me, assessment=quiz, course=enrolled[cid],
-                                        data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 600})
+            attempt = self._submit(user=me, assessment=quiz, course=enrolled[cid],
+                                   data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 600})
             when = self.now - timedelta(days=4)
-            AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+            self._handed_in(attempt, when)
             self._grade(AssessmentAttempt.objects.get(pk=attempt.pk), when, 0.9)
         # notes for the family and an internal one; the bell: graded results and a shared note (some read)
         cats = self._note_categories()
@@ -1243,6 +1373,189 @@ class Command(BaseCommand):
         if reset is not None:
             User.objects.filter(pk=reset.pk).update(must_change_password=True)
 
+    @staticmethod
+    def _submit(user, assessment, course, data, started_at=None):
+        """Hand in a seeded paper. A timed one is started first, as on the student's page: without a start a paper that happens
+        to hold no answer is refused. `started_at`: before the paper's first recording, which must belong to the sitting."""
+        from courses.grading import submit_attempt
+        from courses.models import AssessmentStart
+        if assessment.time_limit:
+            AssessmentStart.objects.create(user=user, assessment=assessment, course=course,
+                                           started_at=started_at or timezone.now() - timedelta(seconds=data['duration_seconds']))
+        return submit_attempt(user=user, assessment=assessment, course=course, data=data)[0]
+
+    @staticmethod
+    def _handed_in(attempt, when):
+        """Date a seeded attempt, and give a timed one the start a student's page would have recorded (else it is marked late
+        and its questions stay hidden, courses.grading.questions_withheld)."""
+        from courses.models import AssessmentAttempt, AssessmentStart
+        AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+        AssessmentStart.objects.filter(attempt=attempt).update(
+            started_at=when - timedelta(seconds=attempt.duration_seconds), submitted_late=False, made_at_submit=False)
+
+    # ── AI speaking (docs/AI_SPEAKING_LMS.md) ────────────────────────────────
+    def seed_speaking(self):
+        """A demo exam course with a SPEAKING question, recordings in every state (ready with a result in the real
+        shape, pending, failed) for a few students, and the speaking settings. The rows exist whether or not the
+        signed feature `ai_speaking` is on (it only gates what is shown); the minutes, packs and extra-minute requests
+        the staff pages show come from the reviewer service, which a local demo does not have: run the demo server with
+        SPEAKING_DEMO=1 (speaking/client.py DemoReviewerClient)."""
+        from unittest import mock
+
+        from django.test.utils import override_settings
+
+        from core import feature_entitlements as fe
+        from courses.models import (
+            Assessment, AssessmentAttempt, AssessmentQuestion, ContentPlacement, Course, CourseModule, Question,
+            QuestionTopic,
+        )
+        from payments.models import Enrollment
+        from settings_app.models import EnglishLevel
+        from speaking import services as sp
+        from speaking.models import POLICY_TEACHER, PronunciationGuide, SpeakingAttempt, SpeakingConfig, SpeakingSettings
+        from speaking.rhythm import split_words
+
+        topic = self.tracked(QuestionTopic, name='Speaking') or self.track(
+            QuestionTopic.objects.create(name='Speaking', name_ar='المحادثة'))
+        question = self.tracked(Question, text=SPEAKING_Q['text'])
+        if question is None:
+            question = self.track(Question.objects.create(
+                question_type='SPEAKING', text=SPEAKING_Q['text'], topic=topic, difficulty='MEDIUM',
+                created_by=self.teachers[0]))
+        SpeakingConfig.objects.update_or_create(question=question, defaults=SPEAKING_Q['config'])
+        config = SpeakingConfig.objects.get(question=question)
+        # marks and a word note, no recording: a made-up voice would teach nothing
+        PronunciationGuide.objects.get_or_create(question=question, defaults={
+            'rhythm': SPEAKING_GUIDE, 'words': split_words(config.reference_text), 'updated_by': self.teachers[0]})
+        exam = self.tracked(Assessment, title=SPEAKING_COURSE['exam'])
+        if exam is None:
+            exam = self.track(Assessment.objects.create(
+                title=SPEAKING_COURSE['exam'], assessment_type='EXAM', time_limit=20, reveal_answers='AFTER_SUBMIT',
+                created_by=self.author))
+            mcqs = [q for q in self.bank['Vocabulary'] if q.question_type == 'MCQ'][:2]   # never an empty exam while the feature is off
+            for order, q in enumerate([*mcqs, question]):
+                AssessmentQuestion.objects.create(assessment=exam, question=q, order=order,
+                                                  marks=Decimal('10') if q.pk == question.pk else Decimal('2'))
+        for order, spec in enumerate(SPEAKING_EXTRA_Q, start=10):   # one more question per language (en-GB, fr-FR)
+            extra = self.tracked(Question, text=spec['text']) or self.track(Question.objects.create(
+                question_type='SPEAKING', text=spec['text'], topic=topic, difficulty='MEDIUM', created_by=self.teachers[0]))
+            SpeakingConfig.objects.update_or_create(question=extra, defaults=spec['config'])
+            AssessmentQuestion.objects.get_or_create(assessment=exam, question=extra,
+                                                     defaults={'order': order, 'marks': Decimal('10')})
+        course = self.tracked(Course, title=SPEAKING_COURSE['title'])
+        if course is None:
+            course = self.track(Course.objects.create(
+                title=SPEAKING_COURSE['title'], description=SPEAKING_COURSE['description'], price=Decimal('0'),
+                is_for_all_systems=True, english_level=EnglishLevel.objects.order_by('id').first(), order=len(COURSES),
+                created_by=self.author))
+            unit = self.track(CourseModule.objects.create(title='Read aloud — اقرأ بصوت عالٍ', created_by=self.author))
+            ContentPlacement.objects.create(course=course, module=unit, order=0, created_by=self.author)
+            ContentPlacement.objects.create(parent_module=unit, assessment=exam, order=0, created_by=self.author)
+        # the one settings row: set (and tracked, so --remove deletes it) only when this seed made it or made it before
+        existed = SpeakingSettings.objects.filter(pk=1).exists()
+        row = SpeakingSettings.load()
+        if not existed or demo_ids(SpeakingSettings):
+            row.default_student_minutes, row.show_usage_page, row.out_of_minutes_policy = 20, True, POLICY_TEACHER
+            row.save()
+            self.track(row)
+
+        SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).delete()   # rebuilt relative to now
+        takers = [u for u, persona, _t, _p, status in self.students if persona and status == 'approved'
+                  and u.pk != self.main.pk][:5]
+        people = [self.main, *takers]
+        for user in people:
+            Enrollment.objects.get_or_create(user=user, course=course, defaults={'source': 'FREE'})
+        plan = [  # (student, [(state, minutes ago, SPEAKING_RESULTS key)], submitted with the last recording?)
+            (people[0], [('ready', 3 * 1440, 'fair'), ('ready', 1440, 'good')], True),
+            (people[1], [('ready', 2 * 1440, 'weak')], True),
+            (people[2], [('pending', 90, None)], True),
+            (people[3], [('failed', 5 * 1440, None)], False),
+            (people[4], [('ready', 180, 'good')], False),
+            # no recording: the student's minutes ran out before the exam (policy teacher_decides: the teacher decides)
+            (people[5], [], True),
+        ] if len(people) == 6 else []
+        feature_on = frozenset(fe.enabled_features()) | {'exams', 'ai_speaking'}
+        with override_settings(SPEAKING_DEMO=True), _features_on(fe, feature_on):
+            for user, recordings, submit in plan:
+                rows = []
+                for no, (state, ago, key) in enumerate(recordings, 1):
+                    sa = SpeakingAttempt.objects.create(
+                        user=user, course=course, assessment=exam, question_id=question.pk, attempt_no=no,
+                        attempt_key=sp.attempt_key(user.pk, exam.pk, question.pk, no), status=state,
+                        remote_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'seed-speaking-{user.pk}-{no}')),
+                        recording_seconds=12 if key != 'weak' else 17)
+                    if state == 'ready':
+                        sa.result = sp.normalize_result(SPEAKING_RESULTS[key], config)
+                    elif state == 'failed':
+                        sa.error = 'audio_rejected_422'
+                    sa.save()
+                    SpeakingAttempt.objects.filter(pk=sa.pk).update(created_at=self.now - timedelta(minutes=ago),
+                                                                    updated_at=self.now - timedelta(minutes=ago))
+                    rows.append(sa)
+                if submit:
+                    answers = {str(question.pk): {'recording_id': rows[-1].pk}} if rows else {
+                        str(link.question_id): {'selected_choice_ids': [link.question.choices.filter(is_correct=True).first().pk]}
+                        for link in exam.assessment_questions.filter(question__question_type='MCQ')}
+                    with mock.patch.object(sp, 'minutes_used_up', return_value=not rows):   # no recording = out of minutes
+                        attempt = self._submit(user=user, assessment=exam, course=course, data={
+                            'answers': answers, 'duration_seconds': 420},
+                            started_at=self.now - timedelta(minutes=1 + max(r[1] for r in recordings)) if rows else None)
+                    when = self.now - timedelta(minutes=(recordings[-1][1] if rows else 60) - 5)
+                    self._handed_in(attempt, when)
+        self.stats['speaking'] = SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).count()
+
+    # ── VStream (docs/VSTREAM_VIDEO.md) ──────────────────────────────────────
+    def seed_vstream(self):
+        """Four demo videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and a few webhook
+        events, keyed by fixed ids so a rerun updates them. These tables are KEPT FOREVER in the app (no code path
+        deletes them); only `--remove` of this LOCAL-demo command drops the rows of the demo library
+        (`remove_vstream`, a raw delete; seed_demo refuses production). Rows exist whether or not the
+        signed feature `vstream_video` is on; it only gates what is shown."""
+        import uuid as uuidlib
+
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        ns = uuidlib.UUID('6f1d2c3a-0000-4000-8000-00000000de30')
+        library = '00000000-0000-4000-8000-00000000de30'   # the Demo client's library
+        specs = (('READY', 'Demo lecture: grammar', 100, '', 754, 'READY', 220_000_000, 3),
+                 ('PROCESSING', 'Demo lecture: listening', 60, '', None, 'ENCODING', 90_000_000, 0),
+                 ('FAILED', 'Demo lecture: broken file', 20, 'unsupported codec', None, 'FAILED', 12_000_000, 2),
+                 ('ABANDONED', 'Demo lecture: never finished upload', 0, '', None, 'UPLOADING', None, 40))
+        videos = {}
+        for status, title, progress, reason, duration, stage, size, days_ago in specs:
+            created = self.now - timedelta(days=days_ago, hours=1)
+            video, _ = VStreamVideo.objects.update_or_create(uuid=str(uuidlib.uuid5(ns, title)), defaults=dict(
+                library_uuid=library, title=title, status=status, pipeline_stage=stage, progress=progress,
+                failed_reason=reason, duration_seconds=duration, size_bytes=size, created_by=self.author,
+                renditions=[{'height': 720}, {'height': 480}] if status == 'READY' else [],
+                ready_at=created + timedelta(minutes=9) if status == 'READY' else None,
+                last_event_at=created + timedelta(minutes=9) if status in ('READY', 'FAILED') else None,
+                last_synced_at=self.now))
+            VStreamVideo.objects.filter(pk=video.pk).update(created_at=created)   # auto_now_add: set the demo history
+            videos[status] = video
+        for n, (event, status, result) in enumerate((('video.uploaded', 'READY', 'applied'), ('video.ready', 'READY', 'applied'),
+                                                     ('video.ready', 'READY', 'duplicate'), ('video.failed', 'FAILED', 'applied'),
+                                                     ('security.event', 'READY', 'ignored'))):
+            VStreamWebhookEvent.objects.update_or_create(event_id=f'evt_demo_{n:02d}', defaults=dict(
+                event=event, video_uuid=videos[status].uuid, library_uuid=library, result=result,
+                created_at_remote=self.now - timedelta(hours=5 - n), payload={'id': f'evt_demo_{n:02d}', 'event': event}))
+        for d in range(30):
+            day = (self.now - timedelta(days=29 - d)).date()
+            last = d == 29
+            VStreamUsageSnapshot.objects.update_or_create(library_uuid=library, date=day, defaults=dict(
+                storage_bytes=300_000_000 + d * 5_000_000, bandwidth_bytes_day=800_000_000 + (d % 7) * 150_000_000,
+                views_day=20 + d % 9 * 4, play_seconds_total=40_000 + d * 1_500, videos_count=4,
+                raw_json={'demo': True}, fetched_at=self.now if last else self.now - timedelta(days=29 - d)))
+        self.stats['vstream'] = VStreamVideo.objects.filter(library_uuid=library).count()
+
+    @staticmethod
+    def remove_vstream():
+        """Local demos only: drop the rows of the demo library (fixed uuid below) and the demo webhook events. The models
+        refuse delete() on purpose, so this uses the raw SQL delete; real libraries never have this uuid."""
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        library = '00000000-0000-4000-8000-00000000de30'
+        for model in (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent):
+            model.objects.filter(library_uuid=library)._raw_delete(model.objects.db)
+
     def seed_staff_activity(self):
         for k, (ph, _role, _name) in enumerate(STAFF):
             User.objects.filter(phone_number=ph, pk__in=demo_user_ids()).update(
@@ -1262,6 +1575,9 @@ class Command(BaseCommand):
         w(f'  Activity ({self.days} days up to {timezone.localtime(self.now):%Y-%m-%d %H:%M}): {self.stats["sessions"]} '
           f'sessions, {self.stats["events"]} events, {self.stats["attempts"]} exam attempts ({self.stats["graded"]} '
           f'graded, {self.stats["pending_reviews"]} waiting for grading), {self.stats["notes"]} staff notes')
+        w(f'  AI speaking: {self.stats["speaking"]} recordings (ready, pending, failed). To see the pages sign the feature '
+          f'`ai_speaking` (with `exams`) and run the server with SPEAKING_DEMO=1: docs/LOCAL_DEMO_DATA.md')
+        w(f'  VStream: {self.stats["vstream"]} demo videos, 30 days of usage (sign `vstream_video` to see them)')
         w(f'  Orders: paid {self.stats["orders_paid"]}, pending {self.stats["orders_pending"]}, '
           f'cancelled {self.stats["orders_cancelled"]}')
         if self.password is None:

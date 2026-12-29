@@ -13,6 +13,8 @@ export interface ClientConfig {
   flags: Partial<Record<FlagName, boolean>>;
   /** SEC-6: present (true) only while the server keeps refresh tokens in an httpOnly cookie. */
   auth_refresh_cookie?: boolean;
+  /** The "Powered by Khatwa" switch: false hides the signature. Absent (an older server) means shown. */
+  powered_by_khatwa?: boolean;
 }
 
 /**

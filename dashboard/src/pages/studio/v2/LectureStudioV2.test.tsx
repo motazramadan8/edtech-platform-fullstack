@@ -127,7 +127,15 @@ describe("the switch", () => {
   it("reads exactly the feature keys of the screen it replaces", () => {
     const keys = (src: string) => [...src.matchAll(/useFeature\("([a-z_]+)"\)/g)].map((m) => m[1]).sort();
     expect(keys(newPage)).toEqual(keys(oldPage));
-    expect(keys(newPage)).toEqual(["interactive_questions", "lecture_chapters"]);
+    expect(keys(newPage)).toEqual(["interactive_questions", "lecture_chapters", "vstream_video"]);
+  });
+
+  it("draws the VStream panel only while its feature is on, in both layouts", () => {
+    for (const version of ["v1", "v2"] as const) for (const on of [false, true]) {
+      const { container } = open(version, ["lecture_studio", ...(on ? ["vstream_video"] : [])]);
+      expect(container.querySelectorAll("[data-vstream-panel]")).toHaveLength(on ? 1 : 0);
+      cleanup();
+    }
   });
 });
 

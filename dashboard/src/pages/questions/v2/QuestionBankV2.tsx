@@ -20,6 +20,9 @@ import {
 } from "@/components/kit/ui";
 import { apiErrorMessage, useDeleteQuestionMutation, useListQuestionsQuery, useListTopicsQuery } from "@/services/libraryApi";
 import type { BankQuestion } from "@/types/library";
+import { useNavigate } from "react-router-dom";
+import { usePronunciationGuide } from "@/pages/speaking/usePronunciationGuide";
+import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
 import { QuestionForm } from "./QuestionForm";
 import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
 import { WriteAction } from "@/components/WriteAction";
@@ -32,12 +35,16 @@ export function QuestionBankV2() {
   const [page, setPage] = usePage(`${JSON.stringify(filters)}|${pageSize}`);
   const { can } = usePermissions();
   const [editing, setEditing] = useState<BankQuestion | "new" | null>(null);
+  const navigate = useNavigate();
+  // with the pronunciation guide on, a Speaking question is edited on its own page (SpeakingQuestionPage)
+  const ownPage = usePronunciationGuide();
   const [error, setError] = useState<string | null>(null);
   const { data, isLoading, isFetching } = useListQuestionsQuery({ ...filters, page, page_size: pageSizeParam(pageSize) });
   const { data: topics = [] } = useListTopicsQuery();
   const [del] = useDeleteQuestionMutation();
   const confirm = useConfirm();
   const set = (k: string, v: string) => { setFilters({ ...filters, [k]: v || undefined } as Record<string, string>); };
+  const typeKeys = useSpeakingEnabled() ? [...TYPE_KEYS, "SPEAKING" as const] : TYPE_KEYS; // Speaking only while ai_speaking is on
   const canChange = can("courses.change_question");
   const canDelete = can("courses.delete_question");
 
@@ -68,13 +75,13 @@ export function QuestionBankV2() {
       key: "difficulty", header: t("questionBank.difficulty"),
       cell: (q) => <Chip tone={DIFFICULTY_TONE[q.difficulty] ?? "neutral"}>{t(`questionBank.${q.difficulty.toLowerCase()}`)}</Chip>,
     },
-    { key: "marks", header: t("questionBankV2.marks"), align: "end", cell: (q) => q.default_marks },
+    { key: "marks", header: t("questionBankV2.marks"), cell: (q) => q.default_marks },
     {
-      key: "actions", header: <span className="sr-only">{t("questionBankV2.actions")}</span>, align: "end",
+      key: "actions", header: <span className="sr-only">{t("questionBankV2.actions")}</span>,
       cell: (q) => (
-        <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
           {canChange && (
-            <WriteAction><Btn size="icon" data-action="edit" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label={t("questionBank.edit")}>
+            <WriteAction><Btn size="icon" data-action="edit" disabled={!q.can_edit} onClick={() => ownPage && q.question_type === "SPEAKING" ? navigate(`/question-bank/speaking/${q.id}`) : setEditing(q)} aria-label={t("questionBank.edit")}>
               <Pencil size={14} aria-hidden="true" />
             </Btn></WriteAction>
           )}
@@ -105,7 +112,7 @@ export function QuestionBankV2() {
                 <SearchInput label={t("questionBank.searchText")} onChange={(e) => set("search", e.target.value)} className="min-w-[220px] flex-1" />
                 <Select aria-label={t("questionBank.type")} className="w-auto" onChange={(e) => set("question_type", e.target.value)}>
                   <option value="">{t("questionBank.allTypes")}</option>
-                  {TYPE_KEYS.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
+                  {typeKeys.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
                 </Select>
                 <Select aria-label={t("questionBank.difficulty")} className="w-auto" onChange={(e) => set("difficulty", e.target.value)}>
                   <option value="">{t("questionBank.anyDifficulty")}</option>
@@ -126,7 +133,8 @@ export function QuestionBankV2() {
             {editing && (
               <InspectorPanel title={editing === "new" ? t("questionBank.newQuestion") : t("questionBankV2.editQuestion")}
                 onClose={() => setEditing(null)} className="xl:sticky xl:top-20">
-                <QuestionForm key={editing === "new" ? "new" : editing.id} question={editing === "new" ? null : editing} onClose={() => setEditing(null)} />
+                <QuestionForm key={editing === "new" ? "new" : editing.id} question={editing === "new" ? null : editing} onClose={() => setEditing(null)}
+                  onSpeaking={ownPage && editing === "new" ? () => navigate("/question-bank/speaking/new") : undefined} />
               </InspectorPanel>
             )}
           </div>

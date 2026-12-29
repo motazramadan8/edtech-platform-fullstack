@@ -94,9 +94,20 @@ MODULES: dict[str, Module] = {
     'ai_speaking': Module(
         routes=('speaking-recordings', 'speaking-recording', 'my-speaking-usage', 'speaking-settings', 'speaking-pool',
                 'speaking-students', 'speaking-student-limit', 'speaking-packs', 'speaking-extra-requests',
-                'speaking-course-estimate', 'speaking-audio'),
-        models=('speaking.SpeakingConfig', 'speaking.SpeakingAttempt', 'speaking.SpeakingSettings'),
+                'speaking-course-estimate', 'speaking-audio', 'speaking-guide', 'speaking-guide-audio', 'speaking-guide-word'),
+        models=('speaking.SpeakingConfig', 'speaking.SpeakingAttempt', 'speaking.SpeakingSettings',
+                'speaking.PronunciationGuide'),
         per_view=True,
+    ),
+    # Gated per view with requires_feature (vstream/views.py); needs `lecture_studio`.
+    'vstream_video': Module(
+        routes=('vstream-webhook', 'vstream-videos', 'vstream-video', 'vstream-video-reprocess', 'vstream-upload-session',
+                'vstream-upload-status', 'vstream-demo-tus'),
+        models=('vstream.VStreamVideo', 'vstream.VStreamWebhookEvent', 'vstream.VStreamPlaybackGrant',
+                'vstream.VStreamUsageSnapshot'),
+        tasks=('vstream.tasks.reconcile_videos', 'vstream.tasks.snapshot_usage'),
+        per_view=True,
+        note='rows are kept forever (docs/VSTREAM_VIDEO.md); the staff library list and upload arrive in later PRs',
     ),
     'lecture_studio': Module(
         routes=('studio-lecture-create', 'studio-lecture', 'studio-lecture-upload', 'studio-lecture-upload-file',

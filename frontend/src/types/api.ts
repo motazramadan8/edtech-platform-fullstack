@@ -93,7 +93,7 @@ export interface ApiValidationError {
 
 export type AssessmentType = 'EXAM' | 'QUIZ'
 /** Mirrors backend/courses/question_types.py (single source of truth). */
-export type QuestionType = 'MCQ' | 'MULTI_SELECT' | 'TRUE_FALSE' | 'SHORT_ANSWER'
+export type QuestionType = 'MCQ' | 'MULTI_SELECT' | 'TRUE_FALSE' | 'SHORT_ANSWER' | 'SPEAKING'
 /** Pre-2026 values that may still appear inside historical attempt snapshots. */
 export type LegacyQuestionType = 'CHOICES' | 'MULTI_CHOICES' | 'REWRITE'
 
@@ -111,6 +111,41 @@ export interface QuestionChoice {
   is_correct?: boolean
 }
 
+/** What a SPEAKING question carries for the student (AI Speaking Reviewer; contract wt/AI_SPEAKING_LMS_CONTRACT.md). */
+export type SpeakingPolicy = 'remove_from_total' | 'zero' | 'teacher_decides'
+export type GuideMark = 'short_pause' | 'long_pause' | 'link' | 'end'
+export interface GuideNote { index: number; hint?: string; ipa?: string; syllables?: string[]; stress?: number }
+/** Marks stand after a word, notes on one; words are numbered as in backend/speaking/rhythm.py. */
+export interface PronunciationGuide {
+  rhythm: { marks: { after: number; mark: GuideMark }[]; notes: GuideNote[] }
+  audio_url: string | null
+  audio_seconds: number | null
+  /** the teacher saying single words, by the word in small letters without punctuation */
+  word_audio?: Record<string, { url: string; seconds: number }>
+}
+export interface SpeakingQuestionConfig {
+  reference_text: string
+  /** BCP-47, default en-US: decides the direction of the reference text */
+  language: string
+  /** the language in its own name ("Français"); older backends omit it */
+  language_name?: string
+  /** 5..30, the recording cap in seconds */
+  max_recording_seconds: number
+  max_attempts: number
+  /** points per criterion the teacher set; the per-criterion maximum, when the backend sends it */
+  criteria_points?: Record<string, string | number>
+  /** how the sentence is read well, when the teacher shows it before recording */
+  guide?: PronunciationGuide
+  /** attempts already used and the newest recording (to resume after a reload); optional until the backend lands */
+  attempts_made?: number
+  latest_recording_id?: number | null
+  /** the student's minutes are used up: the question is paused (screen 62) */
+  minutes_used_up?: boolean
+  /** how the paused question counts in the exam total (settings, owner 17:38) and when the minutes renew */
+  out_of_minutes_policy?: SpeakingPolicy
+  resets_on?: string | null
+}
+
 export interface Question {
   id: number
   question_type: QuestionType
@@ -121,6 +156,8 @@ export interface Question {
   marks: string
   expected_time_seconds: number | null
   choices: QuestionChoice[]
+  /** SPEAKING questions only (ai_speaking feature): see services/speakingApi.ts */
+  speaking?: SpeakingQuestionConfig
   /** client-side, after submission: server verdict for this question */
   result?: boolean | null
   marks_awarded?: string
@@ -147,6 +184,8 @@ export interface AssessmentAvailability {
   attempts_left: number | null
   can_start: boolean
   blocked_reason: 'closed' | 'attempts_used_up' | null
+  /** a sitting already begun is still open (the server returns it even after closes_at / with no attempts left) */
+  can_resume?: boolean
 }
 
 /** The student's most recent submitted attempt in this course (null/absent: none yet). */
@@ -167,7 +206,9 @@ export interface AssessmentLastAttempt {
 
 export interface Assessment extends AssessmentList {
   description: string
+  /** a timed exam: empty until its sitting runs (they come with the start answer) */
   questions: Question[]
+  has_speaking?: boolean
   /** coming back to a finished exam: the last result (courses/serializers.py) */
   last_attempt?: AssessmentLastAttempt | null
   /** this student's view of the rules in this course; null without a course */
@@ -426,6 +467,12 @@ export interface AttemptAnswerRecord {
   teacher_marks?: string | null
   auto_marks_awarded?: string | null
   feedback?: string
+  /** a Speaking answer (AI speaking on): the recording and the AI's own feedback, which is not the teacher's comment */
+  speaking?: {
+    recording_id?: number | null; evaluation?: string; transcript?: string; reference_text?: string
+    points?: Record<string, string>; max_points?: Record<string, string | number>
+    word_errors?: { word: string; type?: string; index?: number; explanation?: string }[]
+  }
   needs_review?: boolean
   outcome?: 'correct' | 'partial' | 'wrong' | 'pending'
   /** correct answers withheld: the exam is set to never reveal them */
@@ -450,11 +497,17 @@ export interface FamilyAttempt {
   marks_awarded: string
   total_marks: string | null
   review_status: ReviewStatus
+  /** final, and no person had a part in it (Speaking answers the AI marked) */
+  graded_by_ai?: boolean
   pending_count: number
   teacher_feedback: string
   reviewed_at: string | null
   reviewed_by: string | null
   answers_hidden: boolean
+  /** only the grade shows for now (the exam's answer details open on a date or when the teacher releases them) */
+  details_hidden?: boolean
+  /** when they open; null = when the teacher releases them */
+  details_open_at?: string | null
 }
 
 export interface FamilyAttemptDetail extends FamilyAttempt {
@@ -508,9 +561,13 @@ export interface AssessmentAttemptResult {
   gradable_marks: string
   total_marks: string
   submitted_at: string
+  /** REVIEWED: the grade is final (the AI marked the Speaking answers), the marks above cover every question */
+  review_status?: 'AUTO' | 'PENDING' | 'REVIEWED'
   /** Submitted after the server-side time limit + grace (accepted and graded, marked late). */
   late?: boolean
   review: AttemptReviewItem[]
+  details_hidden?: boolean
+  details_open_at?: string | null
 }
 
 export interface ParentAssessmentScore extends Partial<Omit<FamilyAttempt, 'marks_awarded' | 'total_marks'>> {

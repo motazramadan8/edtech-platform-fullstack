@@ -14,6 +14,8 @@ import logging
 import uuid
 
 from django.conf import settings
+from django.core.cache import cache
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,10 @@ class AudioRejected(ReviewerError):
     def __init__(self, status):
         super().__init__(f'audio rejected {status}')
         self.status = status
+
+
+class TextRejected(ReviewerError):
+    """422 "reference_text has no words": the question is wrong, not the student's recording."""
 
 
 class NotAvailable(ReviewerError):
@@ -69,6 +75,8 @@ class ReviewerClient:
         if resp.status == 429:
             raise QuotaExhausted(_detail(resp) or 'quota')
         if resp.status in (400, 413, 415, 422) and method == 'POST' and path == '/v1/assessments':
+            if resp.status == 422 and 'no words' in _detail(resp):
+                raise TextRejected('no words')
             raise AudioRejected(resp.status)
         if resp.status in (404, 405, 501):
             raise NotAvailable(path)
@@ -81,13 +89,17 @@ class ReviewerClient:
             return resp.data, (resp.headers.get('Content-Type') or 'application/octet-stream').split(';')[0].strip()
         return json.loads(resp.data or b'null')
 
-    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, language, criteria):
+    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, locale, criteria):
         fields = {'audio': ('recording', audio, content_type), 'student_ref': student_ref, 'attempt_id': attempt_id,
-                  'reference_text': reference_text, 'language': language, 'criteria': json.dumps(criteria)}
+                  'reference_text': reference_text, 'locale': locale, 'criteria': json.dumps(criteria)}
         return self._call('POST', '/v1/assessments', fields=fields)
 
     def get_assessment(self, remote_id):
         return self._call('GET', f'/v1/assessments/{remote_id}')
+
+    def locales(self):
+        """GET /v1/locales -> {default, locales: [{locale, language, label}]}: the languages a question can be assessed in."""
+        return self._call('GET', '/v1/locales')
 
     def quota(self):
         return self._call('GET', '/v1/quota')
@@ -126,6 +138,8 @@ class ReviewerClient:
 
 
 MS = 60_000
+FAKE_LOCALES = [('en-US', 'English (United States)'), ('en-GB', 'English (United Kingdom)'), ('fr-FR', 'French (France)'),
+                ('de-DE', 'German (Germany)'), ('es-ES', 'Spanish (Spain)'), ('it-IT', 'Italian'), ('ar-EG', 'Arabic (Egypt)')]
 
 
 class FakeReviewerClient:
@@ -152,35 +166,49 @@ class FakeReviewerClient:
         self.pack_list = [{'minutes': 1000, 'price_usd': 30}, {'minutes': 5000, 'price_usd': 150}]
         self.audio_available = False
         self.reject_audio = None
+        self.locale_payload = None     # GET /v1/locales answer; None = the default list
+        self.locales_fail = None       # an exception raised by locales()
+        self.locales_calls = 0
 
     def _limit(self, ref):
         return self.student_limit_ms.get(ref, self.default_student_ms)
 
-    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, language, criteria):
+    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, locale, criteria):
         if self.fail_with:
             raise self.fail_with
         self.calls.append({'student_ref': student_ref, 'attempt_id': attempt_id, 'reference_text': reference_text,
-                           'language': language, 'criteria': criteria, 'content_type': content_type,
+                           'locale': locale, 'criteria': criteria, 'content_type': content_type,
                            'bytes': len(audio)})
         if attempt_id in self.jobs:    # the service's idempotency: same job, nothing charged again
             return self._out(self.jobs[attempt_id])
         if self.used_ms.get(student_ref, 0) >= self._limit(student_ref):
             raise QuotaExhausted('student_quota_exceeded')
+        if self._standing(student_ref)['tenant_remaining_ms'] <= 0:
+            raise QuotaExhausted('tenant_quota_exceeded')
         if self.reject_audio:
             raise AudioRejected(self.reject_audio)
         job = {'id': str(uuid.uuid4()), 'attempt_id': attempt_id, 'status': 'done' if self.auto_done else 'queued',
-               'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref}
+               'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref, 'locale': locale}
         self.jobs[attempt_id] = job
         return self._out(job)
 
     @staticmethod
     def _out(job):
-        return {k: job[k] for k in ('id', 'attempt_id', 'status', 'result', 'error')}
+        """The real service's answer (its AssessmentOut): the result fields at the top level, null or empty until done."""
+        empty = {'locale': job.get('locale', 'en-US'), 'scores': None, 'word_errors': [], 'evaluation': None, 'transcript': None, 'billed_seconds': None}
+        return {**{k: job[k] for k in ('id', 'attempt_id', 'status', 'error')}, **empty, **(job['result'] or {})}
 
     def finish(self, attempt_id, result=None, status='done', error=''):
         """Test helper: the worker finished (or gave up on) a job."""
         job = self.jobs[attempt_id]
         job.update(status=status, result=(result or self.result) if status == 'done' else None, error=error)
+
+    def locales(self):
+        if self.locales_fail:
+            raise self.locales_fail
+        self.locales_calls += 1
+        return self.locale_payload or {'default': 'en-US', 'locales': [
+            {'locale': c, 'language': l.split(' (')[0], 'label': l} for c, l in FAKE_LOCALES]}
 
     def get_assessment(self, remote_id):
         if self.fail_with:
@@ -244,12 +272,105 @@ class FakeReviewerClient:
         return b'RIFFfake', 'audio/wav'
 
 
+def demo_mode():
+    """True only for a LOCAL DEMO that asked for it: the explicit setting SPEAKING_DEMO (env SPEAKING_DEMO=1, never on
+    by default), with DEBUG on, and never on a deployed stack (DEPLOY_CLIENT_SLUG set). The same guards as seed_demo."""
+    if not getattr(settings, 'SPEAKING_DEMO', False) or not settings.DEBUG:
+        return False
+    from decouple import config
+    return not config('DEPLOY_CLIENT_SLUG', default='')
+
+
 def get_client():
-    """The configured client, or None (feature on but AISR_URL / AISR_API_KEY unset). Tests patch this function."""
+    """The configured client, or None (feature on but AISR_URL / AISR_API_KEY unset). Tests patch this function.
+    Local demo mode (SPEAKING_DEMO, see demo_mode) serves canned data instead of calling any service."""
+    if demo_mode():
+        return DemoReviewerClient()
     cfg = getattr(settings, 'AI_SPEAKING', {}) or {}
     if not cfg.get('URL') or not cfg.get('API_KEY'):
         return None
     return ReviewerClient(cfg['URL'], cfg['API_KEY'], cfg.get('TIMEOUT', 8))
+
+
+def demo_wav(seconds=2, rate=16000, hz=440):
+    """A tiny generated tone (16 kHz mono PCM WAV): what the demo audio proxy plays. No real recording is stored."""
+    import io
+    import math
+    import struct
+    import wave
+    frames = b''.join(struct.pack('<h', int(9000 * math.sin(2 * math.pi * hz * i / rate))) for i in range(rate * seconds))
+    out = io.BytesIO()
+    with wave.open(out, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(frames)
+    return out.getvalue()
+
+
+class DemoReviewerClient(FakeReviewerClient):
+    """LOCAL DEMO ONLY (get_client returns it just when demo_mode() is true): canned standings, packs and extra-minute
+    requests, minutes worked out from the demo recordings in the database, a new recording scored at once, and a
+    generated tone as the audio. It talks to nothing. Seeded pending recordings stay pending (their ids are unknown
+    to it, like a job the service has not finished)."""
+
+    def __init__(self):
+        super().__init__(auto_done=True)
+        from django.db.models import Sum
+        from .models import SpeakingAttempt
+        self.used_ms = {f'u{row["user_id"]}': (row['s'] or 0) * 1000 for row in
+                        SpeakingAttempt.objects.values('user_id').annotate(s=Sum('recording_seconds'))}
+        self.default_student_ms = self._default_minutes() * MS
+        # a student whose exam answer ran out of minutes has used the whole allowance (on other work: the review's
+        # `minutes_used_seconds` counts only the recordings made for that exam, so it stays 0)
+        from courses.models import AssessmentAttempt
+        for user_id, answers in AssessmentAttempt.objects.filter(
+                assessment__assessment_questions__question__question_type='SPEAKING').values_list('user_id', 'answers'):
+            if any(isinstance(r, dict) and (r.get('speaking') or {}).get('minutes_used_up') for r in answers or []):
+                self.used_ms[f'u{user_id}'] = max(self.used_ms.get(f'u{user_id}', 0), self.default_student_ms)
+        self.tenant_limit_ms = 1000 * MS
+        self.audio_available = True
+        self.pack_list = [{'minutes': 1000, 'price_usd': 30}, {'minutes': 5000, 'price_usd': 150}]
+        self.extra = [
+            {'id': '00000000-0000-4000-8000-000000000001', 'ms': 1000 * MS, 'status': 'approved', 'note': 'باقة الشهر الماضي',
+             'cycle_start': None, 'created_at': '2026-11-02T09:30:00Z', 'decided_at': '2026-11-02T11:00:00Z'},
+            {'id': '00000000-0000-4000-8000-000000000002', 'ms': 5000 * MS, 'status': 'pending', 'note': 'مجموعة جديدة',
+             'cycle_start': None, 'created_at': '2026-12-20T10:15:00Z', 'decided_at': None},
+            {'id': '00000000-0000-4000-8000-000000000003', 'ms': 1000 * MS, 'status': 'rejected', 'note': '',
+             'cycle_start': None, 'created_at': '2026-10-05T08:00:00Z', 'decided_at': '2026-10-06T08:00:00Z'},
+        ] + list(cache.get('speaking:demo:extra', []))
+
+    @staticmethod
+    def _default_minutes():
+        from .models import SpeakingSettings
+        return SpeakingSettings.load().default_student_minutes
+
+    def _limit(self, ref):
+        return cache.get(f'speaking:demo:limit:{ref}') or self.default_student_ms
+
+    def _standing(self, ref=None):
+        # a student the demo has no recording for still shows a believable figure (a few minutes, from the id)
+        base = {}
+        if ref is not None and ref not in self.used_ms and ref[1:].isdigit():
+            base[ref] = (int(ref[1:]) % 9 + 2) * MS
+        self.used_ms = {**self.used_ms, **base}
+        out = super()._standing(ref)
+        out['tenant_used_ms'] = out['tenant_used_ms'] + 312 * MS   # the rest of the client's students
+        out['tenant_remaining_ms'] = max(0, self.tenant_limit_ms - out['tenant_used_ms'])
+        out['cycle_start'] = timezone.localdate().replace(day=1).isoformat()
+        return out
+
+    def set_student_limit(self, student_ref, minutes):
+        cache.set(f'speaking:demo:limit:{student_ref}', int(minutes) * MS, 24 * 3600)
+        return self._standing(student_ref)
+
+    def request_extra(self, minutes, note=''):
+        row = super().request_extra(minutes, note)
+        cache.set('speaking:demo:extra', [*cache.get('speaking:demo:extra', []), row], 24 * 3600)
+        return row
+
+    def audio(self, remote_id):
+        return demo_wav(), 'audio/wav'
 
 
 def _detail(resp):

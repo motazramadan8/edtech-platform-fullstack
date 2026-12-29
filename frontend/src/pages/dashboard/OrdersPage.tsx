@@ -17,7 +17,7 @@ const STATUS_STYLE: Record<OrderStatus, { icon: typeof Clock; cls: string }> = {
 }
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('ar-EG', {
+  return new Date(iso).toLocaleDateString('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
@@ -34,7 +34,7 @@ function OrderCard({ order }: { order: Order }) {
       <div className="flex items-center justify-between gap-3 p-4 border-b border-border bg-accent/30">
         <div className="min-w-0">
           <p className="text-sm font-bold text-foreground" dir="ltr">#{order.reference}</p>
-          <p className="text-xs text-muted-foreground mt-0.5">{formatDate(order.created_at)}</p>
+          <p className="text-xs text-muted-foreground mt-0.5"><bdi>{formatDate(order.created_at)}</bdi></p>
         </div>
         <span className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full ${style.cls}`}>
           <StatusIcon className="w-3.5 h-3.5" />

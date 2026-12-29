@@ -1,6 +1,7 @@
 /** Generic, config-driven landing page for new clients (replace with a bespoke one when needed). */
 import { Link, Navigate } from "react-router-dom";
 import { LegalLinks } from "@/components/common/LegalLinks";
+import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
 import { SocialLinks } from "@/components/common/SocialLinks";
 import { SITE_CONFIG } from "@/constants/siteConfig";
 import { BRAND } from "@client/brand";
@@ -26,6 +27,8 @@ export default function Landing() {
         <SocialLinks />
         <LegalLinks className="my-2" />
         <div>© {BRAND.copy.rightsYear} {BRAND.legalName}</div>
+        {/* the platform signature: on by default, hidden per client by the signed powered_by_khatwa switch */}
+        <div className="mt-3 flex justify-center"><PoweredByKhatwa /></div>
       </footer>
     </main>
   );

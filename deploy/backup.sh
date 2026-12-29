@@ -38,7 +38,11 @@ mkdir -p "$DEST"; chmod 700 "$DEST"
 exec 9>"$DEST/.backup.lock"
 flock -n 9 || { echo "another backup is running"; exit 1; }
 
-B="$DEST/nightly-$(date +%Y%m%d-%H%M%S)"
+# BACKUP_PREFIX=purge: the one-off backup scripts/server/purge-demo.sh takes before a demo purge. Its folder is
+# purge-<stamp>, which the retention below never matches, so the 7-nightly rotation cannot delete it. Unset = nightly.
+PREFIX=${BACKUP_PREFIX:-nightly}
+[[ $PREFIX == nightly || $PREFIX == purge ]] || { echo "backup.sh: BACKUP_PREFIX must be nightly or purge" >&2; exit 2; }
+B="$DEST/$PREFIX-$(date +%Y%m%d-%H%M%S)"
 mkdir "$B.partial"
 trap 'rm -rf -- "$B.partial"' ERR
 
@@ -58,6 +62,17 @@ prune() {
 }
 prune nightly "$KEEP_NIGHTLY"
 prune predeploy "$KEEP_PREDEPLOY"
+
+# purge-<stamp> (scripts/server/purge-demo.sh's one-off backups before a demo purge): never touched by the two rules above.
+# Pruned only when older than $PURGE_MAX_DAYS (default 90, by the stamp in the name) AND not among the newest
+# $PURGE_KEEP (default 3); with fewer than PURGE_KEEP+1 of them nothing is ever pruned.
+PURGE_MAX_DAYS=${PURGE_MAX_DAYS:-90}
+PURGE_KEEP=${PURGE_KEEP:-3}
+purge_cutoff=$(date -d "$PURGE_MAX_DAYS days ago" +%Y%m%d-%H%M%S)
+find "$DEST" -mindepth 1 -maxdepth 1 -type d -name 'purge-[0-9]*[0-9]' -printf '%f\n' | sort -r |
+  tail -n +"$((PURGE_KEEP + 1))" | while read -r d; do
+    if [[ ${d#purge-} < $purge_cutoff ]]; then rm -rf -- "${DEST:?}/$d"; echo "pruned $d"; fi
+  done
 
 if [ -n "${OFFSITE_CMD:-}" ]; then eval "$OFFSITE_CMD"; fi
 echo "backup ok: $B ($(du -sh "$B" | cut -f1))"

@@ -11,6 +11,7 @@ import { FOCUS } from "@/components/kit/styles";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { StaffMember } from "@/services/staffApi";
+import { roleLabel } from "@/lib/roles";
 import { FIX_FIELDS_MSG, generatePassword, ROLE_INFO, useResetPassword, useStaffEditor } from "../useStaffPage";
 import { PermissionGrid } from "./PermissionGrid";
 import { WriteAction } from "@/components/WriteAction";
@@ -116,7 +117,7 @@ export function StaffEditorDialog({ member, isSelf, onClose, onSaved }: {
                       <input type="checkbox" className={cn(BOX, "mt-0.5")} checked={on} disabled={!allowed} onChange={() => toggleRole(r)} />
                       <span className="min-w-0">
                         <span className="flex flex-wrap items-center gap-1.5 text-[13.5px] font-semibold text-ui-ink">
-                          {r.name}{!r.is_builtin && <Chip>{t("staff.custom")}</Chip>}
+                          {roleLabel(r.name)}{!r.is_builtin && <Chip>{t("staff.custom")}</Chip>}
                         </span>
                         <span className="mt-0.5 block text-xs text-ui-ink-muted">{ROLE_INFO[r.name] ?? t("staffV2.permissionCount", { count: r.permissions.length })}</span>
                       </span>

@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, BookOpen, FileText, GraduationCap, LayoutDashboard, Library, ListChecks, Receipt, Settings, Users,
+  Activity, BarChart3, BookOpen, FileText, GraduationCap, LayoutDashboard, Library, ListChecks, Receipt, Settings, Sparkles, Users,
 } from "lucide-react";
 import { t } from "@/i18n";
 import type { Area } from "@/lib/access";
@@ -10,7 +10,7 @@ import { useGetOverviewQuery, type OverviewData } from "@/services/reportsApi";
 
 /** The current Sidebar's items (components/layout/Sidebar.tsx, unchanged), in its order, with the same area and
  *  flag per item; the redesigned side nav filters them the same way. */
-export const NAV_ITEMS: { to: string; icon: typeof LayoutDashboard; label: () => string; area: Area; flag?: FlagName; feature?: FeatureKey }[] = [
+export const NAV_ITEMS: { to: string; icon: typeof LayoutDashboard; label: () => string; area: Area; flag?: FlagName; feature?: FeatureKey; untilOn?: boolean }[] = [
   { to: "/", icon: LayoutDashboard, label: () => t("sidebar.overview"), area: "overview" },
   { to: "/courses", icon: BookOpen, label: () => t("sidebar.courses"), area: "courses" },
   { to: "/library", icon: Library, label: () => t("sidebar.contentLibrary"), area: "library" },
@@ -21,6 +21,7 @@ export const NAV_ITEMS: { to: string; icon: typeof LayoutDashboard; label: () =>
   { to: "/staff", icon: Users, label: () => t("sidebar.staffPermissions"), area: "staff" },
   { to: "/reports", icon: BarChart3, label: () => t("sidebar.reports"), area: "reports" },
   { to: "/behavior", icon: Activity, label: () => t("sidebar.behaviorTracking"), area: "behavior", flag: "behavior_tracking", feature: "student_tracking" },
+  { to: "/speaking", icon: Sparkles, label: () => t("sidebar.aiSpeaking"), area: "speaking", feature: "ai_speaking", untilOn: true },
   { to: "/settings", icon: Settings, label: () => t("sidebar.settings"), area: "settings" },
 ];
 

@@ -1,3 +1,4 @@
+import { DetailsHidden } from '@/components/results/DetailsHidden'
 import { useState } from 'react'
 import {
   Clock, BookOpen, Play, CheckCircle2, XCircle, BarChart2, Timer, User, School, MapPin, Phone, BadgeCheck, AlertCircle, TrendingUp, FileText, ChevronDown, ChevronUp,
@@ -326,7 +327,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
               {isExam ? t('quiz.typeExam') : t('parent.quiz')}
             </span>
             <p className="text-sm font-bold text-foreground truncate">{attempt.title}</p>
-            <ReviewStatusBadge status={attempt.review_status} pending={attempt.pending_count} />
+            <ReviewStatusBadge status={attempt.review_status} pending={attempt.pending_count} byAi={attempt.graded_by_ai} />
           </div>
           <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
             <span>
@@ -380,6 +381,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
         </div>
       </button>
 
+      {attempt.details_hidden && <DetailsHidden openAt={attempt.details_open_at} className="px-4 pb-4 text-muted-foreground" />}
       {/* Expanded: question breakdown */}
       {expanded && attempt.answers.length > 0 && (
         <div className="border-t border-border p-4 space-y-3 bg-background/40">

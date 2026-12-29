@@ -1,3 +1,4 @@
+import { DetailsHidden } from '@/components/results/DetailsHidden'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -361,7 +362,7 @@ function Attempt({ attempt }: { attempt: ParentAssessmentScore }) {
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="flex flex-wrap items-center gap-2">
           <Chip tone={isExam ? 'accent' : 'primary'}>{isExam ? t('quiz.typeExam') : t('parent.quiz')}</Chip>
-          <ReviewChip status={attempt.review_status} pending={attempt.pending_count} />
+          <ReviewChip status={attempt.review_status} pending={attempt.pending_count} byAi={attempt.graded_by_ai} />
         </span>
         <span className="truncate text-[15.5px] font-bold text-ui-ink" dir="auto">{attempt.title}</span>
         <span className="flex flex-wrap items-center gap-3 text-[13px] text-ui-ink-muted">
@@ -399,6 +400,7 @@ function Attempt({ attempt }: { attempt: ParentAssessmentScore }) {
         className="flex w-full cursor-pointer items-center gap-4 p-5 text-start transition-colors hover:bg-ui-sunken focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ui-primary-ink">
         {head}
       </button>
+      {attempt.details_hidden && <DetailsHidden openAt={attempt.details_open_at} className="px-5 pb-5 text-ui-ink-soft" />}
       {open && canOpen && (
         <div className="flex flex-col gap-4 border-t border-ui-line p-5">
           <p className="m-0 text-xs font-bold uppercase tracking-wider text-ui-ink-muted">{t('parent.reviewAnswers', { count: attempt.answers.length })}</p>

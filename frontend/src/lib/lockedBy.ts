@@ -6,3 +6,9 @@ export function lockedByOf(error: unknown): LockedBy | null {
   if (e?.status === 403 && e.data?.code === 'locked' && e.data.locked_by) return e.data.locked_by
   return null
 }
+
+/** Access to the course ended (backend payments/access.py: 403 {code: 'access_expired'}): results stay, content is closed. */
+export function accessExpiredOf(error: unknown): boolean {
+  const e = error as { status?: number | string; data?: { code?: string } } | undefined
+  return e?.status === 403 && e.data?.code === 'access_expired'
+}

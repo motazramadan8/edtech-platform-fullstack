@@ -26,11 +26,13 @@ class Feature:
     key: str
     description: str
     default: bool = False   # every feature is OFF until a valid signed file enables it
-    # Shipped and ready to sell: `scripts/features_sign.py sign --all` enables exactly the released features.
+    # Shipped and ready to sell: `scripts/features_sign.py sign --all` enables the released features, less `opt_in`.
     released: bool = False
     # A control switch, not a product feature (suspended_mode): never released, so `--all` can never turn it on.
     # It is switched on only by naming it explicitly.
     control: bool = False
+    # Released, but switched on for one client at a time, by name (it costs money per use): `--all` leaves it out.
+    opt_in: bool = False
     # Keys this feature needs: the signer refuses a file that enables it without them, and features_status shows
     # any that are missing (docs/design/all-modules-behind-flags.md §2.2).
     requires: tuple[str, ...] = ()
@@ -42,7 +44,11 @@ class Feature:
 _FEATURES = (
     Feature('interactive_questions', 'Questions that pause a lecture video until the student answers.', released=True),
     Feature('lecture_chapters', 'Chapter markers and a chapter list on lecture videos.', released=True),
-    Feature('ai_speaking', 'AI review of a student\'s recorded speaking answer.', requires=('exams',)),
+    # opt_in: owner's side decision, 27 Dec 2026. gated_since must equal the version of the release that ships it.
+    Feature('ai_speaking', 'AI review of a student\'s recorded speaking answer.', released=True, opt_in=True,
+            requires=('exams',), gated_since='v1.4.0'),
+    Feature('vstream_video', 'Videos hosted on VStream: upload from the studio, protected per-student playback.',
+            requires=('lecture_studio',)),
     Feature('payment_gateway', 'Online card / wallet payment at checkout through a payment gateway.',
             requires=('online_sales',)),
     Feature('suspended_mode', 'The platform is suspended: students see a notice instead of their content.', control=True),
@@ -71,8 +77,8 @@ _VERSION = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 
 
 def released_keys() -> list[str]:
-    """The features `--all` enables: released, and never a control switch (checked again here on purpose)."""
-    return [f.key for f in _FEATURES if f.released and not f.control]
+    """The features `--all` enables: released, not opt-in, and never a control switch (checked again on purpose)."""
+    return [f.key for f in _FEATURES if f.released and not f.opt_in and not f.control]
 
 
 def missing_requirements(keys) -> dict[str, list[str]]:
@@ -105,6 +111,8 @@ def _check_catalog() -> None:
             raise ValueError(f'feature {f.key!r} needs a description')
         if f.control and f.released:
             raise ValueError(f'feature {f.key!r} is a control switch: it can never be marked released')
+        if f.opt_in and not f.released:
+            raise ValueError(f'feature {f.key!r}: opt_in is for a released feature')
         if f.key in _FLAG_REGISTRY:
             raise ValueError(f'feature key {f.key!r} is also a flag in core/flags.py; pick another name')
         if f.gated_since and not _VERSION.fullmatch(f.gated_since):
@@ -116,6 +124,8 @@ def _check_catalog() -> None:
         for r in f.requires:
             if r not in catalog:
                 raise ValueError(f'feature {f.key!r} requires unknown feature {r!r}')
+            if f.released and not f.opt_in and catalog[r].opt_in:
+                raise ValueError(f'feature {f.key!r} is in --all but requires the opt-in feature {r!r}')
             if r == f.key:
                 raise ValueError(f'feature {f.key!r} requires itself')
         if f.control and f.requires:

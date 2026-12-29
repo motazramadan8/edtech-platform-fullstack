@@ -1,12 +1,12 @@
 /**
- * GET /api/client-config/ never hangs (docs/design/redesign.md §6.2): 10 s per try, one retry, then an error, so
+ * GET /api/client-config/ never hangs (docs/design/redesign.md §6.2): three tries, about 20 s in all, then an error, so
  * the ui_v2 switch falls back to v1 and the flags to their registry defaults. A real store and the real base
  * query; only fetch is replaced, and the clock is fake.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureStore } from '@reduxjs/toolkit'
 import { baseApi } from './baseApi'
-import { CONFIG_TIMEOUT_MS, configApi } from './configApi'
+import { CONFIG_TIMEOUTS_MS, CONFIG_WAITS_MS, configApi } from './configApi'
 import { isFlagOn } from '@/lib/flags'
 import { liveVersion } from '@/lib/uiVersion'
 
@@ -31,6 +31,10 @@ function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   return Promise.resolve(new Response(JSON.stringify(answer), { status: 200, headers: { 'Content-Type': 'application/json' } }))
 }
 
+const [CONFIG_TIMEOUT_MS] = CONFIG_TIMEOUTS_MS
+const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
+const ALL_TRIES_MS = sum(CONFIG_TIMEOUTS_MS) + sum(CONFIG_WAITS_MS)
+
 const makeStore = () => configureStore({
   reducer: { [baseApi.reducerPath]: baseApi.reducer, auth: () => ({ token: null }) },
   middleware: (gdm) => gdm().concat(baseApi.middleware),
@@ -54,14 +58,14 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
-describe('client config: timeout and one retry', () => {
+describe('client config: timeout and retries', () => {
   it('a hung first try times out after 10 s, and the retry that answers wins', async () => {
     answers = ['hang', CONFIG]
     const q = start()
     await vi.advanceTimersByTimeAsync(CONFIG_TIMEOUT_MS - 100)
     expect(calls).toHaveLength(1)
     expect(liveVersion(q.state())).toBe('loading')
-    await vi.advanceTimersByTimeAsync(200)
+    await vi.advanceTimersByTimeAsync(200 + CONFIG_WAITS_MS[0])
     await q.done()
     expect(calls).toHaveLength(2)
     expect(calls[1]).toMatch(/\/api\/client-config\/$/)
@@ -70,12 +74,13 @@ describe('client config: timeout and one retry', () => {
     q.unsubscribe()
   })
 
-  it('two hung tries end in an error after 20 s: v1, and the protection flags keep their safe defaults', async () => {
-    answers = ['hang', 'hang']
+  it('three hung tries end in an error after about 20 s: v1, and the protection flags keep their safe defaults', async () => {
+    expect(ALL_TRIES_MS).toBeLessThanOrEqual(20_000)
+    answers = ['hang', 'hang', 'hang']
     const q = start()
-    await vi.advanceTimersByTimeAsync(2 * CONFIG_TIMEOUT_MS + 100)
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS + 100)
     await q.done()
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
     expect(q.state().isError).toBe(true)
     expect(liveVersion(q.state())).toBe('v1')
     expect(isFlagOn(q.state().data?.flags, 'ui_v2')).toBe(false)
@@ -84,13 +89,27 @@ describe('client config: timeout and one retry', () => {
     q.unsubscribe()
   })
 
-  it('a server error is retried once too, then falls back', async () => {
-    answers = ['fail', 'fail']
+  it('a server error is tried three times, a little later each time, then falls back', async () => {
+    answers = ['fail', 'fail', 'fail']
     const q = start()
     await vi.advanceTimersByTimeAsync(10)
+    expect(calls).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(sum(CONFIG_WAITS_MS))
     await q.done()
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
     expect(liveVersion(q.state())).toBe('v1')
+    q.unsubscribe()
+  })
+
+  it('two failures and then an answer: still loading in between (never v1), then v2', async () => {
+    answers = ['fail', 'fail', CONFIG]
+    const q = start()
+    await vi.advanceTimersByTimeAsync(CONFIG_WAITS_MS[0] + 50)
+    expect(calls).toHaveLength(2)
+    expect(liveVersion(q.state())).toBe('loading')
+    await vi.advanceTimersByTimeAsync(CONFIG_WAITS_MS[1])
+    await q.done()
+    expect(liveVersion({ ...q.state(), flags: q.state().data?.flags })).toBe('v2')
     q.unsubscribe()
   })
 

@@ -167,6 +167,8 @@ function silenceWav(seconds = 1080, rate = 8000) {
 /** Non-API files the fixture server answers (path → [content type, () => Buffer]). */
 export const MEDIA = {
   '/fixture-media/silence.wav': ['audio/wav', silenceWav],
+  // a 14-second student recording (the Speaking review player must read 0:14, not the 18-minute lecture stand-in)
+  '/fixture-media/speaking.wav': ['audio/wav', () => silenceWav(14)],
   // a stand-in scan for the staff Students screens' document thumbnails (no real document)
   '/fixture-media/document.svg': ['image/svg+xml', () => Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e9edf2"/>' +
@@ -231,6 +233,8 @@ export const clientConfigWith = (flags) => ({
   slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture Brand', currency: 'EGP', phone_country: 'EG', flags,
 })
 const clientConfig = clientConfigWith(FLAGS)
+// the signed per-client switch off (PR #288): the "Powered by khatwa" signature is hidden
+const khatwaOff = ['GET', /^\/api\/client-config\/$/, { ...clientConfig, powered_by_khatwa: false }]
 
 /**
  * Service paused (backend core.suspension, design P2): /api/status/ says so and the server refuses every other call
@@ -404,6 +408,7 @@ const courseTree = {
 // Staff home (the overview endpoint): what it answers an owner, every block. Times are relative to the run so
 // the feed reads "minutes ago"; the trend is the 14 completed days before the run.
 const ago = (minutes) => new Date(clockNow() - minutes * 60_000).toISOString()
+const ahead = (days) => new Date(clockNow() + days * 86_400_000).toISOString()
 const day = (back) => new Date(clockNow() - back * 86_400_000).toISOString().slice(0, 10)
 const staffOverview = {
   attention: {
@@ -681,6 +686,7 @@ const libraryLists = {
   documents: [1, 2].map((n) => libBase(20 + n, `Fixture worksheet ${n}`, { file_url: null, file_size: 120000, content_type: 'application/pdf' })),
   assessments: [1, 2, 3].map((n) => libBase(30 + n, n === 3 ? 'Fixture unit 1 exam' : `Fixture Quiz ${n}`, {
     assessment_type: n === 3 ? 'EXAM' : 'QUIZ', time_limit: 30, reveal_answers: 'AFTER_SUBMIT', question_count: 10, total_marks: '20.00', attempt_count: 12,
+    ...(n === 3 ? { results_detail: 'AFTER_DATE', results_detail_at: ahead(3), results_released_at: null, details_hidden: true } : {}),
   })),
 }
 
@@ -889,6 +895,58 @@ const featuresState = { state: 'valid', days_left: 20, suspended: false, support
 const pausedState = (link) => [['GET', /^\/api\/dashboard\/features-state\/$/, { ...featuresState, suspended: true, support_whatsapp_url: link }]]
 const FIXTURE_SUPPORT_LINK = 'https://chat.whatsapp.com/FixtureGroupCode0000000'
 
+/**
+ * AI Speaking Reviewer (ai_speaking, off by default: only these screens list the feature). Made-up numbers; the
+ * pool, packs and prices follow the contract's shapes (wt/AI_SPEAKING_LMS_CONTRACT.md).
+ */
+const SPEAKING_ON = [
+  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+  ['GET', /^\/api\/features\/$/, ['ai_speaking', 'exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
+]
+// the REAL shapes of backend/speaking (views.py, services.py): minutes may be null, lists are paged or {results}
+const speakingStudent = (id, name, used, limit) => ({ user_id: id, name, used_minutes: used, limit_minutes: limit, remaining_minutes: Math.max(0, limit - used) })
+const SPEAKING_API = [
+  ['GET', /^\/api\/dashboard\/speaking\/settings\/$/, { default_student_minutes: 20, show_usage_page: true, out_of_minutes_policy: 'remove_from_total' }],
+  ['GET', /^\/api\/dashboard\/speaking\/pool\/$/, { limit_minutes: 20000, used_minutes: 7420, remaining_minutes: 12580, resets_on: '2027-01-14' }],
+  ['GET', /^\/api\/dashboard\/speaking\/students\/$/, {
+    count: 4, page: 1, total_pages: 1,
+    results: [speakingStudent(61, 'Fixture Student A', 20, 20), speakingStudent(62, 'Fixture Student B', 20, 20), speakingStudent(63, 'Fixture Student C', 30, 30), speakingStudent(64, 'Fixture Student D', 6, 20)],
+  }],
+  ['GET', /^\/api\/dashboard\/speaking\/extra-requests\/$/, { results: [{ id: '0b9d6e2a', ms: 300000000, status: 'pending', note: '', cycle_start: null, created_at: '2026-12-20T10:00:00Z', decided_at: null }] }],
+  ['GET', /^\/api\/dashboard\/speaking\/locales\/$/, { default: 'en-US', results: [
+    ['en-US', 'English (US)', 'English (United States)'], ['en-GB', 'English (UK)', 'English (United Kingdom)'], ['fr-FR', 'Français', 'French (France)'],
+    ['de-DE', 'Deutsch', 'German (Germany)'], ['es-ES', 'Español', 'Spanish (Spain)'], ['ar-EG', 'العربية (مصر)', 'Arabic (Egypt)'],
+  ].map(([code, native_name, label]) => ({ code, native_name, label })) }],
+  ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, { results: [{ minutes: 1000, price_usd: 30 }, { minutes: 5000, price_usd: 150 }] }],
+]
+// the review as the board shows it: attempt 2 of 3 viewed, the student out of minutes (policy "teacher decides").
+// reference_text, duration_seconds, max_attempts, attempts, minutes_used_seconds, minutes_ran_out and the per-word
+// explanation are NOT sent by backend/speaking yet: they are fixture-only until the backend adds them.
+const speakingAttemptWith = (over = {}) => ({
+  ...attemptDetail,
+  records: [attemptDetail.records[0], reviewAnswer(5, 'SPEAKING', 'Fixture question: read this sentence aloud.', {
+    marks: '10', marks_awarded: '8', auto_marks_awarded: '8', needs_review: false, outcome: 'partial', feedback: 'اللهجة واضحة. الدقة المفروض 4.',
+    // enrich_records (staff review): status, attempt_no, points, max_points, evaluation, audio_url, transcript, word_errors, override_points
+    speaking: {
+      recording_id: 31, status: 'ready', attempt_no: 2,
+      audio_url: '/fixture-media/speaking.wav', duration_seconds: 14, transcript: 'I would like to book a tabel for two, pleas',
+      reference_text: 'I would like to book a table for two, please.',
+      word_errors: [
+        { word: 'table', type: 'mispronounced', index: 6, explanation: 'اتسمعت "تابل". صوت الـ a قصير.' },
+        { word: 'please', type: 'incomplete', index: 9, explanation: 'النهاية اتقطعت.' },
+      ],
+      evaluation: 'قراءتك واضحة وسرعتك مناسبة. حاول تنطق كلمة table بشكل أوضح، وركّز على آخر كلمة please. كمّل كده، إنت قريب جدّا.',
+      points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, max_points: { accuracy: '4.00', fluency: '3.00', completeness: '3.00' },
+      override_points: { accuracy: '4.00', fluency: '2.00', completeness: '3.00' },
+      max_attempts: 3, minutes_used_seconds: 41, policy: 'teacher_decides', minutes_ran_out: true,
+      attempts: [{ attempt_no: 1, score: '6', max_score: '10' }, { attempt_no: 2, score: '8', max_score: '10' }],
+      ...over,
+    },
+  }), ...attemptDetail.records.slice(1, 4)],
+})
+const speakingAttempt = speakingAttemptWith()
+const speakingAttemptNoBanner = speakingAttemptWith({ minutes_ran_out: false, policy: 'remove_from_total' })
+
 export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/features-state\/$/, featuresState],
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
@@ -990,9 +1048,62 @@ const registerConsentScript = (pickTrack) => `async () => {
   await until(() => document.querySelector('form [data-consent]'))
 }`
 
+
+// AI Speaking Reviewer (student): the exam with a Speaking question 2, the usage answer, and one recording per state.
+// Fixture text only. The feature list gains `ai_speaking` for these screens only, so no other screen shows the entry.
+const SPEAKING_FEATURES = ['GET', /^\/api\/features\/$/, ['ai_speaking', 'exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']]
+const speakingExam = (speaking) => {
+  const a = assessment(9)
+  a.questions = a.questions.map((q) => q.id !== 502 ? q : {
+    id: 502, question_type: 'SPEAKING', text: 'Read this sentence aloud', image: null, order: 2, max_selections: null, marks: '10.00', expected_time_seconds: null, choices: [],
+    speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', language_name: 'English (US)', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0, criteria_points: { accuracy: '4', fluency: '3', completeness: '3' }, ...speaking },
+  })
+  return a
+}
+const speakingUsage = (extra = {}) => ({
+  used_minutes: 12, remaining_minutes: 8, allowance_minutes: 20, resets_on: '2027-01-14',
+  recent_recordings: [
+    { id: 1, question_id: 502, exam_title: 'Ordering at a restaurant', created_at: '2026-12-20T10:00:00Z', status: 'ready', recording_seconds: 14 },
+    { id: 2, question_id: 502, exam_title: 'Ordering at a restaurant', created_at: '2026-12-20T09:50:00Z', status: 'ready', recording_seconds: 12 },
+    { id: 3, question_id: 502, exam_title: 'Introducing yourself', created_at: '2026-12-18T10:00:00Z', status: 'ready', recording_seconds: 22 },
+    { id: 4, question_id: 502, exam_title: 'Asking for directions', created_at: '2026-12-17T10:00:00Z', status: 'ready', recording_seconds: 19 },
+  ], ...extra,
+})
+const speakingRecording = (status) => ({
+  // after the sitting's start, which is the real time of the run: the page refuses an older recording
+  id: 91, status, attempt_no: 1, recording_seconds: 14, created_at: '2099-01-01T10:00:00Z', attempts_left: 2,
+  ...(status !== 'ready' ? {} : {
+    points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, total_points: '8.00', max_points: '10.00',
+    transcript: 'I would like to book a table for two please', word_errors: [{ word: 'table', issue: 'mispronunciation' }, { word: 'please', issue: 'mispronunciation' }],
+    evaluation: 'قراءتك واضحة وسرعتك مناسبة. حاول تنطق كلمة table بشكل أوضح، وركّز على آخر كلمة please. كمّل كده، إنت قريب جدًا.',
+  }),
+})
+/** Start the exam and open question 2 (the Speaking one). */
+const OPEN_SPEAKING = `async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const b = [...document.querySelectorAll('[data-ui="v2"] main button')].at(-1); b && b.click()
+  for (let i = 0; i < 50 && !document.querySelector('[aria-current="step"]'); i++) await sleep(100)
+  document.querySelector('[aria-current="step"]')?.nextElementSibling?.click()
+  for (let i = 0; i < 50 && !document.querySelector('[data-speaking-card]'); i++) await sleep(100)
+}`
+const speakingScreen = (speaking, extra = {}, fixtures = []) => ({
+  path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1', watermark: 'exam', widths: [1440],
+  before: { script: extra.script ?? OPEN_SPEAKING, ready: '[data-speaking-card]' },
+  fixtures: [
+    ['GET', /^\/api\/courses\/\d+\/assessments\/9\/$/, speakingExam(speaking)],
+    ['GET', /^\/api\/students\/me\/speaking-usage\/$/, extra.usage ?? speakingUsage()],
+    SPEAKING_FEATURES, ...fixtures,
+  ],
+})
+
 export const SCREENS = {
   student: {
     home: { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]' },
+    // the "Powered by khatwa" signature (owner decision 24 Dec: shows by default, per-client switch): the landing's
+    // footer and the dashboard nav's foot with the signed `powered_by_khatwa` switch on (the default) and off (hidden)
+    landing: { path: '/', ready: '.khatwa-signature', signedOut: true },
+    'landing-khatwa-off': { path: '/', ready: 'footer', signedOut: true, fixtures: [khatwaOff] },
+    'home-khatwa-off': { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]', fixtures: [khatwaOff] },
     // a new student: nothing opened, no results, no activity, so no side column (the main column is full width)
     'home-new': {
       path: '/dashboard',
@@ -1013,6 +1124,18 @@ export const SCREENS = {
       before: {
         script: `() => document.querySelector('[data-screen="results-v2"] [data-attempt] button')?.click()`,
         ready: '[data-screen="results-v2"] [data-outcome]',
+      },
+    },
+    // the exam's answer details open later: the grade and the date only (backend courses/results_detail.py)
+    'results-hidden': {
+      path: '/results', ready: '[data-screen="results-v2"] [data-attempt]',
+      fixtures: [['GET', /^\/api\/students\/me\/results\/(\d+)\/$/, (m) => ({
+        ...result(Number(m[1]), 'Fixture Quiz 1', 85, 'REVIEWED'), teacher_feedback: '', details_hidden: true, details_open_at: ahead(3), records: [],
+        summary: { marks_awarded: '17', total_marks: '20', pending_count: 0, pct: 85 },
+      })]],
+      before: {
+        script: `() => document.querySelector('[data-screen="results-v2"] [data-attempt="2"] button')?.click()`,
+        ready: '[data-screen="results-v2"] [data-details-hidden]',
       },
     },
     // a student with no results yet: no average or best tile, empty lists
@@ -1113,6 +1236,51 @@ export const SCREENS = {
         script: `() => { const b = [...document.querySelectorAll('[data-ui="v2"] main button')].at(-1); b && b.click() }`,
         ready: '[data-ui="v2"] main [aria-current="step"]',
       },
+    },
+    // the window lost focus on course content: the cover's text must be readable in both themes
+    'protection-cover': {
+      path: '/courses/1', ready: '[data-screen] h1, main h1',
+      before: { script: `() => window.dispatchEvent(new Event('blur'))`, ready: '[role="status"] h2' },
+    },
+    // AI Speaking Reviewer (boards LMS-60, 61, 62): the answer in each state, My usage, minutes used up
+    'speaking-idle': speakingScreen({}),
+    // the teacher's marks, a word note (opened) and the model audio before recording (board 67)
+    'speaking-guide': speakingScreen({
+      reference_text: 'I would like to book a table for two, please.',
+      guide: { audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, rhythm: {
+        marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+        notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] },
+        word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 }, please: { url: '/fixture-media/speaking.wav', seconds: 1 } } },
+    }, { script: `async () => { await (${OPEN_SPEAKING})(); for (let i = 0; i < 100 && !document.querySelector('[data-guide-word]'); i++) await new Promise((r) => setTimeout(r, 25)); document.querySelector('[data-guide-word]').click() }` }),
+    'speaking-recording': speakingScreen({}, { script: `async () => {
+      // a real MediaRecorder on a generated tone: headless Chrome has no microphone
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext(); const dest = ctx.createMediaStreamDestination(); const osc = ctx.createOscillator(); osc.connect(dest); osc.start(); return dest.stream
+      }
+      await (${OPEN_SPEAKING})()
+      document.querySelector('[data-speaking-recorder] button')?.click()
+      await sleep(2300)
+    }` }),
+    // the language chip: a French question (text direction left to right) and an Arabic one (right to left)
+    'speaking-language-fr': speakingScreen({ language: 'fr-FR', language_name: 'Français', reference_text: "Je voudrais un café et un croissant, s'il vous plaît." }),
+    'speaking-language-ar': speakingScreen({ language: 'ar-EG', language_name: 'العربية (مصر)', reference_text: 'أنا عايز كوباية شاي من فضلك.' }),
+    'speaking-pending': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
+      ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('pending')]]),
+    'speaking-result': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
+      ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('ready')]]),
+    // the marked recording with the teacher's guide under it (flag pronunciation_reference), one recorded word open
+    'speaking-result-guide': speakingScreen({ latest_recording_id: 91, attempts_made: 1, reference_text: 'I would like to book a table for two, please.' },
+      { script: `async () => { await (${OPEN_SPEAKING})(); for (let i = 0; i < 100 && !document.querySelector('[data-guide-word]'); i++) await new Promise((r) => setTimeout(r, 25)); document.querySelector('[data-guide-word]').click() }` }, [
+        ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, { ...speakingRecording('ready'), guide: {
+          audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, rhythm: {
+            marks: [{ after: 2, mark: 'short_pause' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+            notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] },
+          word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 }, please: { url: '/fixture-media/speaking.wav', seconds: 1 } } } }]]),
+    'speaking-used-up': speakingScreen({ out_of_minutes_policy: 'remove_from_total' }, { usage: speakingUsage({ used_minutes: 20, remaining_minutes: 0 }) }),
+    'speaking-usage': {
+      path: '/my-usage', ready: '[data-screen="usage-v2"] [data-usage-row]',
+      fixtures: [['GET', /^\/api\/students\/me\/speaking-usage\/$/, speakingUsage()], SPEAKING_FEATURES],
     },
     account: { path: '/account', ready: '[data-screen="account-v2"] form' },
     // a parent's account: no edit hint, the linked children
@@ -1276,6 +1444,22 @@ export const SCREENS = {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
+    },
+    // the edit dialog of an exam whose answer details wait for a date: the setting, the date and "show now"
+    libraryResultsDetail: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => {
+          document.querySelector('[data-screen="library-v2"] [role="tab"]:nth-child(4)').click()
+          const id = setInterval(() => {
+            const row = [...document.querySelectorAll('[data-screen="library-v2"] table tbody tr')].find((r) => r.textContent.includes('Fixture unit 1 exam'))
+            const edit = row?.querySelector('svg.lucide-pencil')?.closest('button')
+            if (edit) { clearInterval(id); edit.click() }
+          }, 50)
+        }`,
+        ready: '[data-overlay-layer] [data-results-detail] input[type="datetime-local"]',
+      },
     },
     // "used in N" opened on the first lecture: course › unit rows, open links, remove-from-here (owner demo feedback)
     libraryUsedIn: {
@@ -1447,8 +1631,13 @@ export const SCREENS = {
     // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
     // open and collapsed (every shot runs light / dark, ar / en)
     shell: {
-      path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
+      path: '/', ready: '[data-testid="staff-side-nav"]:has([data-badge]):has([data-khatwa-supported])',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    // the same with the signed powered_by_khatwa switch off: the nav ends at the collapse button
+    'shell-khatwa-off': {
+      path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
+      fixtures: [khatwaOff, ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
     },
     shellCollapsed: {
       path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
@@ -1545,6 +1734,101 @@ export const SCREENS = {
       path: '/question-bank', ready: '[data-screen="question-bank-v2"] table',
       fixtures: [['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage([])]],
     },
+    // AI Speaking Reviewer (ai_speaking on): screen 56, the Speaking question in the editor (a new question: type
+    // Speaking, the board's text and 3 attempts), screen 57, screen 58 (the request dialog, the 5,000 pack picked), screen 59
+    // correct pronunciation and rhythm (board 66; flag pronunciation_reference): the question's own page, one word open
+    speakingGuide: {
+      path: '/question-bank/speaking/91', ready: '[data-guide-rhythm] [data-word]', widths: [390, 1440],
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API,
+        ['GET', /^\/api\/client-config\/$/, clientConfigWith({ ...FLAGS, pronunciation_reference: true })],
+        ['GET', /^\/api\/dashboard\/library\/questions\/91\/$/, { ...bankQuestion(91, 'SPEAKING', 'اقرا الجملة دي بصوت عالي', { choices: [], default_marks: '10.00', topic_name: 'نطق 1' }),
+          speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3,
+            criteria_points: { accuracy: '4', fluency: '3', completeness: '3' }, seconds_per_attempt: 30 } }],
+        ['GET', /^\/api\/dashboard\/speaking\/questions\/91\/guide\/$/, {
+          words: 'I would like to book a table for two, please.'.split(' '), show_when: 'BEFORE', stale: false, audio_stale: false,
+          rhythm: { marks: [{ after: 2, mark: 'short_pause' }, { after: 6, mark: 'link' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
+            notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }], count_in_fluency: true },
+          audio_url: '/fixture-media/speaking.wav', audio_seconds: 4, updated_at: NOW,
+          word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 } },
+        }]],
+      before: { script: `() => document.querySelectorAll('[data-guide-rhythm] [data-word]')[6].click()`, ready: '[data-note-editor]' },
+    },
+    speakingQuestion: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API],
+      before: {
+        script: `async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+          const until = async (find) => { for (let i = 0; i < 200; i++) { const el = find(); if (el) return el; await sleep(25) } throw new Error('speaking form: not ready') }
+          const set = (el, proto, value, type) => { Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new Event(type, { bubbles: true })) }
+          const ar = document.documentElement.lang === 'ar'
+          document.querySelector('[data-screen="question-bank-v2"] header button').click()
+          const type = await until(() => document.querySelector('[data-question-form] select option[value="SPEAKING"]')?.parentElement)
+          set(type, HTMLSelectElement.prototype, 'SPEAKING', 'change')
+          const areas = await until(() => { const a = document.querySelectorAll('[data-question-form] textarea'); return a.length === 2 ? a : null })
+          set(areas[0], HTMLTextAreaElement.prototype, ar ? 'اقرا الجملة دي بصوت عالي' : 'Read this sentence aloud', 'input')
+          set(areas[1], HTMLTextAreaElement.prototype, 'I would like to book a table for two, please.', 'input')
+          set(document.querySelectorAll('[data-question-form] select')[2], HTMLSelectElement.prototype, '3', 'change')   // 0 type, 1 question language, 2 max attempts
+          await sleep(300)
+        }`,
+        ready: '[data-question-form] [data-estimate]',
+      },
+    },
+    // the language dropdown (native names) with French picked and a French reference text
+    speakingLanguage: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API],
+      before: {
+        script: `async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+          const until = async (find) => { for (let i = 0; i < 200; i++) { const el = find(); if (el) return el; await sleep(25) } throw new Error('speaking form: not ready') }
+          const set = (el, proto, value, type) => { Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new Event(type, { bubbles: true })) }
+          const ar = document.documentElement.lang === 'ar'
+          document.querySelector('[data-screen="question-bank-v2"] header button').click()
+          const type = await until(() => document.querySelector('[data-question-form] select option[value="SPEAKING"]')?.parentElement)
+          set(type, HTMLSelectElement.prototype, 'SPEAKING', 'change')
+          const lang = await until(() => document.querySelector('[data-question-form] select[data-language]'))
+          await until(() => lang.querySelector('option[value="fr-FR"]'))
+          set(lang, HTMLSelectElement.prototype, 'fr-FR', 'change')
+          const areas = await until(() => { const a = document.querySelectorAll('[data-question-form] textarea'); return a.length === 2 ? a : null })
+          set(areas[0], HTMLTextAreaElement.prototype, ar ? 'اقرا الجملة دي بصوت عالي' : 'Read this sentence aloud', 'input')
+          set(areas[1], HTMLTextAreaElement.prototype, "Je voudrais un café et un croissant, s'il vous plaît.", 'input')
+          lang.focus()
+          await sleep(300)
+        }`,
+        ready: '[data-question-form] [data-estimate]',
+      },
+    },
+    aiMinutes: {
+      path: '/speaking', ready: '[data-screen="ai-speaking-v2"] [data-student]',
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API],
+    },
+    aiMinutesRequest: {
+      path: '/speaking', ready: '[data-screen="ai-speaking-v2"] [data-student]',
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API],
+      before: {
+        script: `async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+          const until = async (find) => { for (let i = 0; i < 200; i++) { const el = find(); if (el) return el; await sleep(25) } throw new Error('request dialog: not ready') }
+          document.querySelector('[data-action="request-minutes"]').click()
+          const pack = await until(() => document.querySelector('[data-pack="5000"] input'))
+          pack.click()
+          const note = document.querySelector('[data-request-dialog] textarea')
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(note, document.documentElement.lang === 'ar' ? 'الامتحانات النهائية بتبدأ الأسبوع الجاي.' : 'The final exams start next week.')
+          note.dispatchEvent(new Event('input', { bubbles: true }))
+          await sleep(200)
+        }`,
+        ready: '[data-request-dialog] [data-selected]',
+      },
+    },
+    speakingReview: {
+      path: '/exams/review/51/speaking/5?attempt=71', ready: '[data-screen="speaking-review-v2"] [data-transcript]',
+      fixtures: [...SPEAKING_ON, ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, speakingAttempt]],
+    },
+    speakingReviewNoBanner: {
+      path: '/exams/review/51/speaking/5?attempt=71', ready: '[data-screen="speaking-review-v2"] [data-transcript]',
+      fixtures: [...SPEAKING_ON, ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, speakingAttemptNoBanner]],
+    },
     assessmentEditor: { path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]' },
     assessmentEditorPicker: {
       path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]',
@@ -1603,6 +1887,16 @@ export const SCREENS = {
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, { ...attemptDetail, can_grade: false }]],
     },
     examsManage: { path: '/exams/manage', ready: '[data-screen="exams-manage-v2"] [data-assessment-title]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    // an assessment that sits in no course or unit: its title cell shows no "course › unit" line (no lone separator)
+    examsManageNoCourse: {
+      path: '/exams/manage', ready: '[data-screen="exams-manage-v2"] [data-assessment-title]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/assessments\/$/, { ...bankPage([...staffAssessments, staffAssessment(13, 'Fixture loose quiz', 'QUIZ', { course_title: '', module_title: '' })]), page: 1 }]],
+    },
+    // a role without the area: the no-access card (v2 look)
+    noAccess: { path: '/students', ready: '[data-screen="no-access-v2"]' },
+    // the course editor kept in LegacySurface, reached by URL only
+    courseLegacy: { path: '/courses/3/legacy', ready: '[data-legacy-surface] h1, [data-legacy-surface] button', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
     examsManageQuestions: {
       path: '/exams/manage?highlight=9', ready: '[data-screen="exams-manage-v2"] [data-question]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="exams-manage-v2"] [data-question] button[aria-expanded]',

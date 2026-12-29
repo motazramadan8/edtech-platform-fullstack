@@ -18,7 +18,10 @@ from payments.access import HasCourseAccess, access_denied, has_course_access, v
 from . import tree
 from . import locks, progress
 from .assessment_rules import passed as rule_passed
-from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt
+from .results_detail import family_fields
+from .grading import (
+    EXAM_RUNNING_GRACE, StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt, submit_totals,
+)
 from .models import (
     Assessment, AssessmentAttempt, AssessmentStart, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     LectureProgress,
@@ -144,11 +147,14 @@ class _CourseContentMixin:
             raise NotFound
         return course
 
-    def require_in_course(self, kind, obj_id):
+    def require_in_course(self, kind, obj_id, keep_open=False):
         if not tree.course_contains(self.kwargs['course_pk'], kind, obj_id,
                                     active_only=not is_content_staff(self.request.user)):
             raise NotFound
-        locks.ensure_open(self.request.user, self.kwargs['course_pk'], kind, obj_id)  # exam locks (courses/locks.py)
+        # exam locks (courses/locks.py): computed once per request and kept for the serializer
+        self.lock_map = locks.locked_map(self.request.user, self.kwargs['course_pk'])
+        if not keep_open:   # keep_open: an exam sitting already running (exam_sitting_running) ignores a lock added meanwhile
+            locks.ensure_open(self.request.user, self.kwargs['course_pk'], kind, obj_id, locks=self.lock_map)
 
 
 class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
@@ -166,7 +172,7 @@ class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
         placement = ContentPlacement(order=0)
         node = {'placement': placement, 'kind': 'module', 'obj': module, 'children': children}
         return Response(serialize_legacy_module(node, {'request': request,
-                                                       'locks': locks.locked_map(request.user, int(course_pk))}))
+                                                       'locks': self.lock_map}))
 
 
 class PlaybackRenewThrottle(UserRateThrottle):
@@ -214,7 +220,8 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
                                                           active_only=not is_content_staff(request.user))})
 
     def progress(self, request, course_pk=None, pk=None):
-        """POST .../lectures/<pk>/progress/ {"position": seconds}: the player's heartbeat (courses.progress)."""
+        """POST .../lectures/<pk>/progress/ {"position": seconds, "segments": [[from, to], ...]}: the player's heartbeat
+        (courses.progress)."""
         lecture = self._student_lecture(course_pk, pk)
         try:
             position = float(request.data.get('position'))
@@ -222,7 +229,11 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
             return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
         if position != position or position < 0:  # NaN or negative
             return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
-        row = progress.heartbeat(request.user, int(course_pk), lecture, position)
+        try:
+            segments = progress.parse_segments(request.data.get('segments'))
+        except ValueError:
+            return Response({'segments': 'أجزاء الفيديو غير صالحة.'}, status=status.HTTP_400_BAD_REQUEST)
+        row = progress.heartbeat(request.user, int(course_pk), lecture, position, segments)
         return Response(progress.progress_payload(row, lecture))
 
     def complete(self, request, course_pk=None, pk=None):
@@ -257,6 +268,60 @@ class DocumentDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         return Response(DocumentSerializer(get_object_or_404(Document, pk=pk), context={'request': request}).data)
 
 
+# H4: one rule, in one place, for a sitting that is already under way when the student's access ends or a lock appears.
+# A sitting STARTED while the student still had access stays usable (read the exam page, resume via start, submit) while it
+# is genuinely running:
+#   - a timed exam: until its own deadline (time limit + the 60 s submit grace) to read/resume, and for a LATE submit
+#     (normal late handling in submit_attempt) up to EXAM_RUNNING_GRACE after the deadline;
+#   - an untimed exam has no deadline: only a start newer than EXAM_RUNNING_GRACE counts.
+# Access that staff REVOKED (enrolment row deleted) never keeps a sitting alive; only a natural expiry (row kept, is_expired)
+# does. A lock added mid-exam follows the same rule: the running sitting stays open. A never-started exam gets no help.
+
+
+def _attempt_still_running(user, assessment_id, course, submitting=False):
+    """The student's latest open start of this exam is genuinely in progress (see EXAM_RUNNING_GRACE above). An old
+    abandoned start never counts. Reading/resuming needs the sitting inside its deadline; only a submit may be late."""
+    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, course=course, attempt__isnull=True)
+             .select_related('assessment').order_by('-started_at', '-id').first())
+    if start is None:
+        return False
+    limit = deadline(start, start.assessment)
+    now = timezone.now()
+    if limit is not None:
+        return now <= limit + (EXAM_RUNNING_GRACE if submitting else timedelta(0))
+    return now - start.started_at <= EXAM_RUNNING_GRACE
+
+
+def exam_sitting_running(user, course, assessment_id, submitting=False):
+    """True when `user` has no (current) access to `course` but a sitting of this exam is running and was kept alive by a
+    natural expiry only. Staff-revoked access, no start, or an old start: False. The one helper behind the exam page,
+    start/resume and submit."""
+    if not (user and user.is_authenticated) or not _attempt_still_running(user, assessment_id, course, submitting):
+        return False
+    if has_course_access(user, course):
+        return True
+    from payments.models import Enrollment
+    held = Enrollment.objects.filter(user=user, course=course).first()   # a revoked licence has no row
+    return held is not None and held.is_expired
+
+
+class _HasAccessOrRunningExam(HasCourseAccess):
+    """HasCourseAccess, except a running exam sitting stays readable after a natural access expiry."""
+    def has_permission(self, request, view):
+        try:
+            return super().has_permission(request, view)
+        except PermissionDenied:
+            if self._running(request, view):
+                return True
+            raise
+
+    def _running(self, request, view):
+        pk = view.kwargs.get('pk')
+        course = Course.objects.filter(pk=view.kwargs.get('course_pk')).first()
+        return (view.action == 'retrieve' and pk is not None and course is not None
+                and exam_sitting_running(request.user, course, pk))
+
+
 class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
     def list(self, request, course_pk=None, module_pk=None):
         self.course()
@@ -274,9 +339,11 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
         return Response(StudentAssessmentSerializer(qs, many=True, context={
             'request': request, 'course_id': self.kwargs['course_pk']}).data)
 
+    permission_classes = [*STUDENT_PERMS, _HasAccessOrRunningExam]
+
     def retrieve(self, request, course_pk=None, pk=None, module_pk=None):
-        self.course()
-        self.require_in_course('assessment', pk)
+        course = self.course()
+        self.require_in_course('assessment', pk, keep_open=exam_sitting_running(request.user, course, pk))
         assessment = get_object_or_404(Assessment, pk=pk)
         return Response(StudentAssessmentSerializer(assessment, context={
             'request': request, 'course_id': course_pk}).data)
@@ -286,48 +353,34 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
 AssessmentDetailViewSet = CourseAssessmentViewSet
 
 
-# An untimed exam has no deadline of its own: only a start this recent counts as "running" for the rule below.
-RUNNING_UNTIMED_HOURS = 3
-
-
-def _attempt_still_running(user, assessment_id, course):
-    """The student's latest open start of this exam is genuinely in progress: a timed exam within its deadline, an
-    untimed one started in the last RUNNING_UNTIMED_HOURS. An old abandoned start never counts."""
-    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, course=course, attempt__isnull=True)
-             .select_related('assessment').order_by('-started_at', '-id').first())
-    if start is None:
-        return False
-    limit = deadline(start, start.assessment)
-    if limit is not None:
-        # past the deadline the normal late handling applies (submit_attempt marks it late), within a bounded window
-        return timezone.now() <= limit + timedelta(hours=RUNNING_UNTIMED_HOURS)
-    return timezone.now() - start.started_at <= timedelta(hours=RUNNING_UNTIMED_HOURS)
-
-
 def _submittable(request, course_pk, pk, submitting=False):
-    """The course and assessment a student may start/submit, or an error Response (same checks for both).
+    """(course, assessment, denied, error Response) for an exam a student wants to start/submit (same checks for both).
 
-    Submitting an attempt that is already running is always allowed past an access end or a lock added meanwhile:
-    the student's answers are never lost (the time limit and the attempt rules still apply in submit_attempt)."""
+    A sitting that is still running (exam_sitting_running) is allowed past an access end or a lock added meanwhile:
+    the student's answers are never lost (the time limit and the attempt rules still apply in submit_attempt).
+    `denied` is then the refusal that would otherwise apply: the caller may continue that sitting, not begin another."""
     course = get_object_or_404(Course, pk=course_pk)
-    running = submitting and _attempt_still_running(request.user, pk, course)
-    if running and not has_course_access(request.user, course):
-        # Only an EXPIRED licence keeps the running attempt alive (row kept, is_expired); a revoked one (row deleted) does not.
-        from payments.models import Enrollment
-        held = Enrollment.objects.filter(user=request.user, course=course).first()
-        running = held is not None and held.is_expired
-    if not running and not has_course_access(request.user, course):
-        raise access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
+    denied = None
+    if not has_course_access(request.user, course):
+        denied = access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
+        if not exam_sitting_running(request.user, course, pk, submitting):
+            raise denied
     if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
-        return None, None, Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
-    if not running:
-        locks.ensure_open(request.user, course.pk, 'assessment', pk)
-    return course, get_object_or_404(Assessment, pk=pk), None
+        return None, None, None, Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
+    if denied is None:
+        try:
+            locks.ensure_open(request.user, course.pk, 'assessment', pk)
+        except locks.ContentLocked as locked:
+            if not exam_sitting_running(request.user, course, pk, submitting):
+                raise
+            denied = locked
+    return course, get_object_or_404(Assessment, pk=pk), denied, None
 
 
 _REFUSAL_TEXT = {
     'closed': 'انتهى موعد هذا الاختبار.',
     'attempts_used_up': 'استنفدت عدد المحاولات المسموح بها لهذا الاختبار.',
+    'newer_sitting_open': 'بدأت محاولة أحدث لهذا الاختبار ولم تُسلَّم بعد. إجاباتك السابقة محفوظة على هذا الجهاز.',
 }
 
 
@@ -343,17 +396,23 @@ class StartAssessmentView(APIView):
     permission_classes = STUDENT_PERMS
 
     def post(self, request, course_pk, pk):
-        course, assessment, error = _submittable(request, course_pk, pk)
+        course, assessment, denied, error = _submittable(request, course_pk, pk)
         if error is not None:
             return error
         try:
-            start, created = start_attempt(user=request.user, assessment=assessment, course=course)
+            start, created = start_attempt(user=request.user, assessment=assessment, course=course,
+                                           resume_only=denied is not None)
         except StartRefused as refused:
+            if denied is not None:   # the sitting ran out since the check above: the ordinary refusal applies again
+                raise denied
             return _refused(refused)
         return Response({
             'started_at': start.started_at,
             'deadline': deadline(start, assessment),
             'time_limit': assessment.time_limit,
+            # A timed exam's questions come with its start (grading.questions_open); any other exam already has them.
+            **({'questions': StudentAssessmentSerializer(context={'request': request, 'course_id': course.pk})
+                .get_questions(assessment)} if assessment.time_limit else {}),
             # SEC-3b: the server's clock, so the page counts down from the server's times, not the device's.
             'server_now': timezone.now(),
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
@@ -364,7 +423,7 @@ class SubmitAssessmentView(APIView):
     permission_classes = STUDENT_PERMS
 
     def post(self, request, course_pk, pk):
-        course, assessment, error = _submittable(request, course_pk, pk, submitting=True)
+        course, assessment, _, error = _submittable(request, course_pk, pk, submitting=True)
         if error is not None:
             return error
         try:
@@ -372,8 +431,10 @@ class SubmitAssessmentView(APIView):
                                              data=request.data)
         except StartRefused as refused:
             return _refused(refused)
+        result = submit_totals(attempt, result)
         return Response({
             'id': attempt.id,
+            'review_status': attempt.review_status,
             'score': result['score'],
             'total_scoreable': result['total_scoreable'],
             'score_pct': result['score_pct'],
@@ -384,8 +445,9 @@ class SubmitAssessmentView(APIView):
             'late': result['late'],
             'passed': rule_passed(assessment, result['score_pct']),
             'pass_mark_pct': assessment.pass_mark_pct,
-            'review': review_payload(assessment, result['records']),
-        }, status=status.HTTP_201_CREATED)
+            'review': review_payload(assessment, result['records'], attempt),
+            **family_fields(assessment),
+        }, status=status.HTTP_200_OK if result.get('duplicate') else status.HTTP_201_CREATED)
 
 
 @api_view(['GET'])

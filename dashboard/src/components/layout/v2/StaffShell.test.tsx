@@ -23,10 +23,19 @@ const h = vi.hoisted(() => ({
   overviewArgs: [] as unknown[],
   endSession: vi.fn(async () => {}),
   featuresState: undefined as unknown,
+  // GET /api/client-config/ as the signature reads it: no data and no error = not answered yet
+  poweredBy: true as boolean | undefined,
+  answered: true,
+  failed: false,
 }));
 // the paused banner (SuspendedBanner) reads features-state: not paused here
 vi.mock("@/services/featuresStateApi", () => ({ FEATURES_STATE_POLL_MS: 60_000, useFeaturesStateQuery: () => ({ data: h.featuresState, refetch: () => {} }) }));
-vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
+vi.mock("@/services/configApi", () => ({
+  useClientConfigQuery: () => ({
+    data: h.answered ? { flags: h.flags, ...(h.poweredBy === undefined ? {} : { powered_by_khatwa: h.poweredBy }) } : undefined,
+    isError: h.failed,
+  }),
+}));
 vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
 vi.mock("@/lib/permissions", () => ({
   usePermissions: () => ({ canArea: (a: string) => h.areas.includes(a), me: { full_name: "Staff", roles: ["Teacher"], is_superuser: false } }),
@@ -63,6 +72,9 @@ beforeEach(() => {
   h.overview = undefined;
   h.featuresState = undefined;
   h.overviewArgs = [];
+  h.poweredBy = true;
+  h.answered = true;
+  h.failed = false;
   localStorage.clear();
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -270,5 +282,57 @@ describe("service paused: the banner in both shells (P2-4)", () => {
     expect(banner).not.toBeNull();
     expect(main.firstElementChild).toBe(banner);
     expect(within(main).getByText("page body")).toBeInTheDocument();
+  });
+});
+
+describe("the \"Powered by khatwa\" signature (board: the bottom of the staff sidebar)", () => {
+  const signature = (root: ParentNode) => root.querySelector("[data-khatwa-supported]");
+
+  it("v2: shown by default as the last line of the side nav, after the collapse button, with the wordmark", () => {
+    shell("v2");
+    const nav = screen.getByTestId("staff-side-nav");
+    const sig = signature(nav);
+    expect(sig).not.toBeNull();
+    expect(sig?.textContent).toBe("Powered by");
+    expect(within(nav).getByRole("img", { name: "khatwa" })).toBeInTheDocument();
+    const foot = nav.lastElementChild as HTMLElement;
+    expect(foot.lastElementChild).toBe(sig);
+    expect(sig?.previousElementSibling?.tagName).toBe("BUTTON");
+  });
+
+  it("shown when the server says nothing about it (an older server)", () => {
+    h.poweredBy = undefined;
+    shell("v2");
+    expect(signature(screen.getByTestId("staff-side-nav"))).not.toBeNull();
+  });
+
+  it("hidden when the server says powered_by_khatwa is false", () => {
+    h.poweredBy = false;
+    shell("v2");
+    expect(signature(screen.getByTestId("staff-side-nav"))).toBeNull();
+  });
+
+  it("no flash: nothing until the config answered; a failed request shows it", () => {
+    h.answered = false;
+    const first = shell("v2");
+    expect(signature(first.container)).toBeNull();
+    cleanup();
+    h.failed = true;
+    shell("v2");
+    expect(signature(screen.getByTestId("staff-side-nav"))).not.toBeNull();
+  });
+
+  it("collapsed to icons the nav has no room for it", () => {
+    localStorage.setItem(NAV_COLLAPSED_KEY, "1");
+    shell("v2");
+    expect(signature(screen.getByTestId("staff-side-nav"))).toBeNull();
+  });
+
+  it("v1 (the current Sidebar) ends with it too, and hides with the same switch", () => {
+    const { container } = shell("v1");
+    expect(signature(container)).not.toBeNull();
+    cleanup();
+    h.poweredBy = false;
+    expect(signature(shell("v1").container)).toBeNull();
   });
 });

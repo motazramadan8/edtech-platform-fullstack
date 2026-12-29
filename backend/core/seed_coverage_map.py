@@ -15,6 +15,8 @@ Placeholders in `url`, filled from the demo data by seed_coverage:
   {document}    a PDF of that course
   {quiz}        the quiz of {module}
   {assessment}  the course's final exam
+  {speaking_course} {speaking_assessment} {speaking_question}   the AI speaking demo course, its exam and SPEAKING question
+  {speaking_ran_out_student}   the demo student whose speaking answer ran out of minutes (teacher decides)
   {student}     the main demo student's user id;  {q} a word of that student's name (search)
 """
 from dataclasses import dataclass
@@ -43,16 +45,25 @@ class Probe:
 PROBES: tuple[Probe, ...] = (
     # ── staff dashboard (5184) ───────────────────────────────────────────────
     # the home shows the sections each role may read: one probe per group of roles
-    Probe('staff / (home) · KPIs, trend, feed, completion', 'dashboard-overview', '/api/dashboard/overview/',
-          ('Owner', 'Administrator'), fields=('attention', 'feed', 'trend', 'lecture_views', 'completion',
-                                              'today.active_students', 'today.online_now', 'kpis.active_students.value')),
-    Probe('staff / (home) · feed, lectures today, completion', 'dashboard-overview', '/api/dashboard/overview/',
-          ('Content Manager', 'Teacher'), fields=('attention', 'feed', 'completion', 'today.lectures_started')),
-    Probe('staff / (home) · feed, students online, trend', 'dashboard-overview', '/api/dashboard/overview/',
-          ('Student Affairs',), fields=('attention', 'feed', 'trend', 'lecture_views', 'today.active_students',
-                                        'today.online_now')),
-    Probe('staff / (home) · feed, revenue, completion', 'dashboard-overview', '/api/dashboard/overview/', ('Sales',),
-          fields=('attention', 'feed', 'completion', 'today.revenue_month', 'today.paid_orders_month')),
+    # Home sections of an OFF module are left out of the answer (all-modules-behind-flags.md §3.1), so the fields a
+    # module owns sit in their own probe with `feature=` (skipped while OFF, checked when signed ON): the plain
+    # demo then reports no false empties, and a signed run still checks every figure.
+    Probe('staff / (home) · KPIs, feed, completion', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Owner', 'Administrator'), fields=('attention', 'feed', 'completion',
+                                              'today.active_students', 'kpis.active_students.value')),
+    Probe('staff / (home) · trend, lecture views, students online', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Owner', 'Administrator', 'Student Affairs'), feature='student_tracking',
+          fields=('trend', 'lecture_views', 'today.online_now')),
+    Probe('staff / (home) · attention, feed, active today', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Student Affairs',), fields=('attention', 'feed', 'today.active_students')),
+    Probe('staff / (home) · completion, lectures today', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Content Manager', 'Teacher'), fields=('completion', 'today.lectures_started')),
+    Probe('staff / (home) · attention, feed (exams)', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Content Manager', 'Teacher'), feature='exams', fields=('attention', 'feed')),
+    Probe('staff / (home) · attention, feed, completion', 'dashboard-overview', '/api/dashboard/overview/', ('Sales',),
+          fields=('attention', 'feed', 'completion')),
+    Probe('staff / (home) · revenue, paid orders this month', 'dashboard-overview', '/api/dashboard/overview/', ('Sales',),
+          feature='online_sales', fields=('today.revenue_month', 'today.paid_orders_month')),
     Probe('staff / (home) · header search (students)', 'dashboard-search', '/api/dashboard/search/?q={q}',
           ('Owner', 'Administrator', 'Student Affairs', 'Sales'), fields=('students.items',)),
     Probe('staff / (home) · header search (courses)', 'dashboard-search', '/api/dashboard/search/?q=Grammar',
@@ -180,7 +191,11 @@ PROBES: tuple[Probe, ...] = (
 
     # ── student app (5183), the main demo student ────────────────────────────
     Probe('student /dashboard (home)', 'my-overview', '/api/students/me/overview/?v=2', STUDENT,
-          fields=('courses', 'this_week', 'latest_results', 'todo', 'study_minutes_week', 'continue_lecture')),
+          fields=('courses', 'continue_lecture')),
+    Probe('student /dashboard (home) · results, to-do', 'my-overview', '/api/students/me/overview/?v=2', STUDENT,
+          feature='exams', fields=('latest_results', 'todo')),
+    Probe('student /dashboard (home) · this week, study minutes', 'my-overview', '/api/students/me/overview/?v=2', STUDENT,
+          feature='student_tracking', fields=('this_week', 'study_minutes_week')),
     Probe('student /dashboard · weekly goal', 'my-goal', '/api/students/me/goal/', STUDENT,
           fields=('weekly_minutes', 'minutes_this_week')),
     Probe('student /courses and home · my courses', 'course:list', '/api/courses/', STUDENT),
@@ -209,11 +224,40 @@ PROBES: tuple[Probe, ...] = (
     Probe('parent /parent-dashboard', 'parent-dashboard', '/api/parent/dashboard/', PARENT, feature='parent_portal',
           fields=('students',)),
     Probe('parent /account · children', 'auth-profile', '/api/auth/profile/', PARENT, fields=('children',)),
+    # ── AI speaking (signed feature ai_speaking; minutes and packs come from DemoReviewerClient, SPEAKING_DEMO) ──
+    Probe('staff /speaking · tab Settings', 'speaking-settings', '/api/dashboard/speaking/settings/', CONTENT,
+          feature='ai_speaking', fields=('default_student_minutes', 'out_of_minutes_policy')),
+    Probe('staff /speaking · tab Minutes pool', 'speaking-pool', '/api/dashboard/speaking/pool/', CONTENT,
+          feature='ai_speaking', fields=('limit_minutes', 'used_minutes', 'remaining_minutes')),
+    Probe('staff /speaking · tab Students', 'speaking-students', '/api/dashboard/speaking/students/', CONTENT,
+          feature='ai_speaking'),
+    Probe('staff /speaking · tab Packs', 'speaking-packs', '/api/dashboard/speaking/packs/', CONTENT,
+          feature='ai_speaking'),
+    Probe('staff /speaking · tab Extra-minute requests', 'speaking-extra-requests',
+          '/api/dashboard/speaking/extra-requests/', CONTENT, feature='ai_speaking'),
+    Probe('staff /questions · speaking language dropdown', 'speaking-locales', '/api/dashboard/speaking/locales/', CONTENT,
+          feature='ai_speaking', fields=('results',)),
+    Probe('staff /courses/:id · speaking estimate', 'speaking-course-estimate',
+          '/api/dashboard/speaking/courses/{speaking_course}/estimate/', CONTENT, feature='ai_speaking',
+          fields=('questions', 'minutes_per_student')),
+    Probe('staff /exams/review/:userId · speaking answer out of minutes (the teacher decides)', 'dash-exam-review-attempt:list',
+          '/api/dashboard/exam-review/attempts/?user={speaking_ran_out_student}&status=PENDING&page=1', TEACHING,
+          feature='ai_speaking'),
+    Probe('student /exams/:id · my recordings of a speaking question', 'speaking-recordings',
+          '/api/courses/{speaking_course}/assessments/{speaking_assessment}/speaking/{speaking_question}/recordings/',
+          STUDENT, feature='ai_speaking'),
+    Probe('student /account · my speaking minutes', 'my-speaking-usage', '/api/students/me/speaking-usage/', STUDENT,
+          feature='ai_speaking', fields=('recent_recordings', 'allowance_minutes', 'used_minutes')),
+    # ── VStream (signed feature vstream_video; the screen arrives with PR-V4, the read endpoint is seeded now) ──
+    Probe('staff /studio · VStream videos', 'vstream-videos', '/api/vstream/videos/', CONTENT, feature='vstream_video',
+          fields=('results',)),
 )
 
 # GET routes that no page lists as a table, chart or card: identity, plumbing, single-object details, media, and
 # API-only reads. One line of reason each.
 EXEMPT: dict[str, str] = {
+    'vstream-upload-status': 'progress of one VStream upload, polled by the lecture studio while it runs',
+    'vstream-video': 'one VStream video status (detail of the listed videos, staff studio)',
     'course-locks': "a course's exam-lock rules (staff builder panel; no seeded locks: off by default for every course)",
     'course-lock-overrides': 'exceptions of one lock rule (staff panel detail; none by default)',
     'auth-me': 'identity of the signed-in user (no list)',
@@ -227,6 +271,7 @@ EXEMPT: dict[str, str] = {
     'internal-stats': 'ops metrics for the control panel (another session), never a platform page',
     'internal-sales-events': 'the reporting agent\'s outbox read (internal network + shared secret), never a page',
     'internal-sales-events-ack': 'the reporting agent\'s outbox ack (POST, internal), never a page',
+    'internal-sales-totals': 'the reporting agent\'s signed monthly sales totals read (internal, GET), never a page',
     'media-signed-file': 'a private file behind a signed link',
     'hls-master': 'HLS playlist of an uploaded video (the demo lectures use an external player)',
     'hls-variant': 'HLS playlist of an uploaded video (the demo lectures use an external player)',
@@ -258,14 +303,7 @@ EXEMPT: dict[str, str] = {
     'report-exam-time': 'reports API with no page yet (hook defined, unused)',
     'report-watch-time': 'reports API with no page yet (hook defined, unused)',
     'interactive-lecture-results': 'per-lecture in-video results API with no page yet',
-    'speaking-recordings': 'AI speaking: a student\'s recordings of one question (needs the reviewer service)',
     'speaking-recording': 'AI speaking: one recording (detail)',
-    'my-speaking-usage': 'AI speaking: the student\'s minutes, read from the reviewer service (not seeded)',
-    'speaking-settings': 'AI speaking: staff settings (a single object, no list)',
-    'speaking-pool': 'AI speaking: the client\'s minutes, read from the reviewer service (not seeded)',
-    'speaking-students': 'AI speaking: staff minutes per student, read from the reviewer service (not seeded)',
-    'speaking-packs': 'AI speaking: minute packs and prices, read from the reviewer service (not seeded)',
-    'speaking-extra-requests': 'AI speaking: extra-minute requests, read from the reviewer service (not seeded)',
-    'speaking-course-estimate': 'AI speaking: one number for a course (detail)',
-    'speaking-audio': 'AI speaking: a recording behind a signed link',
+    'speaking-guide': 'correct pronunciation of one speaking question (detail; flag pronunciation_reference, off by default; seeded)',
+    'speaking-audio': 'AI speaking: a recording behind a signed link (the staff review payload issues it; the demo serves a generated tone)',
 }

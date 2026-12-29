@@ -43,6 +43,9 @@ vi.mock("@/services/libraryApi", async (orig) => ({
 }));
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/lib/confirm", () => ({ useConfirm: () => async () => true }));
+// the AI Speaking Reviewer is a separate feature (its own tests): off here, as for a client without it
+vi.mock("@/pages/speaking/useSpeakingEnabled", () => ({ useSpeakingEnabled: () => false }));
+vi.mock("@/lib/flags", async (orig) => ({ ...(await orig<object>()), useFlag: () => false }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1 data-testid="v1-topbar">{title}</h1> }));
 
 const q = (id: number, extra: Partial<BankQuestion> = {}): BankQuestion => ({

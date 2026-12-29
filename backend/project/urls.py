@@ -28,6 +28,8 @@ urlpatterns = [
     path('api/media/', include('media_access.urls')),
     path('api/client-config/', include('core.urls')),
     path('api/students/me/', include(speaking_urls.me_urlpatterns)),
+    # VStream webhook placeholder (404 unless the signed feature `vstream_video` is on).
+    path('api/vstream/', include('vstream.urls')),
     path('api/features/', core_views.features, name='features'),
     path('api/interactive/', include(interactive_urls.me_urlpatterns)),
     path('api/notifications/', include('notifications.urls')),
@@ -36,6 +38,7 @@ urlpatterns = [
     # Internal only (observability/views.py): never proxied by the host Nginx; 404 without the shared secret.
     path('internal/stats/', observability_views.internal_stats, name='internal-stats'),
     path('internal/sales-events/', observability_views.internal_sales_events, name='internal-sales-events'),
+    path('internal/sales-totals/', observability_views.internal_sales_totals, name='internal-sales-totals'),
     path('internal/sales-events/ack/', observability_views.internal_sales_events_ack,
          name='internal-sales-events-ack'),
 ]

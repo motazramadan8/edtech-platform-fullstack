@@ -80,7 +80,7 @@ export function Meter({ pct, label, className }: { pct: number; label: string; c
   return (
     <div role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v)} aria-label={label}
       className={cn("h-2 overflow-hidden rounded-full bg-ui-sunken", className)}>
-      <span className="block h-full rounded-full bg-ui-primary" style={{ width: `${v}%` }} />
+      <span className="block h-full rounded-full bg-ui-chart-primary" style={{ width: `${v}%` }} />
     </div>
   );
 }

@@ -70,3 +70,19 @@ class CoursePublishPermissionTests(BaseAPITest):
         self.assertEqual(writes, [])
         self.assertEqual(Course.objects.values('is_active', 'updated_at').get(pk=self.course.pk), before)
         self.assertEqual(Enrollment.objects.filter(course=self.course).count(), 1)
+
+    def test_creating_a_course_never_publishes_it_without_the_permission(self):
+        """The model's default is active: a create that leaves is_active out published the course for anyone who may add one."""
+        self.client.force_authenticate(Factory.staff(roles=('Content Manager',)))
+        for body, status, active in (({}, 201, False), ({'is_active': False}, 201, False), ({'is_active': True}, 400, None)):
+            for fmt in ('json', 'multipart'):
+                with self.subTest(body=body, format=fmt):
+                    title = f'New {fmt} {body}'
+                    r = self.client.post('/api/dashboard/courses/', {'title': title, 'price': '10', **body}, format=fmt)
+                    self.assertEqual(r.status_code, status, r.content)
+                    self.assertEqual(Course.objects.filter(title=title).values_list('is_active', flat=True).first(), active)
+
+    def test_someone_who_may_publish_still_creates_an_active_course_by_default(self):
+        self.client.force_authenticate(Factory.staff(roles=('Administrator',)))
+        r = self.client.post('/api/dashboard/courses/', {'title': 'New', 'price': '10'}, format='json')
+        self.assertEqual((r.status_code, r.json().get('is_active')), (201, True), r.content)

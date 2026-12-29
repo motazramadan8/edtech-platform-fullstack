@@ -13,7 +13,7 @@ import { Chip, SearchInput, Select, StaffTopBar, Table, TablePager, Tabs, type C
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
 import { usePermissions } from "@/lib/permissions";
-import { cn, formatDuration } from "@/lib/utils";
+import { cn, formatDurationV2 } from "@/lib/utils";
 import type { BehaviorEvent, BehaviorSession } from "@/types";
 import { ALL_TYPES, GROUPS, VIOLATIONS, describe, label, useBehavior } from "../useBehavior";
 
@@ -55,16 +55,16 @@ export function BehaviorV2() {
         </span>
       ),
     },
-    { key: "views", header: t("behavior.pageViews"), align: "end", cell: (s) => <span className="text-ui-ink-soft">{s.page_views} {t("behavior.views")}</span> },
+    { key: "views", header: t("behavior.pageViews"), cell: (s) => <span className="text-ui-ink-soft">{s.page_views} {t("behavior.views")}</span> },
     {
-      key: "idle", header: t("behavior.idleTime"), align: "end",
+      key: "idle", header: t("behavior.idleTime"),
       cell: (s) => (
         <Chip tone={s.total_idle_seconds > 300 ? "bad" : s.total_idle_seconds > 60 ? "warn" : "neutral"}>
-          <Clock size={11} aria-hidden="true" /> {formatDuration(s.total_idle_seconds)}
+          <Clock size={11} aria-hidden="true" /> {formatDurationV2(s.total_idle_seconds)}
         </Chip>
       ),
     },
-    { key: "status", header: t("behavior.status"), align: "end", cell: (s) => <Chip tone={s.ended_at ? "neutral" : "good"}>{s.ended_at ? t("behavior.ended") : t("behavior.active")}</Chip> },
+    { key: "status", header: t("behavior.status"), cell: (s) => <Chip tone={s.ended_at ? "neutral" : "good"}>{s.ended_at ? t("behavior.ended") : t("behavior.active")}</Chip> },
   ];
 
   const eventColumns: Column<BehaviorEvent>[] = [
@@ -82,7 +82,7 @@ export function BehaviorV2() {
         );
       },
     },
-    { key: "time", header: t("behaviorV2.time"), align: "end", cell: (ev) => <span className="whitespace-nowrap text-xs text-ui-ink-muted">{formatDate(ev.timestamp)}</span> },
+    { key: "time", header: t("behaviorV2.time"), cell: (ev) => <span className="whitespace-nowrap text-xs text-ui-ink-muted">{formatDate(ev.timestamp)}</span> },
   ];
 
   return (

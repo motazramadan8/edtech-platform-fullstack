@@ -10,6 +10,8 @@ import { QuestionImageField } from "./QuestionImageField";
 import { NO_IMAGE_CHANGE, type ImageChange } from "./imageChange";
 import { useState } from "react";
 
+vi.mock("@/pages/speaking/useSpeakingEnabled", () => ({ useSpeakingEnabled: () => false }));
+
 /* The question photo in the staff editors: choose, preview, remove, the type / size check, the API's own message, and
    read-only. A question without a photo change saves with exactly the one call it always made. Made-up data only. */
 const h = vi.hoisted(() => ({ saves: [] as { id?: number; body: unknown }[], fail: null as unknown, failImage: null as unknown }));

@@ -124,7 +124,21 @@ class Coverage:
         first_items = demo.Command._items(module_id=first_unit)
         all_items = demo.Command._items(course=course)
         main = self.users['student']
+        speaking_exam = demo.Command.tracked(Assessment, title=demo.SPEAKING_COURSE['exam'])
+        speaking_course = demo.Command.tracked(Course, title=demo.SPEAKING_COURSE['title'])
+        speaking_question = speaking_exam.assessment_questions.filter(
+            question__question_type='SPEAKING').first() if speaking_exam else None
+        ran_out = None   # the student whose speaking answer has no recording because the minutes ran out
+        if speaking_exam:
+            from courses.models import AssessmentAttempt
+            for a in AssessmentAttempt.objects.filter(assessment=speaking_exam, user_id__in=demo.demo_user_ids()):
+                if any(isinstance(r, dict) and (r.get('speaking') or {}).get('minutes_used_up') for r in a.answers or []):
+                    ran_out = a.user_id
         return {
+            'speaking_ran_out_student': ran_out or 0,
+            'speaking_course': speaking_course.pk if speaking_course else 0,
+            'speaking_assessment': speaking_exam.pk if speaking_exam else 0,
+            'speaking_question': speaking_question.question_id if speaking_question else 0,
             'course': course.pk,
             'module': unit,
             'lecture': next(o.pk for k, o in first_items if k == 'lecture'),
@@ -143,6 +157,11 @@ class Coverage:
         return client
 
     def run(self):
+        from django.test.utils import override_settings
+        with override_settings(SPEAKING_DEMO=True):   # the demo has no reviewer service: canned minutes (speaking/client.py)
+            return self._run()
+
+    def _run(self):
         clients = {role: self._client(u) for role, u in self.users.items()}
         for probe in PROBES:
             url = re.sub(r'\{(\w+)\}', lambda m: str(self.refs[m.group(1)]), probe.url)

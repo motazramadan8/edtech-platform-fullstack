@@ -5,8 +5,9 @@
  * browser's localStorage. The copy is keyed by the user, the course, the assessment and the server start
  * (its `started_at`, from POST …/start/). The server returns the same start while it is still open (SEC-3), so
  * after a reload or a return the page gets the same key back and restores the answers; a new start (after the
- * time and grace are over, or after a submit) has a new `started_at`, so old answers are never restored into it
- * and are dropped.
+ * time and grace are over, or after a submit) has a new `started_at`, so old answers are never restored into it.
+ * Old answers that were never submitted stay in this browser: a student whose page was closed when the time ran out
+ * must not lose them by starting again. Nothing sends or shows them yet.
  *
  * Only the student's own choices are kept (question ids, choice ids, typed text). Nothing secret: no token, no
  * correct answer, no question text. The copy is removed after a successful submit and on an explicit logout
@@ -17,6 +18,8 @@
 export interface DraftAnswer {
   selectedIds: number[]
   text: string
+  /** a Speaking answer: the recording the student chose */
+  recordingId?: number
 }
 
 export interface ExamDraft {
@@ -70,9 +73,9 @@ export function loadExamDraft(key: string): ExamDraft | null {
       for (const [qid, a] of Object.entries(answers as Record<string, unknown>)) {
         const id = Number(qid)
         if (!Number.isFinite(id) || !a || typeof a !== 'object') continue
-        const { selectedIds, text } = a as { selectedIds?: unknown; text?: unknown }
+        const { selectedIds, text, recordingId } = a as { selectedIds?: unknown; text?: unknown; recordingId?: unknown }
         if (!isIdList(selectedIds) || typeof text !== 'string') continue
-        out.answers[id] = { selectedIds, text }
+        out.answers[id] = { selectedIds, text, ...(typeof recordingId === 'number' && Number.isFinite(recordingId) ? { recordingId } : {}) }
       }
     }
     if (marked && typeof marked === 'object') {
@@ -95,11 +98,14 @@ export function removeExamDraft(key: string): void {
   try { localStorage.removeItem(key) } catch { /* storage unavailable */ }
 }
 
-/** Drop every saved draft of this user's exam except the one for the current start (old starts never return). */
+const isAnswered = (a: DraftAnswer) => a.selectedIds.length > 0 || a.text.trim() !== '' || a.recordingId !== undefined
+
+/** Drop this user's older drafts of the exam that hold no answer. One with answers was never submitted, so it is kept. */
 export function pruneExamDrafts(scope: DraftScope, keepKey: string): void {
   const prefix = scopePrefix(scope)
   for (const k of storageKeys()) {
-    if (k.startsWith(prefix) && k !== keepKey) removeExamDraft(k)
+    if (!k.startsWith(prefix) || k === keepKey) continue
+    if (!Object.values(loadExamDraft(k)?.answers ?? {}).some(isAnswered)) removeExamDraft(k)
   }
 }
 

@@ -1,0 +1,125 @@
+# VStream video hosting
+
+Status: PR-V1 (catalog, config, module row) and PR-V3 (tables, webhook, reconcile, staff reads) of `LMS_VSTREAM_DESIGN`. Nothing is visible to students yet.
+
+## What exists
+
+- Signed feature `vstream_video` (`backend/core/features.py`): OFF by default, `released=False` (so
+  `features_sign.py sign --all` never enables it), requires `lecture_studio`, `gated_since` empty. The control plane
+  switches it on per client in the signed file (`docs/FEATURES_SIGNING.md`). Its key is generated into
+  `features.gen.ts` of both apps (`scripts/flags.py gen`).
+- Module row `vstream_video` in `backend/core/modules.py` (gated per view with `requires_feature`).
+- App `backend/vstream/`: `factory.py` (`get_client()`), `POST /api/vstream/webhook/` (name
+  `vstream-webhook`, real handler since PR-V3). Tables: see below. No UI.
+- With the feature OFF the webhook answers 404 to everybody; the rest of the platform is unchanged.
+
+## Feature versus config
+
+The FEATURE says whether a client may use VStream; the CONFIG says whether this server has library credentials.
+Feature ON but config incomplete: the endpoints answer 503 `{code: 'not_configured'}`. Feature OFF: 404.
+
+## Environment (server `backend/.env`, all EMPTY by default, never in git or chat)
+
+| Name | Meaning |
+| --- | --- |
+| `VSTREAM_API_KEY` | library-scoped key (scopes videos:read, videos:write, playback:sign, analytics:read) |
+| `VSTREAM_LIBRARY_UUID` | the client's library |
+| `VSTREAM_SIGNING_KEY_ID` | signing key id (playback tokens) |
+| `VSTREAM_SIGNING_SECRET` | signing secret (playback tokens) |
+| `VSTREAM_WEBHOOK_SECRET` | `whsec_*` of the library (webhook verification) |
+| `VSTREAM_API_BASE` | optional API base override |
+
+`vstream.factory.get_client()` returns `None` unless the first five are all set (and the Real client, from PR-V2's `vstream/client.py`, when they are; until V2 merges it returns `None` always). `VSTREAM_MODE=demo` selects the Demo client, honoured only with DEBUG on and no `DEPLOY_CLIENT_SLUG`; empty by default. Secrets are never logged or
+serialised; the client object hides them from `repr`.
+
+## Provisioning (one library per client)
+
+1. The owner creates the library and its scoped key in the VStream dashboard (library settings: signed URLs on,
+   allowed domain, webhook URL `https://<client-api-host>/api/vstream/webhook/`, events video.ready/failed/uploaded/
+   deleted). Basic DRM (`aes128_signed`) by default.
+2. With that key, read `GET /libraries/{lib}/signing-credentials` once: signing key id, signing secret, webhook secret.
+3. The owner types the values into that client's server `.env` (rotation yearly, by the owner).
+4. The control plane signs `vstream_video` for that client.
+
+## Tables, webhook, reconcile (PR-V3)
+
+Four additive tables in app `vstream` (migration `0001_initial`, no `RunPython`, no change to an existing table):
+
+| Model | Purpose |
+| --- | --- |
+| `VStreamVideo` | one video: `uuid` (unique), `library_uuid`, `title`, `status` (`UPLOADING PROCESSING READY FAILED ABANDONED DELETED`), `pipeline_stage`, `progress`, `failed_reason`, `duration_seconds`, `size_bytes`, `renditions`, `thumbnail_url`, `drm_scheme`, `created_by`, `created_at`, `ready_at`, `last_event_at`, `last_synced_at`; index `(status, last_synced_at)` |
+| `VStreamWebhookEvent` | every verified delivery by unique `event_id` (`evt_*`): `event`, `video_uuid`, `library_uuid`, `created_at_remote`, `received_at`, `payload`, `result` (`applied duplicate ignored rejected`); no foreign key |
+| `VStreamPlaybackGrant` | who asked to play which video (used from PR-V5): `user`, `lecture`, `user_ref`, `lecture_ref`, `video_uuid`, `issued_at`, `expires_at`; no token text |
+| `VStreamUsageSnapshot` | one row per library and UTC day: `storage_bytes`, `bandwidth_bytes_day`, `views_day`, `play_seconds_total`, `videos_count`, `raw_json`, `fetched_at`; unique `(library_uuid, date)` |
+
+**Kept forever** (Supervisor 24 Dec 15:44): no purge, no TTL, no cascade. Every foreign key is `SET_NULL` (a deleted user or
+lecture nulls the link; `user_ref` / `lecture_ref` keep the ids), `Model.delete()` and `QuerySet.delete()` raise
+`vstream.models.KeptForever`, nothing in the code deletes these rows, ; the one exception is the LOCAL demo command `seed_demo --remove`, which raw-deletes only the demo library's rows (fixed demo library uuid; the command refuses production)).
+Any cleanup needs the Supervisor and the owner.
+
+`POST /api/vstream/webhook/` (name `vstream-webhook`): feature gate first (OFF = 404), no JWT, authorised only by
+`X-VStream-Signature` over the raw body (`vstream/signing.py`, 300 s window). Bad, missing, stale or future signature:
+401, nothing stored (a log line and a cache counter with the reason only). Valid signature: the event is stored by
+`event_id` and answered 200 `{ok, result}`: `applied`, `duplicate` (same id again: no effect), `ignored` (unknown video,
+`security.event`, unknown event) or `rejected` (a signed event of ANOTHER library, or no id: nothing changes; 2xx so
+VStream does not retry it). Throttle scope `vstream_webhook` (`THROTTLE_VSTREAM_WEBHOOK`, default 600/min).
+
+State machine (`vstream/services.py`, shared by the webhook and the reconcile task): `UPLOADING -> PROCESSING -> READY | FAILED`.
+`READY` is never downgraded (only `video.deleted` ends it), `DELETED` is final, `FAILED -> READY` is allowed (a reprocess),
+`FAILED -> PROCESSING` only from a status poll or a strictly newer event, `ABANDONED` can still become ready or failed.
+The webhook does not call VStream (answers inside the time limit); a wrong `FAILED` is corrected by a later `video.ready`.
+
+Reconcile and usage (`vstream/tasks.py`, Celery tasks `vstream.tasks.reconcile_videos` and `vstream.tasks.snapshot_usage`,
+checking the feature when they run, so OFF is a logged no-op): reconcile polls `get_status` for `UPLOADING|PROCESSING` videos older than 2 minutes, a 404
+marks the row `DELETED`, a 429 stops the run, a day-old `UPLOADING` row becomes `ABANDONED` (rows kept). The usage task stores one
+snapshot per day (idempotent upsert; the trend backfills missing days). **Scheduling:** this repository runs a Celery
+worker only (`docker/backend/entrypoint.sh`, role `worker`); there is no `celery beat` process and no beat schedule anywhere,
+so the tasks are not scheduled by themselves. Call them from whatever the server uses (a `celery beat` container with
+`reconcile_videos` every 5 minutes and `snapshot_usage` daily at 00:30 UTC, or a cron `celery -A project call ...`). Until
+then a lost webhook stays unrecovered. The feature gate makes both tasks no-ops while OFF.
+
+Staff reads (feature + dashboard access + `courses.view_lecture`, the lecture studio's rule): `GET /api/vstream/videos/`
+(`?status=`, `?search=`, paginated) and `GET /api/vstream/videos/<uuid>/`. Students and anonymous get 401/403; OFF is 404.
+
+Local demo: `seed_demo` adds four videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and
+webhook events (all under the demo library uuid). Probe `staff /studio · VStream videos` in
+`core/seed_coverage_map.py`; sign `vstream_video` (`features_dev sign --enable ...,lecture_studio,vstream_video`) to see it.
+
+## Staff upload (V4, server)
+
+All routes need the signed feature (OFF is 404), dashboard access, the lecture studio's write permission and the right to
+edit that lecture.
+
+- `POST /api/vstream/upload-session/` `{lecture_id, filename, size_bytes, sha256?}` -> `{video_uuid, tus_upload_url,
+  tus_metadata, expires}` and nothing else. MP4 / MOV / MKV / WEBM up to 4 GB. The browser uploads to VStream directly
+  (TUS); it never gets the library key and never sends the staff token there. A new session replaces an unfinished one
+  (kept as ABANDONED); while a video is processing the answer is 409 `processing`.
+- `GET /api/vstream/upload-status/<uuid>/` for polling; asks VStream at most every 30 s while the video is not final.
+- READY puts the video on its lecture ONCE per upload (`attached_at`): a repeated event never undoes a later staff change,
+  and only the lecture's latest upload counts (an older one never comes back).
+- `POST /api/vstream/videos/<uuid>/reprocess/` for a failed video. `DELETE /api/vstream/videos/<uuid>/` detaches it and
+  marks the row DELETED (kept; a lecture that plays something else by now keeps it); `?remote=1` also deletes the copy on VStream.
+- Refusals: `{code, detail}`. Optional storage warning: `VSTREAM_STORAGE_QUOTA_BYTES`, `VSTREAM_STORAGE_WARN_PERCENT`
+  (both 0 = off).
+- Local demo only: `/api/vstream/demo-tus/<uuid>/` stands in for VStream's upload server and keeps no bytes.
+
+Keep the feature OFF for clients until V5: students cannot play a VStream lecture yet.
+
+## Later PRs
+
+V2 client, fakes and signing; V3 models, webhook, reconcile, usage snapshots; V4 staff upload; V5 student playback;
+V6 tracking and library list; V7 usage screen; V8 release switch.
+
+### Studio screen (staff)
+
+With `vstream_video` on, the lecture studio (both layouts) shows `VStreamPanel` instead of the server upload. The browser
+sends the file straight to VStream (`dashboard/src/pages/studio/tusUpload.ts`: TUS 1.0.0, 10 MiB pieces, goes on after a
+dropped connection, never carries the staff token; https only, or the API's own origin for the local demo). Closing the
+page stops the upload; choosing the same file again in that browser within a day goes on with it (the upload URL is kept
+in `localStorage` and dropped with the last byte, when the video is removed, or after a day). After the last byte the screen says "processing", also after a reload. While the browser is offline it waits; a request that stands still for 60 s is dropped. The studio payload has `vstream` only while the feature is on: the
+latest upload and `playing`, the uuid the lecture plays now ("remove" removes that one).
+
+**Before the feature is turned on for a client:** the dashboard's Content-Security-Policy (`deploy/nginx/dashboard.conf`,
+`connect-src`) must allow VStream's upload host (`https://ingest.v-stream.net` in VStream's own examples; confirm it in the
+sandbox), and that host must allow the dashboard's origin (CORS) and expose `Upload-Offset`. Today the browser would block
+the upload. Student playback and the studio preview are PR-V5.

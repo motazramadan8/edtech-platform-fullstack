@@ -87,8 +87,8 @@ function AccuracyList<R extends AccuracyRow>({ rows, labelOf, empty }: { rows: R
       {rows.map((r) => {
         const name = labelOf(r);
         return (
-          <div key={name} className="grid grid-cols-[minmax(0,1fr)_140px_72px] items-center gap-3">
-            <span className="truncate text-[13px] text-ui-ink-soft" dir="auto" title={name}>{name}</span>
+          <div key={name} className="grid grid-cols-[minmax(0,1fr)_80px_72px] items-center gap-3 xl:grid-cols-[minmax(0,1fr)_140px_72px]">
+            <span className="text-[13px] [overflow-wrap:anywhere] max-xl:line-clamp-2 xl:truncate text-ui-ink-soft" dir="auto" title={name}>{name}</span>
             <Meter pct={r.pct} label={name} />
             <span className="text-end text-[13px] tabular-nums text-ui-ink">{Math.round(r.pct)}% <span className="text-[11px] text-ui-ink-muted">({r.questions})</span></span>
           </div>
@@ -114,10 +114,10 @@ function TrendChart({ points }: { points: { title: string; submitted_at: string;
           <text x={P.l - 8} y={y(v) + 3} textAnchor="end" fontSize={10} className="fill-ui-ink-muted">{v}%</text>
         </g>
       ))}
-      <path d={d} fill="none" className="stroke-ui-primary" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+      <path d={d} fill="none" className="stroke-ui-chart-primary" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
       {points.map((p, i) => (
         <g key={i}>
-          <circle cx={x(i)} cy={y(p.pct)} r={4} className="fill-ui-primary stroke-ui-card" strokeWidth={2} />
+          <circle cx={x(i)} cy={y(p.pct)} r={4} className="fill-ui-chart-primary stroke-ui-card" strokeWidth={2} />
           <circle cx={x(i)} cy={y(p.pct)} r={12} fill="transparent">
             <title>{`${p.title} — ${Math.round(p.pct)}% · ${formatDate(p.submitted_at, false)}`}</title>
           </circle>
@@ -258,7 +258,7 @@ function ExamsTab({ p }: { p: StudentProfile }) {
     ) },
     { key: "grade", header: t("studentProfile.grade"), cell: (a) => <Pct pct={a.grade_pct} /> },
     { key: "review", header: t("studentProfile.reviewStatus"), cell: (a) => <Review status={a.review_status} /> },
-    { key: "open", header: <span className="sr-only">{t("students.actions")}</span>, align: "end", cell: (a) => canReview ? (
+    { key: "open", header: <span className="sr-only">{t("students.actions")}</span>, cell: (a) => canReview ? (
       <WriteAction when={a.review_status === "PENDING" && !!p.permissions.grade}><Link to={`/exams/review/${p.user_id}?attempt=${a.id}`} className={cn("text-[13px] text-ui-primary-ink underline-offset-2 hover:underline", FOCUS)}>
         {a.review_status === "PENDING" && p.permissions.grade ? t("studentProfile.grade_action") : t("studentProfile.viewAnswers")}
       </Link></WriteAction>
@@ -323,8 +323,8 @@ function ActivityTab({ p }: { p: StudentProfile }) {
   const columns: Column<Session>[] = [
     { key: "started", header: t("studentProfile.started"), cell: (s) => formatDate(s.started_at) },
     { key: "duration", header: t("studentProfile.duration"), cell: (s) => (s.duration_minutes === null ? t("studentProfile.ongoing") : `${s.duration_minutes} ${min}`) },
-    { key: "pages", header: t("studentProfile.pagesViewed"), align: "end", cell: (s) => s.page_views },
-    { key: "idle", header: t("studentProfile.idle"), align: "end", cell: (s) => `${Math.round(s.total_idle_seconds / 60)} ${min}` },
+    { key: "pages", header: t("studentProfile.pagesViewed"), cell: (s) => s.page_views },
+    { key: "idle", header: t("studentProfile.idle"), cell: (s) => `${Math.round(s.total_idle_seconds / 60)} ${min}` },
   ];
   return (
     <div className="flex flex-col gap-4">
@@ -341,7 +341,7 @@ function ActivityTab({ p }: { p: StudentProfile }) {
           {a.weekly_activity.map((d) => (
             <div key={d.date} title={t("studentProfile.dayTooltip", { sessions: d.sessions, views: d.page_views })} className="text-center">
               <div className="flex h-[70px] items-end justify-center border-b border-ui-line">
-                <div className="w-[18px] rounded-t bg-ui-primary" style={{ height: `${(d.sessions / max) * 100}%`, minHeight: d.sessions ? 4 : 0 }} />
+                <div className="w-[18px] rounded-t bg-ui-chart-primary" style={{ height: `${(d.sessions / max) * 100}%`, minHeight: d.sessions ? 4 : 0 }} />
               </div>
               <div className={cn("mt-1.5 text-xs font-semibold", d.sessions ? "text-ui-ink" : "text-ui-ink-muted")}>{d.sessions}</div>
               <div className="text-[11px] text-ui-ink-muted">{formatDate(d.date, false, false)}</div>

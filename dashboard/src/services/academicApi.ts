@@ -1,5 +1,6 @@
 import { baseApi } from "./baseApi";
 import type { PaginatedResponse } from "@/types";
+import type { SpeakingReview } from "./speakingApi";
 
 /* ── Types (mirror backend dashboard_api/academic_views.py) ───────────── */
 export type ReviewStatus = "AUTO" | "PENDING" | "REVIEWED";
@@ -43,6 +44,8 @@ export interface AttemptSummary {
   reviewed_by_name: string | null;
   /** §12: the server marked the submission late (after the time limit + grace). */
   submitted_late?: boolean;
+  /** why it is late: after the time limit, or handed in with no start on record (the time taken is unknown) */
+  late_reason?: 'time' | 'no_start' | null;
 }
 
 export interface AnswerRecord {
@@ -61,6 +64,8 @@ export interface AnswerRecord {
   feedback: string;
   needs_review: boolean;
   outcome: Outcome;
+  /** a SPEAKING answer's review payload (ai_speaking): audio, transcript, points per criterion, AI evaluation */
+  speaking?: SpeakingReview;
 }
 
 export interface AttemptDetail extends AttemptSummary {
@@ -73,7 +78,7 @@ export interface AttemptDetail extends AttemptSummary {
 
 export interface GradePayload {
   id: number;
-  answers: { question_id: number; marks_awarded: string; feedback: string }[];
+  answers: { question_id: number; marks_awarded: string; feedback: string; criteria_points?: Record<string, string>; speaking_decision?: "remove_from_total" | "zero" }[];
   feedback: string;
   finalize: boolean;
 }

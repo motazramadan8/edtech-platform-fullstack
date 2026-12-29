@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'core',
     'interactive',
     'speaking',
+    'vstream',
     'accounts',
     'students',
     'settings_app',
@@ -195,6 +196,8 @@ REST_FRAMEWORK = {
         'student_password_reset_student': config('THROTTLE_STUDENT_PASSWORD_RESET_STUDENT', default='5/hour'),
         'tracking': config('THROTTLE_TRACKING', default='120/min'),
         'media_sign': config('THROTTLE_MEDIA', default='300/min'),
+        # VStream webhook deliveries (signature-gated; the limit only caps a flood, VStream bursts are far below).
+        'vstream_webhook': config('THROTTLE_VSTREAM_WEBHOOK', default='600/min'),
         # In-video question answers per student (interactive.throttling.CheckpointAnswerThrottle).
         'checkpoint_answer': config('THROTTLE_CHECKPOINT_ANSWER', default='30/min'),
     },
@@ -295,6 +298,36 @@ AI_SPEAKING = {
     'API_KEY': config('AISR_API_KEY', default=''),
     'TIMEOUT': config('AISR_TIMEOUT', default=8, cast=int),
 }
+
+# LOCAL DEMO ONLY (docs/LOCAL_DEMO_DATA.md): serve canned reviewer data (minutes, packs, extra-minute requests, a tone as the
+# audio) instead of calling the service. Off unless SPEAKING_DEMO=1; also needs DEBUG and is never used on a deployed stack
+# (speaking/client.py demo_mode). Only the signed feature `ai_speaking` makes any speaking endpoint answer at all.
+SPEAKING_DEMO = config('SPEAKING_DEMO', default=False, cast=bool)
+
+# VStream video hosting (vstream/client.py, docs/VSTREAM_VIDEO.md). Used only while the signed feature `vstream_video` is
+# on. One library per client; every value is EMPTY by default and comes from this server's .env (never from git).
+# Any empty required value = not configured: get_client() returns None and the endpoints answer 503.
+VSTREAM = {
+    'API_KEY': config('VSTREAM_API_KEY', default=''),
+    'LIBRARY_UUID': config('VSTREAM_LIBRARY_UUID', default=''),
+    'SIGNING_KEY_ID': config('VSTREAM_SIGNING_KEY_ID', default=''),
+    'SIGNING_SECRET': config('VSTREAM_SIGNING_SECRET', default=''),
+    'WEBHOOK_SECRET': config('VSTREAM_WEBHOOK_SECRET', default=''),
+    'API_BASE': config('VSTREAM_API_BASE', default=''),
+    # Storage warning in the studio (design: quota is not in the VStream panel yet): both OFF (0) by default. With a quota in
+    # bytes and a percentage (e.g. 80) the upload status route reports `storage_warning` once the latest usage snapshot
+    # reaches it. A warning only: it never blocks an upload.
+    'STORAGE_QUOTA_BYTES': config('VSTREAM_STORAGE_QUOTA_BYTES', default=0, cast=int),
+    'STORAGE_WARN_PERCENT': config('VSTREAM_STORAGE_WARN_PERCENT', default=0, cast=int),
+}
+# LOCAL DEMO ONLY: 'demo' serves a fake VStream with no network. Honoured only with DEBUG on and no DEPLOY_CLIENT_SLUG
+# (vstream.client.demo_mode); empty (default) = off.
+VSTREAM_MODE = config('VSTREAM_MODE', default='')
+if DEBUG and VSTREAM_MODE == 'demo':
+    # the demo's stub TUS endpoint is called cross-origin by the dashboard dev server: let its preflight carry the TUS headers
+    from corsheaders.defaults import default_headers
+    CORS_ALLOW_HEADERS = (*default_headers, 'tus-resumable', 'upload-offset', 'upload-length')
+    CORS_EXPOSE_HEADERS = ['Upload-Offset', 'Upload-Length', 'Tus-Resumable']
 
 # ── Uploads ─────────────────────────────────────────────────────────────────
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024

@@ -9,6 +9,7 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { BRAND } from "@client/brand";
 import { usePermissions } from "@/lib/permissions";
 import type { Area } from "@/lib/access";
+import { SupportedByKhatwa } from "@/components/layout/SupportedByKhatwa";
 import { useClientConfigQuery } from "@/services/configApi";
 import { isFlagOn, type FlagName } from "@/lib/flags";
 import { useFeatureOff, type FeatureKey } from "@/lib/features";
@@ -151,6 +152,8 @@ export function Sidebar() {
           <LogOut size={14} />
           <span>{t("sidebar.signOut")}</span>
         </button>
+        {/* no wrapper: with the signature off nothing may stay here (its margin moved the foot up) */}
+        <SupportedByKhatwa className="mt-[8px] justify-center text-[color:var(--text-500)]" />
       </div>
     </aside>
   );

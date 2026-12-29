@@ -13,7 +13,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.feature_entitlements import is_feature_enabled, module_fields, module_on
-from courses.grading import attempt_grade, family_attempt_summary, family_records, summarize
+from courses.grading import (
+    attempt_grade, effective_records, family_attempt_summary, family_records, graded_by_ai, summarize,
+)
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt
 from project.pagination import OptionalPagination
@@ -56,7 +58,8 @@ def results_overview(user, *, limit=200):
         'avg_pct': round(sum(grades) / len(grades), 1) if grades else None,
         'best_pct': max(grades) if grades else None,
         'pending_reviews': sum(1 for a in attempts if a.review_status == AssessmentAttempt.REVIEW_PENDING),
-        'graded_by_teacher': sum(1 for a in attempts if a.review_status == AssessmentAttempt.REVIEW_REVIEWED),
+        'graded_by_teacher': sum(1 for a in attempts if a.review_status == AssessmentAttempt.REVIEW_REVIEWED
+                                 and not graded_by_ai(a)),
         'trend': [{'title': a.assessment.title, 'submitted_at': a.submitted_at, 'pct': g}
                   for a, g in reversed(list(zip(attempts[:20], grades[:20])))],
         'strengths': insights['strengths'],
@@ -89,10 +92,12 @@ class MyResultDetailView(APIView):
 
     def get(self, request, pk):
         attempt = get_object_or_404(
-            AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by')
+            AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by', 'start')
             .prefetch_related('answer_reviews'), pk=pk, user=request.user)
+        # The totals come from the whole attempt, also when its questions are withheld (records is then empty).
         records = family_records(attempt)
-        return Response({**family_attempt_summary(attempt), 'records': records, 'summary': summarize(records)})
+        return Response({**family_attempt_summary(attempt), 'records': records,
+                         'summary': summarize(records or effective_records(attempt))})
 
 
 class MyNotesView(APIView):
@@ -114,6 +119,8 @@ def home_extras(user, courses, monday):
 
     - first_name: for the greeting.
     - continue_lecture: the lecture opened last, in a course the student can still open, still in that course.
+    - continue_course_id: the course the home names next to it: that lecture's, else the open course used last. Never an
+      expired one: `courses` still lists those (their progress is kept), and the home must not say "continue" to them.
     - todo: up to TODO_LIMIT exams / quizzes of those courses the student has not attempted yet, the most
       recently opened course first ("المطلوب منك"; due dates come with the assessment rules, plan PR 7).
     - study_minutes_week: minutes of the study sessions that started this week (Monday, local time).
@@ -139,13 +146,23 @@ def home_extras(user, courses, monday):
     titles = {c['course_id']: c['title'] for c in courses}
     reach = tree.reachable_many(open_ids)
 
+    from courses.locks import locked_map
+    lock_cache = {}   # one locked_map per course, only for courses a candidate row belongs to ({} while locks are off)
+
     continue_lecture = None
     for row in (LectureProgress.objects.filter(user=user, course_id__in=open_ids)
                 .select_related('lecture').order_by('-last_opened_at')[:20]):
+        if row.course_id not in lock_cache:
+            lock_cache[row.course_id] = locked_map(user, row.course_id)
+        if ('lecture', row.lecture_id) in lock_cache[row.course_id]:
+            continue   # locked behind an exam for this student: offer the next most recent one instead
         if row.lecture_id in reach[row.course_id].lectures:
             continue_lecture = {'course_id': row.course_id, 'course_title': titles.get(row.course_id, ''),
                                 'lecture_id': row.lecture_id, 'title': row.lecture.title}
             break
+
+    used = [c for c in courses if c['course_id'] in allowed and c['last_accessed']]
+    last_open = max(used, key=lambda c: c['last_accessed'])['course_id'] if used else None
 
     def todo_items():
         attempted = set(AssessmentAttempt.objects.filter(user=user).values_list('assessment_id', flat=True))
@@ -178,6 +195,7 @@ def home_extras(user, courses, monday):
     return {
         'first_name': first_name,
         'continue_lecture': continue_lecture,
+        'continue_course_id': continue_lecture['course_id'] if continue_lecture else last_open,
         **module_fields('exams', todo=todo_items),  # exams and quizzes: left out while the exams module is OFF
         # behaviour sessions: left out while student_tracking (key and behavior_tracking flag) is OFF
         **module_fields('student_tracking', study_minutes_week=study_minutes_week),
@@ -188,6 +206,7 @@ def next_lesson(user, course_progress):
     """The first lecture, in course order, that the student has not completed: in the course used most recently
     first, then the other courses in course_progress order. None when everything is done."""
     from courses import tree
+    from courses.locks import locked_map
     from courses.models import Course, LectureProgress
     rows = list(LectureProgress.objects.filter(user=user))
     done = {(r.course_id, r.lecture_id) for r in rows if r.completed_at}
@@ -204,11 +223,12 @@ def next_lesson(user, course_progress):
     ordered = recent + [i for i in ids if i not in last_used]
     courses = Course.objects.in_bulk(ordered)
 
-    def first_open(nodes, course_id):
+    def first_open(nodes, course_id, locks):
         for node in nodes:
-            if node['kind'] == 'lecture' and (course_id, node['obj'].pk) not in done:
+            if (node['kind'] == 'lecture' and (course_id, node['obj'].pk) not in done
+                    and ('lecture', node['obj'].pk) not in locks):   # a lecture locked for this student is skipped
                 return node['obj']
-            found = first_open(node['children'], course_id)
+            found = first_open(node['children'], course_id, locks)
             if found is not None:
                 return found
         return None
@@ -217,7 +237,7 @@ def next_lesson(user, course_progress):
         course = courses.get(course_id)
         if course is None:
             continue
-        lecture = first_open(tree.load_tree(course=course), course.pk)
+        lecture = first_open(tree.load_tree(course=course), course.pk, locked_map(user, course.pk))
         if lecture is not None:
             row = next((r for r in rows if r.course_id == course.pk and r.lecture_id == lecture.pk), None)
             return {'course_id': course.pk, 'course_title': course.title, 'lecture_id': lecture.pk,

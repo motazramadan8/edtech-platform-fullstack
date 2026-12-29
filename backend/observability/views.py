@@ -86,6 +86,25 @@ def internal_sales_events(request):
 
 
 @csrf_exempt
+def internal_sales_totals(request):
+    """GET ?period=YYYY-MM: the Django-owned fields of the signed `edtech-sales-totals/1` payload (payments/
+    sales_totals.py). Same controls as /internal/sales-events/; a bad period is a 400 only AFTER the secret passed."""
+    if not authorized(request):
+        raise Http404
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    from payments import sales_totals
+
+    try:
+        data = sales_totals.collect(request.GET.get('period', ''))
+    except sales_totals.BadPeriod:
+        return JsonResponse({'code': 'bad_period'}, status=400)
+    response = JsonResponse(data)
+    add_never_cache_headers(response)
+    return response
+
+
+@csrf_exempt
 def internal_sales_events_ack(request):
     """POST {"event_ids": [uuid, ...]}: the panel accepted these events; marks them delivered (once: an ack of an
     already delivered or unknown id changes nothing). The rows are never deleted."""

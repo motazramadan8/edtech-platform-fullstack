@@ -24,6 +24,7 @@ import { PreviewQuestion } from "../PreviewQuestion";
 import { QuestionEditor } from "../QuestionEditor";
 import { StudioPlayer } from "../StudioPlayer";
 import { UploadPanel } from "../UploadPanel";
+import { VStreamPanel } from "../VStreamPanel";
 import { fmtTime } from "../time";
 import { useStudioSession } from "../useStudioSession";
 import { QuestionCard } from "./QuestionCard";
@@ -177,6 +178,7 @@ type Selection = { kind: "chapters" } | { kind: "question"; id: number } | null;
 
 function StudioV2({ lectureId }: { lectureId: number }) {
   const chaptersOn = useFeature("lecture_chapters");
+  const vstreamOn = useFeature("vstream_video");
   const questionsOn = useFeature("interactive_questions");
   const {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
@@ -263,7 +265,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
       <h2 className="font-ui-display text-[15px] font-semibold">{lecture.has_video ? t("studio.replaceVideoTitle") : t("studio.uploadTitle")}</h2>
       {lecture.video_source === "EXTERNAL" && <p className="text-xs text-ui-ink-muted">{t("studio.externalNote")}</p>}
       {lecture.preview?.kind === "vimeo" && <p role="note" data-testid="studio-vimeo-retired" className="text-xs text-ui-warn">{t("studio.vimeoRetiredNote")}</p>}
-      <UploadPanel lectureId={lectureId} replacing={lecture.has_video} onUploaded={() => refetch()} />
+      {vstreamOn ? <VStreamPanel key={lectureId} lecture={lecture} onChanged={() => refetch()} /> : <UploadPanel lectureId={lectureId} replacing={lecture.has_video} onUploaded={() => refetch()} />}
     </div>
   ) : activeTab === "content" && selected ? (
     <QuestionInspector checkpoint={selected} canEdit={canEdit} onEdit={() => setEditing(selected)} onRemove={() => removeQuestion(selected)}
@@ -336,8 +338,8 @@ function StudioV2({ lectureId }: { lectureId: number }) {
                 {card && <QuestionCard checkpoint={card} />}
               </>
             ) : (
-              <div className="flex aspect-video items-center justify-center gap-2 rounded-2xl border border-dashed border-ui-line-strong bg-ui-card text-[13px] text-ui-ink-muted">
-                {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t("studio.noVideoYet")}
+              <div className="flex aspect-video items-center justify-center gap-2 rounded-2xl border border-dashed border-ui-line-strong bg-ui-card px-4 text-center text-[13px] text-ui-ink-muted">
+                {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t(lecture.video_source === "VSTREAM" ? "studio.vstream.noPreview" : vstreamOn ? "studio.vstream.noVideo" : "studio.noVideoYet")}
               </div>
             )}
           </div>

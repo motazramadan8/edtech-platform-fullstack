@@ -16,6 +16,7 @@ Permissions (all enforced here, the dashboard UI only hides what the user can't 
 from collections import defaultdict
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Count, Max, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -167,13 +168,15 @@ class AttemptListSerializer(serializers.ModelSerializer):
     pending_count = serializers.SerializerMethodField()
     # SEC-3 §12: the server marked the submission late (after the time limit + grace). Read-only, staff only.
     submitted_late = serializers.SerializerMethodField()
+    # Why: 'time' (after the limit) or 'no_start' (handed in with no start on record: the time taken is unknown); null: on time.
+    late_reason = serializers.SerializerMethodField()
 
     class Meta:
         model = AssessmentAttempt
         fields = ['id', 'user', 'assessment', 'assessment_title', 'assessment_type', 'course', 'course_title',
                   'score', 'total_scoreable', 'score_pct', 'marks_awarded', 'gradable_marks', 'total_marks',
                   'final_marks', 'final_pct', 'grade_pct', 'review_status', 'pending_count',
-                  'duration_seconds', 'submitted_at', 'reviewed_at', 'reviewed_by_name', 'submitted_late']
+                  'duration_seconds', 'submitted_at', 'reviewed_at', 'reviewed_by_name', 'submitted_late', 'late_reason']
 
     def get_reviewed_by_name(self, obj):
         u = obj.reviewed_by
@@ -184,6 +187,11 @@ class AttemptListSerializer(serializers.ModelSerializer):
             return bool(obj.start.submitted_late)
         except AssessmentStart.DoesNotExist:   # submitted without a start record (before SEC-3, or no time limit)
             return False
+
+    def get_late_reason(self, obj):
+        if not self.get_submitted_late(obj):
+            return None
+        return 'no_start' if obj.start.made_at_submit else 'time'
 
     def get_grade_pct(self, obj):
         return attempt_grade(obj)
@@ -254,8 +262,17 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
         data = request.data
         if is_feature_enabled('ai_speaking') and isinstance(data, dict) and isinstance(data.get('answers'), list):
             from speaking import services as speaking
-            data = {**data, 'answers': speaking.apply_override(attempt, data['answers'])}   # per-criterion points
-        attempt, records, summary = apply_review(attempt, request.user, data)
+            with transaction.atomic():   # a decision and the review that follows it are saved together
+                # the attempt first, then its recordings: the order in which arriving results lock them (speaking._store)
+                AssessmentAttempt.objects.select_for_update().filter(pk=attempt.pk).first()
+                answers = speaking.apply_decisions(attempt, data['answers'], by=request.user)   # out-of-minutes decision, else 400
+                data = {**data, 'answers': speaking.apply_override(attempt, answers)}   # per-criterion points
+                attempt, records, summary = apply_review(attempt, request.user, data)
+        else:
+            if isinstance(data, dict) and isinstance(data.get('answers'), list) and any(
+                    isinstance(i, dict) and 'speaking_decision' in i for i in data['answers']):
+                raise ValidationError({'answers': 'قرار النطق غير متاح: الميزة غير مفعّلة.'})   # never ignored silently
+            attempt, records, summary = apply_review(attempt, request.user, data)
         attempt = self.get_queryset().get(pk=attempt.pk)
         return Response(self._detail(attempt, records, summary))
 
@@ -571,7 +588,7 @@ class StudentActionView(APIView):
                         raise ValidationError({'course': 'الطالب مشترك بالفعل في هذا الكورس.'})
                     if course.access_closed():
                         raise ValidationError({'course': 'انتهى موعد الاشتراك في هذا الكورس. حدّد تاريخ انتهاء جديداً أولاً.'})
-                    enrollment.renew()    # expired: granting again = a new period from today
+                    enrollment.renew(source='ADMIN')    # expired: granting again = a new period from today
                 log_event('enrollment_granted', request, user=student, by=request.user.pk, course=course.pk)
             else:
                 deleted, _ = Enrollment.objects.filter(user=student, course=course).delete()

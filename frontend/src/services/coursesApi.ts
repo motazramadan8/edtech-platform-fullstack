@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi";
+import { isRefusal } from "@/lib/submitRetry";
 import { resultsApi } from "./resultsApi";
 import type {
   Course,
@@ -12,6 +13,7 @@ import type {
   Assessment,
   AssessmentAttemptResult,
   PaginatedResponse,
+  Question,
 } from "@/types/api";
 
 export const coursesApi = baseApi.injectEndpoints({
@@ -82,6 +84,28 @@ export const coursesApi = baseApi.injectEndpoints({
         dispatch(resultsApi.util.invalidateTags(["MyResults"]));
       },
     }),
+    // The player's watch beat (components/video/watchProgress.ts). `keepalive`: the last one outlives the page. The answer
+    // updates the open lecture; the outline and the home overview only when the lesson completed or playback stopped.
+    sendWatchBeat: builder.mutation<LectureProgressState, { courseId: number; lectureId: number; position: number; parts: [number, number][]; last: boolean }>({
+      query: ({ courseId, lectureId, position, parts }) => ({
+        url: `/api/courses/${courseId}/lectures/${lectureId}/progress/`,
+        method: "POST",
+        body: { position, segments: parts },
+        keepalive: true,
+      }),
+      async onQueryStarted({ courseId, lectureId, last }, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({ data: null }));
+        if (!data) return; // a lost beat is not an error for the student: the next one carries the position
+        dispatch(coursesApi.util.updateQueryData("getLecture", { courseId, lectureId }, (draft) => { draft.progress = data; }));
+        if (data.completed) {
+          dispatch(coursesApi.util.updateQueryData("getCourseTree", courseId, (draft) => {
+            const done = draft.completed_lecture_ids;
+            if (done && !done.includes(lectureId)) draft.completed_lecture_ids = [...done, lectureId].sort((a, b) => a - b);
+          }));
+        }
+        if (last) dispatch(resultsApi.util.invalidateTags(["MyResults"]));
+      },
+    }),
     // Fresh signed video URLs for an open lecture (the player renews them before they expire; nothing cached).
     getLecturePlayback: builder.query<{ video: LectureVideo }, { courseId: number; lectureId: number }>({
       query: ({ courseId, lectureId }) =>
@@ -105,7 +129,8 @@ export const coursesApi = baseApi.injectEndpoints({
     }),
     // Server record of when the student starts (the server enforces the time limit from it). Idempotent.
     startAssessment: builder.mutation<
-      { started_at: string; deadline: string | null; time_limit: number | null; server_now?: string },
+      /** questions: only a timed exam's, whose questions are sent with the start and not before */
+      { started_at: string; deadline: string | null; time_limit: number | null; server_now?: string; questions?: Question[] },
       { courseId: number; assessmentId: number }
     >({
       query: ({ courseId, assessmentId }) => ({
@@ -120,6 +145,10 @@ export const coursesApi = baseApi.injectEndpoints({
         assessmentId: number
         duration_seconds: number
         answers: Record<number, { selected_choice_ids: number[]; text_answer: string }>
+        /** the server's started_at of this sitting: lets the server recognise a repeat of the same submit */
+        started_at?: string
+        /** the page's own name for this sitting (lib/sittingKey.ts): the same, also when the start was never confirmed */
+        sitting_key?: string
       }
     >({
       query: ({ courseId, assessmentId, ...body }) => ({
@@ -128,7 +157,9 @@ export const coursesApi = baseApi.injectEndpoints({
         body,
       }),
       // a submitted attempt changes this exam's last result / attempts left and the course outline's done mark
-      invalidatesTags: (_r, _e, { courseId, assessmentId }) => [
+      // (one that did not get through changed nothing: no extra reads while the server is in trouble. A refusal does read
+      // again: the exam was perhaps handed in from another tab)
+      invalidatesTags: (_r, error, { courseId, assessmentId }) => error && !isRefusal(error) ? [] : [
         { type: 'Assessment', id: `${courseId}-${assessmentId}` },
         { type: 'CourseModule', id: courseId },
       ],
@@ -145,7 +176,7 @@ export const {
   useGetDocumentQuery,
   useGetLectureQuery,
   useLazyGetLecturePlaybackQuery,
-  useSetLectureDoneMutation,
+  useSetLectureDoneMutation, useSendWatchBeatMutation,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,
   useStartAssessmentMutation,

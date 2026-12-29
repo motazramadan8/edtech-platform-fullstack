@@ -26,6 +26,7 @@ const AssessmentPage = lazy(() => import("@/pages/dashboard/AssessmentPage"));
 const CartPage = lazy(() => import("@/pages/dashboard/CartPage"));
 const CheckoutPage = lazy(() => import("@/pages/dashboard/CheckoutPage"));
 const OrdersPage = lazy(() => import("@/pages/dashboard/OrdersPage"));
+const MyUsagePage = lazy(() => import("@/pages/dashboard/MyUsagePage"));
 const AccountPage = lazy(() => import("@/pages/dashboard/AccountPage"));
 const ResultsPage = lazy(() => import("@/pages/dashboard/ResultsPage"));
 const ParentDashboard = lazy(() => import("@/pages/dashboard/ParentDashboard"));
@@ -163,6 +164,17 @@ export default function Router() {
             <AuthGuard>
               <FeatureRoute feature="online_sales">
                 <OrdersPage />
+              </FeatureRoute>
+            </AuthGuard>
+          }
+        />
+
+        <Route
+          path="/my-usage"
+          element={
+            <AuthGuard>
+              <FeatureRoute feature="ai_speaking">
+                <MyUsagePage />
               </FeatureRoute>
             </AuthGuard>
           }

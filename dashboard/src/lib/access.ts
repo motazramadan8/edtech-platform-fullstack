@@ -34,6 +34,8 @@ export const AREAS = {
     anyOf: ["students.view_generalsecondarystudent", "students.view_igstudent", "students.view_adultlearner",
       "courses.view_assessmentattempt", "students.view_studentnote"],
   },
+  /** AI Speaking Reviewer minutes page (ai_speaking): reading needs the course view permission, writing courses.change_course. */
+  speaking: { anyOf: ["courses.view_course"] },
   orders: { anyOf: ["payments.view_order"] },
   staff: { manageStaff: true },
   reports: {

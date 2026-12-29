@@ -8,6 +8,8 @@ export const FEATURE_KEYS = [
   'lecture_chapters',
   /** AI review of a student's recorded speaking answer. */
   'ai_speaking',
+  /** Videos hosted on VStream: upload from the studio, protected per-student playback. */
+  'vstream_video',
   /** Online card / wallet payment at checkout through a payment gateway. */
   'payment_gateway',
   /** The platform is suspended: students see a notice instead of their content. */

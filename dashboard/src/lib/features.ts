@@ -38,11 +38,13 @@ export function useFeature(key: FeatureKey): boolean {
 }
 
 /** For menus: `isOff(key)` is true only once the server answered without `key` (a menu entry never flickers out and
- *  back while the list loads). Entries with no key are core: never off. */
-export function useFeatureOff(): (key?: FeatureKey) => boolean {
+ *  back while the list loads). Entries with no key are core: never off. `isOff(key, true)` (a feature that is off by
+ *  default) is also true while the list loads. */
+export function useFeatureOff(): (key?: FeatureKey, untilOn?: boolean) => boolean {
   const { data, isLoading } = useFeaturesQuery();
   const on = enabledFeatures(data);
-  return (key) => !!key && !isLoading && !on.has(key);
+  // untilOn: a feature that is OFF by default (ai_speaking) is hidden until the server lists it, so a client without it never sees its entry
+  return (key, untilOn) => !!key && (untilOn || !isLoading) && !on.has(key);
 }
 
 /** §2.3 (docs/design/all-modules-behind-flags.md): a module with a server sub-switch flag counts as ON only when its

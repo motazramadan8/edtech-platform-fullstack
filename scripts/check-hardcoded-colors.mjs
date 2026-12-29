@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * White-label regression guard for the student app (frontend/src).
+ * White-label regression guard for the student app (frontend/src) and the staff app (dashboard/src).
  *
- * Every colour must come from a brand-overridable variable (see frontend/src/index.css and
- * clients/<slug>/brand.ts colors.theme). This check FAILS on:
+ * Every colour must come from a variable, not a literal: in the student app a brand-overridable one (see
+ * frontend/src/index.css and clients/<slug>/brand.ts colors.theme), in the staff app the redesign tokens (ui-*
+ * utilities, dashboard/src/styles/tokens.css). This check FAILS on:
  *   - hex / rgb() / rgba() / hsl() / hsla() literals in .ts/.tsx, and in .css outside custom-property
  *     declarations (`--x: …`) and outside `color-check: allow-start` … `color-check: allow-end` regions;
  *   - the fixed Captain English palette classes (chosen-blue, concrete-white, maya) in new code;
@@ -19,7 +20,8 @@ import { fileURLToPath } from "node:url";
 import { ALLOWLIST } from "./hardcoded-colors.allowlist.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = join(REPO, "frontend/src");
+const APPS = ["frontend/src", "dashboard/src"];
+const files = APPS.flatMap((app) => [...walk(join(REPO, app))]);
 const PFX = "(?:bg|text|border|from|to|via|ring|fill|stroke|shadow|outline|divide|placeholder|decoration|caret|accent)";
 const RULES = {
   literal: /(?<![&\w])#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(\s*[\d.]/g,
@@ -48,7 +50,7 @@ function cssSkippable(lines) {
 }
 
 const found = new Map(); // file -> {rule: [{line, text}]}
-for (const file of walk(SRC)) {
+for (const file of files) {
   const rel = relative(REPO, file);
   const lines = readFileSync(file, "utf8").split("\n");
   const skip = file.endsWith(".css") ? cssSkippable(lines) : new Set();
@@ -83,7 +85,8 @@ if (process.argv.includes("--list")) {
 }
 if (failures.length) {
   console.error("✖ Hard-coded colours found. Use a brand-overridable variable instead (frontend/src/index.css,");
-  console.error("  clients/<slug>/brand.ts colors.theme). Status colours red/emerald/green/amber are allowed.\n");
+  console.error("  clients/<slug>/brand.ts colors.theme); in dashboard/src use the ui-* tokens (dashboard/src/styles/tokens.css).");
+  console.error("  Status colours red/emerald/green/amber are allowed.\n");
   for (const f of failures) {
     if (f.msg) { console.error(`  ${f.rel}: ${f.msg}`); continue; }
     console.error(`  ${f.rel}: ${f.rule} ${f.hits.length} (allowed ${f.max})`);
@@ -91,5 +94,4 @@ if (failures.length) {
   }
   process.exit(1);
 }
-const scanned = [...walk(SRC)].length;
-console.log(`✓ No new hard-coded colours (${scanned} files in frontend/src, ${ALLOWLIST.length} allowlist entries).`);
+console.log(`✓ No new hard-coded colours (${files.length} files in ${APPS.join(" and ")}, ${ALLOWLIST.length} allowlist entries).`);

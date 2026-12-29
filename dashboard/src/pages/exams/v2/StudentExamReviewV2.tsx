@@ -30,12 +30,16 @@ import {
 } from "@/services/academicApi";
 import { LateChip, PctChip, ReviewStatusChip } from "./chips";
 import { WriteAction } from "@/components/WriteAction";
+import { SpeakingAnswerSummary } from "@/pages/speaking/SpeakingAnswerSummary";
+import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
+import { isSpeakingAnswer } from "@/pages/speaking/reviewData";
 
 const TYPE_LABEL: Record<string, () => string> = {
   MCQ: () => t("exams.multipleChoiceMcq"),
   MULTI_SELECT: () => t("exams.multiSelect"),
   TRUE_FALSE: () => t("exams.trueFalse"),
   SHORT_ANSWER: () => t("exams.shortAnswer"),
+  SPEAKING: () => t("questionBankV2.type.SPEAKING"),
 };
 
 const OUTCOME: Record<AnswerRecord["outcome"], { tone: ChipTone; label: () => string }> = {
@@ -80,7 +84,7 @@ function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
   return (
     <div className="self-start lg:sticky lg:top-20" data-attempt-list>
       <Card className="flex flex-col overflow-hidden">
-        <div className="flex flex-col gap-2.5 border-b border-ui-line px-4 py-3">
+        <div className="flex flex-col gap-2.5 border-b border-ui-line px-3 py-3">
           <div className="flex flex-col gap-1">
             <h2 dir="auto" className="m-0 font-ui-display text-sm font-semibold text-ui-ink">
               {studentName ? t("examReview.allSubmissionsBy", { name: studentName }) : t("examReview.submissions")}
@@ -99,12 +103,12 @@ function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
                     className={cn("flex w-full cursor-pointer flex-col gap-1.5 border-0 border-s-[3px] px-4 py-3 text-start", FOCUS,
                       selected === a.id ? "border-ui-primary-ink bg-ui-tint-primary" : "border-transparent bg-transparent hover:bg-ui-sunken")}>
                     <span className="flex items-center justify-between gap-2">
-                      <span dir="auto" className="truncate text-[13.5px] font-semibold text-ui-ink">{a.assessment_title}</span>
+                      <span dir="auto" className="line-clamp-2 min-w-0 break-words text-[13.5px] font-semibold leading-snug text-ui-ink">{a.assessment_title}</span>
                       <PctChip pct={a.grade_pct} />
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
                       <ReviewStatusChip status={a.review_status} />
-                      <LateChip late={a.submitted_late} />
+                      <LateChip late={a.submitted_late} reason={a.late_reason} />
                       <span className="text-xs text-ui-ink-muted">{formatDate(a.submitted_at)}</span>
                     </span>
                   </button>
@@ -121,9 +125,10 @@ function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
 /* ── One answer ─────────────────────────────────────────────────────── */
 interface Draft { marks: string; feedback: string }
 
-function AnswerCard({ index, record, draft, onChange, editable }: {
-  index: number; record: AnswerRecord; draft: Draft; onChange: (d: Draft) => void; editable: boolean;
+function AnswerCard({ index, record, draft, onChange, editable, userId, attemptId }: {
+  index: number; record: AnswerRecord; draft: Draft; onChange: (d: Draft) => void; editable: boolean; userId: number; attemptId: number;
 }) {
+  const speaking = useSpeakingEnabled() && isSpeakingAnswer(record.speaking) ? record.speaking : null;
   const max = Number(record.marks);
   const value = draft.marks === "" ? NaN : Number(draft.marks);
   const invalid = draft.marks !== "" && (Number.isNaN(value) || value < 0 || value > max);
@@ -143,7 +148,7 @@ function AnswerCard({ index, record, draft, onChange, editable }: {
         </div>
       </div>
 
-      {record.choices.length > 0 ? (
+      {speaking ? <SpeakingAnswerSummary review={speaking} userId={userId} attemptId={attemptId} questionId={record.id} /> : record.choices.length > 0 ? (
         <ul className="m-0 grid list-none gap-1.5 p-0">
           {record.choices.map((c) => {
             const chosen = record.selected_ids.includes(c.id);
@@ -167,7 +172,7 @@ function AnswerCard({ index, record, draft, onChange, editable }: {
         </div>
       )}
 
-      <div className="grid items-start gap-3 sm:grid-cols-[minmax(160px,220px)_1fr]">
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(160px,220px)_1fr]">
         <Field label={t("examReview.marksOutOf", { max: record.marks })} error={invalid ? t("examReview.marksRange", { max: record.marks }) : null}>
           <div className="flex gap-1.5">
             <Input type="number" inputMode="decimal" min={0} max={max} step="0.25" value={draft.marks} disabled={!editable}
@@ -252,7 +257,7 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
           <h2 dir="auto" className="m-0 font-ui-display text-lg font-bold text-ui-ink">{attempt.assessment_title}</h2>
           <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-ui-ink-muted">
             <ReviewStatusChip status={attempt.review_status} />
-            <LateChip late={attempt.submitted_late} />
+            <LateChip late={attempt.submitted_late} reason={attempt.late_reason} />
             {attempt.course_title && <span dir="auto">{attempt.course_title}</span>}
             <span>{formatDate(attempt.submitted_at)}</span>
             <span className="inline-flex items-center gap-1"><Clock size={13} aria-hidden="true" /> {Math.round(attempt.duration_seconds / 60)} {t("examReview.minutes")}</span>
@@ -260,6 +265,7 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
           {attempt.review_status === "REVIEWED" && attempt.reviewed_by_name && (
             <Muted>{t("examReview.reviewedBy", { name: attempt.reviewed_by_name, date: formatDate(attempt.reviewed_at) })}</Muted>
           )}
+          {attempt.late_reason === "no_start" && <Muted>{t("examReview.lateNoStart")}</Muted>}
           {!editable && <Muted>{t("examReview.readOnly")}</Muted>}
         </div>
         {/* The score box explains itself (demo feedback F): "3 of 10 · 2 questions not graded yet", provisional until done. */}
@@ -276,7 +282,7 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
       </Card>
 
       {attempt.records.map((r, i) => (
-        <AnswerCard key={r.id} index={i} record={r} editable={editable} draft={drafts[r.id] ?? { marks: "", feedback: "" }}
+        <AnswerCard key={r.id} index={i} record={r} editable={editable} userId={attempt.student.user_id} attemptId={attempt.id} draft={drafts[r.id] ?? { marks: "", feedback: "" }}
           onChange={(d) => { setSaved(null); setDrafts((prev) => ({ ...prev, [r.id]: d })); }} />
       ))}
 

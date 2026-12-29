@@ -35,6 +35,7 @@ vi.mock("@client/brand", () => ({
 }));
 let theme = { isDark: false, toggle: () => {} };
 vi.mock("@/hooks/useTheme", () => ({ useTheme: () => theme }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { powered_by_khatwa: true }, isError: false }) }));
 const khatwaFlag = vi.hoisted(() => ({ enabled: false }));
 vi.mock("@/constants/khatwa", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/constants/khatwa")>(),
