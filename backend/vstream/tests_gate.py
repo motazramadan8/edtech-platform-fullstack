@@ -26,7 +26,8 @@ class CatalogAndConfigTests(SimpleTestCase):
         self.assertEqual(modules.owner_of_route('vstream-webhook'), 'vstream_video')
 
     def test_settings_are_empty_by_default_and_get_client_is_none(self):
-        self.assertTrue(all(v == '' for v in settings.VSTREAM.values()))
+        # credentials/endpoints are empty; the storage-warning thresholds are ints that default to 0 (= OFF)
+        self.assertTrue(all(v in ('', 0) for v in settings.VSTREAM.values()))
         self.assertIsNone(client.get_client())
 
     def test_any_missing_value_means_none(self):

@@ -13,7 +13,7 @@ export function PermissionMatrix(props: PermissionMatrixProps) {
     if (!p) return <td style={td} />;
     const locked = inherited.has(p.code);
     return (
-      <td style={{ ...td, textAlign: "center" }}>
+      <td style={{ ...td, textAlign: "start" }}>
         <label title={locked ? `${p.name} (${inheritedLabel})` : p.name} style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: editable(p.code) ? "pointer" : "default" }}>
           <input type="checkbox" checked={has(p.code)} disabled={!editable(p.code)} onChange={() => toggle(p)}
             aria-label={label ? `${label}: ${p.name}` : p.name} style={{ accentColor: "#3A8FE0", width: 15, height: 15 }} />
@@ -57,7 +57,7 @@ export function PermissionMatrix(props: PermissionMatrixProps) {
                     <thead>
                       <tr>
                         <th style={{ ...th, textAlign: "start" }}>{t("permissionMatrix.resource")}</th>
-                        {ACTIONS.map((a) => <th key={a} style={th}>{ACTION_LABEL[a]}</th>)}
+                        {ACTIONS.map((a) => <th key={a} style={{ ...th, textAlign: "start" }}>{ACTION_LABEL[a]}</th>)}
                         <th style={{ ...th, textAlign: "start" }}>{t("permissionMatrix.special")}</th>
                         {!readOnly && <th style={th} />}
                       </tr>
@@ -88,7 +88,7 @@ export function PermissionMatrix(props: PermissionMatrixProps) {
                               </div>
                             </td>
                             {!readOnly && (
-                              <td style={{ ...td, textAlign: "end" }}>
+                              <td style={{ ...td, textAlign: "start" }}>
                                 <button type="button" className="btn-secondary" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => set(rowCodes, !allOn(rowCodes))}>
                                   {allOn(rowCodes) ? "None" : "All"}
                                 </button>

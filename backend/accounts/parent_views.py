@@ -158,7 +158,7 @@ def learning_analytics(user, attempts_limit=30):
     # Exam data only while the exams module is ON (docs/design/all-modules-behind-flags.md §3.1): the key
     # `assessment_scores` is left out of the answer otherwise, and nothing of the module is read.
     exams_on = is_feature_enabled('exams')
-    attempts = (AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
+    attempts = (AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by', 'start')
                 .prefetch_related('answer_reviews')
                 .order_by('-submitted_at')[:attempts_limit]) if exams_on else []
     # Same fields as the student's "My results" (teacher grade, comments, review status), plus the

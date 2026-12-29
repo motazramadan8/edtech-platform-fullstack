@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ClipboardCheck, Clock, StickyNote, Timer, Trophy, TrendingUp } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
+import { DetailsHidden } from '@/components/results/DetailsHidden'
 import { FeatureGate } from '@/components/FeatureGate'
 import { useFeatureState } from '@/lib/features'
 import { Button, Card, Chip, EmptyState, PageHeader, Skeleton, StatTile } from '@/components/kit'
@@ -113,6 +114,7 @@ function AttemptDetail({ id }: { id: number }) {
   if (isError || !data) return <p className="m-0 p-5 text-sm text-ui-bad">{t('results.loadError')}</p>
   return (
     <div className="flex flex-col gap-4 border-t border-ui-line p-5">
+      {data.details_hidden && <DetailsHidden openAt={data.details_open_at} className="text-ui-ink-soft" />}
       <TeacherFeedbackV2 text={data.teacher_feedback} by={data.reviewed_by} />
       <AnswerReviewV2 records={data.records} />
     </div>

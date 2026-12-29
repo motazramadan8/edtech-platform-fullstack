@@ -36,6 +36,8 @@ describe("staff routes and guards (router/index.tsx)", () => {
       'library: RequireArea area="library" > LibraryPage',
       "studio/lectures/:lectureId: StudioRoute",
       'question-bank: RequireArea area="questionBank" > QuestionBankPage',
+      // pronunciation_reference (off by default): the page itself leads back to the bank while the flag is off
+      'question-bank/speaking/:questionId: FeatureRoute feature="ai_speaking" > RequireArea area="questionBank" > SpeakingQuestionPage',
       'assessments/:assessmentId: FeatureRoute feature="exams" > RequireArea area="library" > AssessmentEditorPage',
       'exams: FeatureRoute feature="exams" > RequireArea area="exams" > ExamsHome',
       'exams/review: FeatureRoute feature="exams" > RequireArea area="examReview" > ExamReviewStudentsPage',
@@ -120,6 +122,8 @@ describe("feature, flag and area checks, per file", () => {
       "pages/reports/useReports.ts useModuleOn student_tracking",
       "pages/reports/v2/ReportTabsV2.tsx useFeatureState exams ×2",
       "pages/reports/v2/ReportTabsV2.tsx useModuleState student_tracking ×3",
+      // the pronunciation guide of a Speaking question (off by default)
+      "pages/speaking/usePronunciationGuide.ts useFlag pronunciation_reference",
       "pages/speaking/useSpeakingEnabled.ts useFeature ai_speaking",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
       "pages/students/StudentProfilePage.tsx useFeatureState exams",
@@ -131,12 +135,14 @@ describe("feature, flag and area checks, per file", () => {
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
       "pages/studio/LectureStudioPage.tsx useFeature lecture_chapters",
+      "pages/studio/LectureStudioPage.tsx useFeature vstream_video",
       "pages/studio/access.ts useCanOpenStudio -",
       "pages/studio/access.ts useFeature lecture_studio ×2",
       "pages/studio/v2/LectureStudioV2.tsx useFeature interactive_questions",
       "pages/studio/v2/LectureStudioV2.tsx useFeature lecture_chapters",
+      "pages/studio/v2/LectureStudioV2.tsx useFeature vstream_video",
       // flags PR 5: question bank, assessment editor and the four exams pages
-      "router/index.tsx FeatureRoute ai_speaking ×2",
+      "router/index.tsx FeatureRoute ai_speaking ×3",
       "router/index.tsx FeatureRoute exams ×5",
       // flags PR 6: the Orders page
       "router/index.tsx FeatureRoute online_sales",
@@ -150,7 +156,7 @@ describe("feature, flag and area checks, per file", () => {
       "router/index.tsx RequireArea exams",
       "router/index.tsx RequireArea library ×2",
       "router/index.tsx RequireArea orders",
-      "router/index.tsx RequireArea questionBank",
+      "router/index.tsx RequireArea questionBank ×2",
       "router/index.tsx RequireArea reports",
       "router/index.tsx RequireArea settings",
       "router/index.tsx RequireArea speaking",

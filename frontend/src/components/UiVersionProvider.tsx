@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useClientConfigQuery } from '@/services/configApi'
-import { UiVersionContext, liveVersion, nextHeld, type UiVersion } from '@/lib/uiVersion'
+import { ExamRunningContext, UiVersionContext, liveVersion, nextHeld, type UiVersion } from '@/lib/uiVersion'
 import { useTheme } from '@/context/ThemeContext'
 import { UI_LAST_KEY } from '@/lib/theme'
 
@@ -36,9 +36,15 @@ export function UiVersionProvider({ children }: { children: React.ReactNode }) {
   const { data, isError, isSuccess } = useClientConfigQuery()
   const live = liveVersion({ isError, isSuccess, flags: data?.flags })
   const [held, setHeld] = useState<UiVersion>(live)
-  const next = nextHeld(held, live, pathname)
-  if (next !== held) setHeld(next) // adjust during render: no frame shows the stale value
+  const [standIn, setStandIn] = useState(isError) // the held v1 is there only because the config failed
+  const [examRunning, setExamRunning] = useState(false)
+  const next = nextHeld(held, live, pathname, standIn && !examRunning)
+  if (next !== held) { setHeld(next); setStandIn(isError) } // adjust during render: no frame shows the stale value
   usePlatformFonts(next === 'v2')
   useRedesignTheme(next)
-  return <UiVersionContext.Provider value={next}>{children}</UiVersionContext.Provider>
+  return (
+    <ExamRunningContext.Provider value={setExamRunning}>
+      <UiVersionContext.Provider value={next}>{children}</UiVersionContext.Provider>
+    </ExamRunningContext.Provider>
+  )
 }

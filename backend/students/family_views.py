@@ -13,7 +13,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.feature_entitlements import is_feature_enabled, module_fields, module_on
-from courses.grading import attempt_grade, family_attempt_summary, family_records, graded_by_ai, summarize
+from courses.grading import (
+    attempt_grade, effective_records, family_attempt_summary, family_records, graded_by_ai, summarize,
+)
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt
 from project.pagination import OptionalPagination
@@ -90,10 +92,12 @@ class MyResultDetailView(APIView):
 
     def get(self, request, pk):
         attempt = get_object_or_404(
-            AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by')
+            AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by', 'start')
             .prefetch_related('answer_reviews'), pk=pk, user=request.user)
+        # The totals come from the whole attempt, also when its questions are withheld (records is then empty).
         records = family_records(attempt)
-        return Response({**family_attempt_summary(attempt), 'records': records, 'summary': summarize(records)})
+        return Response({**family_attempt_summary(attempt), 'records': records,
+                         'summary': summarize(records or effective_records(attempt))})
 
 
 class MyNotesView(APIView):
@@ -115,6 +119,8 @@ def home_extras(user, courses, monday):
 
     - first_name: for the greeting.
     - continue_lecture: the lecture opened last, in a course the student can still open, still in that course.
+    - continue_course_id: the course the home names next to it: that lecture's, else the open course used last. Never an
+      expired one: `courses` still lists those (their progress is kept), and the home must not say "continue" to them.
     - todo: up to TODO_LIMIT exams / quizzes of those courses the student has not attempted yet, the most
       recently opened course first ("المطلوب منك"; due dates come with the assessment rules, plan PR 7).
     - study_minutes_week: minutes of the study sessions that started this week (Monday, local time).
@@ -155,6 +161,9 @@ def home_extras(user, courses, monday):
                                 'lecture_id': row.lecture_id, 'title': row.lecture.title}
             break
 
+    used = [c for c in courses if c['course_id'] in allowed and c['last_accessed']]
+    last_open = max(used, key=lambda c: c['last_accessed'])['course_id'] if used else None
+
     def todo_items():
         attempted = set(AssessmentAttempt.objects.filter(user=user).values_list('assessment_id', flat=True))
         pending = {cid: reach[cid].assessments - attempted for cid in open_ids}
@@ -186,6 +195,7 @@ def home_extras(user, courses, monday):
     return {
         'first_name': first_name,
         'continue_lecture': continue_lecture,
+        'continue_course_id': continue_lecture['course_id'] if continue_lecture else last_open,
         **module_fields('exams', todo=todo_items),  # exams and quizzes: left out while the exams module is OFF
         # behaviour sessions: left out while student_tracking (key and behavior_tracking flag) is OFF
         **module_fields('student_tracking', study_minutes_week=study_minutes_week),

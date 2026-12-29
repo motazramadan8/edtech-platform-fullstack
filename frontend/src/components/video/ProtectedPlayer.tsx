@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useVideoTracking } from './useVideoTracking'
+import { useWatchProgress } from './watchProgress'
 import { useTranslation } from 'react-i18next'
 import {
   Check, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, ShieldAlert, Volume2, VolumeX,
@@ -97,7 +98,10 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const renewable = (video.source === 'UPLOAD' || externalHls) && fetchFresh !== null
 
   const emit = useCallback((patch: Partial<EngineState>) => setState((s) => ({ ...s, ...patch })), [])
-  useVideoTracking(state) // play / pause / seek / complete → behaviour tracker, for every engine
+  const currentEngine = useCallback(() => engineRef.current, [])
+  // watch progress and resume, only where the page provides them (watchProgress.ts)
+  const resumingRef = useWatchProgress(state, currentEngine, interactive?.guard)
+  useVideoTracking(state, resumingRef) // play / pause / seek / complete → behaviour tracker, for every engine
 
   // (state starts fresh per video: the page keys this component by lecture id)
   useEffect(() => {

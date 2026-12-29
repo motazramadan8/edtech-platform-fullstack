@@ -27,8 +27,9 @@ export function DashboardV2() {
 
   const courses = data?.results ?? []
   const progressById = new Map((me?.courses ?? []).map((p) => [p.course_id, p]))
-  // "Continue": the course with the latest last_accessed (§5, phase 1).
-  const last = [...(me?.courses ?? [])]
+  // "Continue": the course the API names (never one whose access ended). An older API names none: the one used last.
+  const named = me?.continue_course_id
+  const last = named !== undefined ? me?.courses.find((p) => p.course_id === named) : [...(me?.courses ?? [])]
     .filter((p) => p.last_accessed)
     .sort((a, b) => (b.last_accessed ?? '').localeCompare(a.last_accessed ?? ''))[0]
   const mine = courses.filter((c) => c.is_enrolled)

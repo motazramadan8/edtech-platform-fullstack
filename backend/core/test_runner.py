@@ -14,7 +14,7 @@ from core.features import CATALOG
 
 
 def _with_gated_modules_on(real):
-    gated = frozenset(k for k, f in CATALOG.items() if f.gated_since)
+    gated = frozenset(k for k, f in CATALOG.items() if f.gated_since and not f.opt_in)
 
     def enabled_features():
         found = real()

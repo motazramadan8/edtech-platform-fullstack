@@ -235,6 +235,8 @@ PROBES: tuple[Probe, ...] = (
           feature='ai_speaking'),
     Probe('staff /speaking · tab Extra-minute requests', 'speaking-extra-requests',
           '/api/dashboard/speaking/extra-requests/', CONTENT, feature='ai_speaking'),
+    Probe('staff /questions · speaking language dropdown', 'speaking-locales', '/api/dashboard/speaking/locales/', CONTENT,
+          feature='ai_speaking', fields=('results',)),
     Probe('staff /courses/:id · speaking estimate', 'speaking-course-estimate',
           '/api/dashboard/speaking/courses/{speaking_course}/estimate/', CONTENT, feature='ai_speaking',
           fields=('questions', 'minutes_per_student')),
@@ -246,11 +248,16 @@ PROBES: tuple[Probe, ...] = (
           STUDENT, feature='ai_speaking'),
     Probe('student /account · my speaking minutes', 'my-speaking-usage', '/api/students/me/speaking-usage/', STUDENT,
           feature='ai_speaking', fields=('recent_recordings', 'allowance_minutes', 'used_minutes')),
+    # ── VStream (signed feature vstream_video; the screen arrives with PR-V4, the read endpoint is seeded now) ──
+    Probe('staff /studio · VStream videos', 'vstream-videos', '/api/vstream/videos/', CONTENT, feature='vstream_video',
+          fields=('results',)),
 )
 
 # GET routes that no page lists as a table, chart or card: identity, plumbing, single-object details, media, and
 # API-only reads. One line of reason each.
 EXEMPT: dict[str, str] = {
+    'vstream-upload-status': 'progress of one VStream upload, polled by the lecture studio while it runs',
+    'vstream-video': 'one VStream video status (detail of the listed videos, staff studio)',
     'course-locks': "a course's exam-lock rules (staff builder panel; no seeded locks: off by default for every course)",
     'course-lock-overrides': 'exceptions of one lock rule (staff panel detail; none by default)',
     'auth-me': 'identity of the signed-in user (no list)',
@@ -297,5 +304,6 @@ EXEMPT: dict[str, str] = {
     'report-watch-time': 'reports API with no page yet (hook defined, unused)',
     'interactive-lecture-results': 'per-lecture in-video results API with no page yet',
     'speaking-recording': 'AI speaking: one recording (detail)',
+    'speaking-guide': 'correct pronunciation of one speaking question (detail; flag pronunciation_reference, off by default; seeded)',
     'speaking-audio': 'AI speaking: a recording behind a signed link (the staff review payload issues it; the demo serves a generated tone)',
 }

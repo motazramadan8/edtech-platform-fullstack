@@ -58,13 +58,18 @@ _FLAGS = (
          default=True, apps=('backend', 'student')),
     Flag('ui_v2',
          'Student app: the redesigned screens (docs/design/redesign.md). Off: the current screens, unchanged. '
-         'Chosen once above the shell and kept while a lecture or exam is open.',
-         default=False, apps=('student',)),
+         'Chosen once above the shell and kept while a lecture or exam is open. The backend only reports it to the panel.',
+         default=False, apps=('backend', 'student')),
     Flag('content_locks',
          'Exam locks: a teacher chooses which exam must be submitted (or passed) before chosen lectures, files, units or '
          'exams open. Off (default): lock rules are ignored, nothing is locked, the staff lock API answers 404 and the '
          'course builder shows no lock tab.',
          default=False, apps=('backend',)),
+    Flag('pronunciation_reference',
+         'Correct pronunciation and rhythm on Speaking questions: the teacher records the sentence, marks pauses and '
+         'links, and notes how a word is said. Off (default): the guide API answers 404 and nothing is shown. Needs '
+         'the signed feature ai_speaking.',
+         default=False, apps=('backend', 'dashboard')),
     Flag('course_access_duration',
          'Time-limited course access (N days from approval, or a fixed end date) with staff extension and renewal. '
          'Off (default): every enrollment is lifetime, the duration fields and extend action are not offered.',
@@ -72,8 +77,8 @@ _FLAGS = (
     Flag('staff_ui_v2',
          'Staff dashboard: the redesigned screens (docs/design/redesign.md, phase 2). On by default (owner decision '
          '22 Dec 2026); a server can still set it to false in its client-config.json. Off: the previous screens. '
-         'Kept while the lecture studio or the course builder is open.',
-         default=True, apps=('dashboard',)),
+         'Kept while the lecture studio or the course builder is open. The backend only reports it to the panel.',
+         default=True, apps=('backend', 'dashboard')),
 )
 
 REGISTRY: dict[str, Flag] = {f.name: f for f in _FLAGS}

@@ -69,6 +69,11 @@
         "primary": { "$ref": "#/$defs/hex" },
         "secondary": { "$ref": "#/$defs/hex" },
         "accent": { "$ref": "#/$defs/hex" },
+        "surfaces": {
+          "description": "Light-mode backgrounds of the redesigned screens: page = behind the cards, soft = selected and hovered items. Unset = derived from primary. The build stops when text falls under 4.5:1 on one.",
+          "type": "object", "additionalProperties": false,
+          "properties": { "page": { "$ref": "#/$defs/hex" }, "soft": { "$ref": "#/$defs/hex" } }
+        },
         "theme": {
           "type": "object", "additionalProperties": false,
           "properties": {

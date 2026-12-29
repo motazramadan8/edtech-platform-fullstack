@@ -560,7 +560,7 @@
     "adblockStep2": "Turn it off for this site (in Brave: lower the Shields for this site).",
     "adblockStep3": "Come back here and press “Check again”.",
     "adblockTitle": "Please turn off your ad blocker",
-    "blurBody": "Lecture content is hidden while this window isn't active. Click here to continue.",
+    "blurBody": "The content is hidden while you are away from this page. Click here to continue.",
     "blurTitle": "Content hidden",
     "checkAgain": "Check again",
     "continue": "Continue watching",
@@ -585,6 +585,12 @@
     "paid": "Paid content"
   },
   "quiz": {
+    "speakingBlocked": "This exam has speaking questions, and this page can't show them right now. Reload the page. If it still doesn't open, tell your teacher. Anything you already answered or recorded is kept.",
+    "speakingRunning": "Your exam is already running. You can finish it here without recording. A speaking question that has no recording gets no marks.",
+    "speakingContinue": "Continue my exam",
+    "speakingSaved": "Your recording for this question is saved.",
+    "speakingNoRecorder": "You can't record on this page. You can submit the exam without this answer.",
+    "speakingReload": "Reload page",
     "allAnswered": "You've answered every question ✓",
     "answerPlaceholder": "Type your answer here...",
     "answeredOf_few": "{{count}} / {{total}} answered",
@@ -643,6 +649,23 @@
     "score": "Score: {{awarded}} / {{total}}",
     "scoreNote": " (out of {{total}} — written questions are marked manually)",
     "sendFailed": "Your answers couldn't be sent. Check your connection and try again.",
+    "unsent": {
+      "sending": "Sending your answers from last time. One moment.",
+      "retrying": "Your answers from last time couldn't be sent. We keep trying: do not close this page.",
+      "sent": "Your answers from last time have been handed in.",
+      "refused": "Your answers from last time were not accepted.",
+      "held": "Your answers from last time can't be handed in right now. They are still saved on this device.",
+      "elsewhere": {
+        "retrying": "The answers of a test whose time ended have not arrived yet. We keep sending them.",
+        "sent": "The answers of the test whose time ended have been handed in.",
+        "refused": "The answers of a test whose time ended were not accepted.",
+        "open": "Open the test"
+      }
+    },
+    "sendRetrying": "Your answers couldn't be sent. We keep trying: do not close this page.",
+    "sendNow": "Send now",
+    "sendingNow": "Sending…",
+    "myResults": "My results",
     "start": "Start",
     "submit": "Submit",
     "submitShort": "Submit",
@@ -653,6 +676,9 @@
     "unansweredTitle": "Unanswered questions",
     "unmark": "Remove review mark",
     "startExam": "Start the exam",
+    "starting": "Starting…",
+    "startFailed": "The test couldn't be started. Check your connection and try again.",
+    "startAgain": "Try again",
     "duration": "Duration",
     "minutesShort": "{{count}} min",
     "attemptsUnit_zero": "attempts",
@@ -831,6 +857,8 @@
     }
   },
   "results": {
+    "detailsOpenOn": "Answer details open on {{date}}. Until then only the grade shows.",
+    "detailsOnRelease": "Answer details open when the teacher shows them. Until then only the grade shows.",
     "allResults": "All exams and quizzes",
     "answersHidden": "Correct answers are hidden for this exam.",
     "aiEvaluation": "AI evaluation",
@@ -945,6 +973,25 @@
     "breadcrumb": "You are here"
   },
   "speaking": {
+    "guide": {
+      "title": "The correct pronunciation",
+      "playWord": "Hear the word {{word}}",
+      "listen": "Hear the correct pronunciation",
+      "teacherVoice": "In your teacher's voice",
+      "play": "Play the correct pronunciation",
+      "speed": "Playback speed",
+      "audioFailed": "The audio couldn't be played. Check your connection and try again.",
+      "wordNote": "Pronunciation of {{word}}",
+      "mark": {
+        "short_pause": "Short pause",
+        "long_pause": "Longer pause",
+        "link": "Link the two words, no pause",
+        "end": "End of sentence"
+      },
+      "stress": "Stress this syllable",
+      "tapWord": "Tap the word to see how it is said"
+    },
+    "resultLater": "Your recording arrived and was marked. The result shows together with the answer details.",
     "badge": "AI Speaking Reviewer",
     "record": "Record",
     "stop": "Stop recording",
@@ -953,7 +1000,7 @@
     "recordAgain": "Record again",
     "send": "Send for review",
     "sending": "Sending…",
-    "hint": "Attempt {{n}} of {{max}} · up to {{s}} s. Silence at the start and end is trimmed.",
+    "hint": "Attempt {{n}} of {{max}} · up to {{s}} s.",
     "noAttempts": "You have used all your attempts for this question.",
     "pendingTitle": "Your answer is under review",
     "pendingBody": "The result will be ready in a few minutes. You can move on to the next question.",
@@ -966,9 +1013,14 @@
     "micError": "We could not use your microphone. Check that it is connected, then try again.",
     "score": "Score",
     "wordsToPractise": "Words in red need practice",
+    "heard": "What the AI heard. The words in red need practice",
+    "tapWord": "Tap a red word to see what was wrong.",
+    "wordUnclear": "This word was not clear. Practise it again.",
+    "wordMissing": "You left this word out.",
     "skipNext": "Skip to next question",
     "recordingDisabled": "Recording is disabled until renewal.",
     "status": {
+      "saved": "Recorded",
       "recording": "Recording",
       "review": "Under review",
       "result": "Result",
@@ -983,7 +1035,8 @@
       "title": "Your speaking minutes are used up",
       "body": "Speaking questions are paused until your minutes renew on {{date}}.",
       "bodyNoDate": "Speaking questions are paused until your minutes renew.",
-      "seen": "Your teacher can see this. Other questions work as usual. An answer you had already started was still checked."
+      "seen": "Your teacher can see this. Other questions work as usual. An answer you had already started was still checked.",
+      "kept": "Your last recording stays as your answer to this question."
     },
     "policy": {
       "remove_from_total": "This question is removed from the exam total, so your score is not affected.",

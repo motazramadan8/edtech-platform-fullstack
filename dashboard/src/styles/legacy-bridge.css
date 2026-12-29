@@ -51,6 +51,9 @@
 .staff-legacy-bridge .btn-gold:hover:where(:not([data-paused])) { box-shadow: none; }
 .staff-legacy-bridge .btn-danger { background: var(--ui-bad-bg); color: var(--ui-bad); border-color: var(--ui-line-strong); }
 .staff-legacy-bridge .btn-danger:hover:where(:not([data-paused])) { background: var(--ui-bad-bg); }
+/* A closed <select> clips its text to the font's own height (Chrome ignores line-height there): Alexandria lost the dots
+   of a final ya («في» looked like «فى»). The body font of this design has the room. */
+.staff-legacy-bridge select.ce-input { font-family: var(--ui-font-body); }
 .staff-legacy-bridge .ce-input:focus { box-shadow: 0 0 0 3px var(--ui-tint-primary); }
 .staff-legacy-bridge .badge-blue  { background: var(--ui-tint-primary); color: var(--ui-primary-ink); border-color: var(--ui-line); }
 .staff-legacy-bridge .badge-green { background: var(--ui-good-bg); color: var(--ui-good); border-color: var(--ui-line); }

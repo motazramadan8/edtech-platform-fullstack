@@ -361,9 +361,9 @@ export function ExamsManageV2() {
     { key: "type", header: t("exams.type"), cell: (a) => <Chip tone={a.assessment_type === "EXAM" ? "accent" : "primary"}>{kind(a.assessment_type)}</Chip> },
     { key: "status", header: t("examsV2.status"), cell: (a) => <Chip tone={a.is_active ? "good" : "neutral"} dot>{a.is_active ? t("examsV2.active") : t("examsV2.hidden")}</Chip> },
     {
-      key: "actions", header: <span className="sr-only">{t("examsV2.actions")}</span>, align: "end",
+      key: "actions", header: <span className="sr-only">{t("examsV2.actions")}</span>,
       cell: (a) => (
-        <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
           <Btn size="sm" data-action="questions" onClick={() => setSelectedAssessment(a)} aria-label={t("exams.questions2")} title={t("exams.questions2")}>
             <HelpCircle size={14} aria-hidden="true" /> <span className={cn(selectedAssessment && "sr-only")}>{t("exams.questions2")}</span>
           </Btn>

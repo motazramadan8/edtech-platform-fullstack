@@ -148,6 +148,20 @@ describe('home (/dashboard)', () => {
     expect(screen.getAllByRole('progressbar', { name: i18n.t('home.lessonsOpened') }).length).toBeGreaterThan(1)
   })
 
+  it('an expired course is never the one to continue: the API names the open one, or none', () => {
+    const hero = () => document.querySelector('[data-continue]')!.parentElement!
+    state.overview = { ...OVERVIEW, continue_lecture: null, continue_course_id: 1 }   // course 2 was used last, but ended
+    renderAt('/dashboard', <Dashboard />)
+    expect(screen.getByRole('link', { name: i18n.t('home.continue') })).toHaveAttribute('href', '/courses/1')
+    expect(hero().textContent).toContain('Course A')
+    expect(hero().textContent).not.toContain('Course B')
+    cleanup()
+    state.overview = { ...OVERVIEW, continue_lecture: null, continue_course_id: null }
+    renderAt('/dashboard', <Dashboard />)
+    expect(hero().textContent).not.toMatch(/Course [AB]/)
+    expect(screen.getByRole('link', { name: i18n.t('home.browse') })).toHaveAttribute('href', '/courses')
+  })
+
   it('v2 without any opened course: the hero offers the courses list, never a made-up "continue"', () => {
     state.overview = { ...OVERVIEW, courses: [], latest_results: [] }
     renderAt('/dashboard', <Dashboard />)

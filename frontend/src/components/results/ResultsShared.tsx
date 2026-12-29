@@ -5,6 +5,7 @@
  */
 import { CheckCircle, Clock, EyeOff, MessageSquareText, MinusCircle, StickyNote, TrendingDown, TrendingUp, XCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { SpeakingFeedback } from '@/components/speaking/SpeakingFeedback'
 import { uiLocale } from '@/lib/format'
 import i18n from '@/i18n'
 import type { AttemptAnswerRecord, FamilyNote, ReviewStatus, TopicAccuracy } from '@/types/api'
@@ -106,14 +107,7 @@ export function AnswerReviewList({ records }: { records: AttemptAnswerRecord[] }
               </div>
             )}
 
-            {qa.speaking?.evaluation && (
-              <div className="ps-6">
-                <div className="rounded-lg bg-accent/60 px-3 py-2">
-                  <p className="text-[10px] font-bold text-muted-foreground mb-0.5">{t('results.aiEvaluation')}</p>
-                  <p className="text-xs text-foreground whitespace-pre-wrap" dir="auto">{qa.speaking.evaluation}</p>
-                </div>
-              </div>
-            )}
+            {qa.speaking && <div className="ps-6 empty:hidden"><SpeakingFeedback speaking={qa.speaking} /></div>}
 
             {qa.feedback && (
               <div className="ps-6">

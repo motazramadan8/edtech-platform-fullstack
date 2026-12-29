@@ -120,12 +120,13 @@ export function ContentProtectionGuard() {
         className={`fixed inset-0 z-[9998] flex items-center justify-center px-6 text-center select-none ${
           shield === 'screenshot' ? 'bg-black backdrop-blur-3xl' : 'bg-background/70 backdrop-blur-2xl'}`}
         onClick={() => { if (shield !== 'screenshot') window.focus() }}>
-        <div className="max-w-sm">
+        {/* the screenshot cover is black in both themes; the other one takes the theme's own card, so its text can be read in light mode */}
+        <div className={shield === 'screenshot' ? 'max-w-sm' : 'max-w-sm rounded-2xl border border-border bg-card p-7 shadow-2xl'}>
           <EyeOff className="w-10 h-10 text-gold mx-auto mb-3" />
-          <h2 className="text-base font-bold text-white mb-1">
+          <h2 className={`text-base font-bold mb-1 ${shield === 'screenshot' ? 'text-white' : 'text-foreground'}`}>
             {t(shield === 'screenshot' ? 'protection.screenshotTitle' : 'protection.blurTitle')}
           </h2>
-          <p className="text-sm text-white/70">
+          <p className={`text-sm ${shield === 'screenshot' ? 'text-white/70' : 'text-muted-foreground'}`}>
             {t(shield === 'screenshot' ? 'protection.screenshotBody' : 'protection.blurBody')}
           </p>
           {shield === 'screenshot' && (

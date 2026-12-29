@@ -148,7 +148,7 @@ export function BarsV2<T extends object>({ data, x, y, label, height = 200, unit
     {!data.some((d) => Number(d[y]) > 0) ? <EmptyChartV2 /> : (
     <div role="img" aria-label={label} style={{ width: "100%", height }}>
       <ResponsiveContainer>
-        <BarChart data={data as Record<string, unknown>[]} margin={{ top: 6, right: 8, bottom: 0, left: -18 }} barCategoryGap="18%">
+        <BarChart data={data as Record<string, unknown>[]} margin={{ top: refLine ? 18 : 6, right: 8, bottom: 0, left: -18 }} barCategoryGap="18%">
           <CartesianGrid stroke={c.line} vertical={false} />
           <XAxis dataKey={x as string} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false}
             tickFormatter={xFormatter} interval="preserveStartEnd" minTickGap={8} />
@@ -160,7 +160,7 @@ export function BarsV2<T extends object>({ data, x, y, label, height = 200, unit
             }}
             formatter={(v) => [`${fmtV2(Number(v), 1)}${unit}`, label]} />
           {refLine && <ReferenceLine x={refLine.x} stroke={c.accent} strokeDasharray="4 3"
-            label={{ value: refLine.label, fill: c.accent, fontSize: 10, position: "top" }} />}
+            label={{ value: refLine.label, fill: c["ink-soft"], fontSize: 10, position: "top" }} />}
           <Bar dataKey={y as string} fill={c.primary} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
