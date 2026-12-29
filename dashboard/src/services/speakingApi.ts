@@ -105,12 +105,55 @@ export interface SpeakingReview {
   decided_at?: string | null;
 }
 
+/** The correct pronunciation of a question (flag pronunciation_reference; backend/speaking/guide_views.py). */
+export type GuideMark = "short_pause" | "long_pause" | "link" | "end";
+export interface GuideNote { index: number; hint?: string; ipa?: string; syllables?: string[]; stress?: number }
+export interface GuideRhythm { marks: { after: number; mark: GuideMark }[]; notes: GuideNote[]; count_in_fluency: boolean }
+export type GuideShowWhen = "BEFORE" | "RESULT" | "WITH_DETAILS";
+export interface PronunciationGuide {
+  words: string[]; rhythm: GuideRhythm; show_when: GuideShowWhen;
+  /** the text changed since the marks / the recording were made: students do not see them until they are done again */
+  stale: boolean; audio_stale: boolean;
+  audio_url: string | null; audio_seconds: number | null; updated_at: string | null;
+  /** the teacher saying single words, by the word in small letters without punctuation */
+  word_audio: Record<string, { url: string; seconds: number }>;
+}
+
 /** GET dashboard/speaking/locales/: the languages a question can be assessed in (the reviewer service's list, native names). */
 export interface SpeakingLocale { code: string; native_name: string; label: string }
 export interface SpeakingLocales { default: string; results: SpeakingLocale[] }
 
 export const speakingApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
+    getPronunciationGuide: build.query<PronunciationGuide, number>({
+      query: (id) => `dashboard/speaking/questions/${id}/guide/`, providesTags: ["Speaking"],
+    }),
+    savePronunciationGuide: build.mutation<PronunciationGuide, { id: number; rhythm: GuideRhythm; show_when: GuideShowWhen }>({
+      query: ({ id, ...body }) => ({ url: `dashboard/speaking/questions/${id}/guide/`, method: "PUT", body }), invalidatesTags: ["Speaking"],
+    }),
+    uploadGuideAudio: build.mutation<PronunciationGuide, { id: number; audio: Blob }>({
+      query: ({ id, audio }) => {
+        const body = new FormData();
+        body.append("audio", audio, "model.wav");
+        return { url: `dashboard/speaking/questions/${id}/guide/audio/`, method: "POST", body };
+      },
+      invalidatesTags: ["Speaking"],
+    }),
+    uploadGuideWord: build.mutation<PronunciationGuide, { id: number; word: string; audio: Blob }>({
+      query: ({ id, word, audio }) => {
+        const body = new FormData();
+        body.append("word", word);
+        body.append("audio", audio, "word.wav");
+        return { url: `dashboard/speaking/questions/${id}/guide/word/`, method: "POST", body };
+      },
+      invalidatesTags: ["Speaking"],
+    }),
+    deleteGuideWord: build.mutation<PronunciationGuide, { id: number; word: string }>({
+      query: ({ id, word }) => ({ url: `dashboard/speaking/questions/${id}/guide/word/?word=${encodeURIComponent(word)}`, method: "DELETE" }), invalidatesTags: ["Speaking"],
+    }),
+    deleteGuideAudio: build.mutation<PronunciationGuide, number>({
+      query: (id) => ({ url: `dashboard/speaking/questions/${id}/guide/audio/`, method: "DELETE" }), invalidatesTags: ["Speaking"],
+    }),
     getSpeakingSettings: build.query<SpeakingSettings, void>({
       query: () => "dashboard/speaking/settings/",
       providesTags: ["Speaking"],
@@ -155,4 +198,6 @@ export const {
   useGetSpeakingSettingsQuery, useUpdateSpeakingSettingsMutation, useGetSpeakingPoolQuery, useListSpeakingStudentsQuery,
   useSetSpeakingStudentLimitMutation, useGetSpeakingPacksQuery, useGetSpeakingLocalesQuery, useListSpeakingExtraRequestsQuery,
   useCreateSpeakingExtraRequestMutation, useGetSpeakingEstimateQuery,
+  useGetPronunciationGuideQuery, useSavePronunciationGuideMutation, useUploadGuideAudioMutation, useDeleteGuideAudioMutation,
+  useUploadGuideWordMutation, useDeleteGuideWordMutation,
 } = speakingApi;

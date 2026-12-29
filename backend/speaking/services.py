@@ -23,6 +23,7 @@ from courses.results_detail import details_hidden
 
 from . import client as reviewer
 from . import locales
+from .guide import before_recording, with_result
 from .models import (
     MinutesRefusal,
     CRITERIA, POLICY_REMOVE, POLICY_TEACHER, POLICY_ZERO, STATUS_FAILED, STATUS_PENDING, STATUS_READY,
@@ -526,6 +527,9 @@ def question_student_payload(question, assessment_id, user, request):
            'max_recording_seconds': cfg.max_recording_seconds, 'max_attempts': cfg.max_attempts,
            'criteria_points': {k: str(v) for k, v in cfg.criteria_points.items()},
            'attempts_made': 0, 'latest_recording_id': None}
+    guide = before_recording(question, request)
+    if guide is not None:   # absent otherwise: the answer is as it was without the feature
+        out['guide'] = guide
     if user is not None and getattr(user, 'is_authenticated', False):
         rows = current_rows(user, assessment_id, question.pk)
         if next_start_is_new(user, assessment_id):
@@ -559,7 +563,7 @@ def word_errors(sa):
     return out
 
 
-def recording_payload(sa, config, *, attempts_left_=None):
+def recording_payload(sa, config, *, attempts_left_=None, request=None):
     number = sitting_number(sa, current_rows(sa.user, sa.assessment_id, sa.question_id))
     out = {'id': sa.pk, 'status': sa.status, 'attempt_no': number, 'recording_seconds': sa.recording_seconds,
            'created_at': sa.created_at}
@@ -572,6 +576,9 @@ def recording_payload(sa, config, *, attempts_left_=None):
                    max_points=str(_q(total_points(config.criteria_points))),
                    evaluation=sa.result.get('evaluation', ''), transcript=sa.result.get('transcript', ''),
                    word_errors=word_errors(sa))
+        guide = with_result(sa, config, request)
+        if guide is not None:
+            out['guide'] = guide
     elif sa.status == STATUS_FAILED:
         out['error'] = sa.error
     return out
@@ -920,6 +927,15 @@ def apply_override(attempt, items):
 
 DECISIONS = (POLICY_REMOVE, POLICY_ZERO)
 STAFF_DECISION_KEYS = ('decided_by', 'decided_by_name', 'decided_at')
+
+
+def decision_completes(attempt, items, summary):
+    """A decision was the last thing this attempt waited for, so the grade can be final without another click. Not when
+    a person gave marks to another question: those may be a draft, and the teacher finalizes it."""
+    from courses.models import AssessmentAttempt
+    decided = {it.get('question_id') for it in items if isinstance(it, dict) and 'speaking_decision' in it}
+    return bool(decided and attempt.review_status == AssessmentAttempt.REVIEW_PENDING and not summary['pending_count']
+                and not attempt.answer_reviews.filter(reviewed_by__isnull=False).exclude(question_id__in=decided).exists())
 
 
 def apply_decisions(attempt, items, by=None):
