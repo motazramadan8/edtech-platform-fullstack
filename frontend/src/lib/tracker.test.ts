@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getTracker, initTracker, stopTracker } from './tracker'
 
-type Sent = { session_id: string; events: { event_id: string; event_type: string; metadata: { y?: number } }[] }
+type Sent = { session_id: string; events: { event_id: string; event_type: string; metadata: { y?: number; device?: string } }[] }
 const jwt = (id: number) => `h.${btoa(JSON.stringify({ user_id: String(id) }))}.s`
 const KEY = 'behaviourQueue:7:'
 const ok = { ok: true, status: 201 }
@@ -40,6 +40,13 @@ describe('behaviour tracker: events are not lost', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('the start of a session says what kind of device it is', async () => {
+    start()
+    await tick()
+    const first = bodies()[0].events[0]
+    expect([first.event_type, first.metadata.device]).toEqual(['session_start', 'laptop'])
   })
 
   it('sends a long queue in batches the server accepts', async () => {

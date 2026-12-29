@@ -5,6 +5,7 @@
 import { CheckCircle, Clock, EyeOff, MessageSquareText, MinusCircle, StickyNote, TrendingDown, TrendingUp, XCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Card, Chip } from '@/components/kit'
+import { SpeakingFeedback } from '@/components/speaking/SpeakingFeedback'
 import { uiLocale } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { AttemptAnswerRecord, FamilyNote, TopicAccuracy } from '@/types/api'
@@ -85,6 +86,8 @@ export function AnswerReviewV2({ records }: { records: AttemptAnswerRecord[] }) 
                 {qa.needs_review && <p className="m-0 mt-2 text-xs text-ui-warn">{t('results.notGradedYet')}</p>}
               </div>
             )}
+
+            {qa.speaking && <div className="ps-9 empty:hidden"><SpeakingFeedback speaking={qa.speaking} /></div>}
 
             {qa.feedback && (
               <div className="ps-9">

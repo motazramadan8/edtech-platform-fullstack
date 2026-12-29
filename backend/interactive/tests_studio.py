@@ -261,6 +261,17 @@ class UploadAndPreviewTests(_Studio):
 
 @features(*ALL)
 class ResultsTests(_Studio):
+    def test_an_old_speaking_question_nobody_answered_is_not_listed(self):
+        speaking = Factory.question('SPEAKING')
+        LectureCheckpoint.objects.create(lecture=self.lecture, at_seconds=10, question=self.q)
+        old = LectureCheckpoint.objects.create(lecture=self.lecture, at_seconds=20, question=speaking)
+        url = f'/api/dashboard/interactive/lectures/{self.lecture.pk}/results/'
+        listed = lambda: [r['at_seconds'] for r in self.as_(self.owner).get(url).json()]   # noqa: E731
+        self.assertEqual(listed(), [10])
+        CheckpointAttempt.objects.create(user=self.student, checkpoint=old, attempt_number=1, is_correct=None,
+                                         question_snapshot={'type': 'SPEAKING', 'text': 'x', 'choices': []})
+        self.assertEqual(listed(), [10, 20])   # an answer that exists stays visible
+
     def test_my_results_have_verdicts_but_no_answers(self):
         cp = LectureCheckpoint.objects.create(lecture=self.lecture, at_seconds=10, question=self.q, on_wrong='retry')
         CheckpointAttempt.objects.create(user=self.student, checkpoint=cp, attempt_number=1, is_correct=False,

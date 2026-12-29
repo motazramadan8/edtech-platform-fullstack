@@ -30,7 +30,7 @@ from students.choices import ACADEMIC_GRADE_CHOICES
 from .question_types import normalize_question_type
 from .choices import (
     ASSESSMENT_TYPE_CHOICES, DIFFICULTY_CHOICES, METADATA_STATUS_CHOICES, QUESTION_TYPE_CHOICES,
-    REVEAL_ANSWERS_CHOICES, VIDEO_PROVIDER_CHOICES, VIDEO_SOURCE_CHOICES,
+    RESULTS_DETAIL_CHOICES, REVEAL_ANSWERS_CHOICES, VIDEO_PROVIDER_CHOICES, VIDEO_SOURCE_CHOICES,
 )
 
 
@@ -268,6 +268,12 @@ class Assessment(LibraryEntityMixin):
     pass_mark_pct = models.PositiveSmallIntegerField(null=True, blank=True,
                                                      validators=[MinValueValidator(1), MaxValueValidator(100)],
                                                      verbose_name='درجة النجاح (%)')
+    # Answer details of a submitted exam: hidden from the student and the parent until a date or the teacher's release
+    # (courses.results_detail). The grade always shows. `results_released_at` opens them early in either mode.
+    results_detail = models.CharField(max_length=12, choices=RESULTS_DETAIL_CHOICES, default='IMMEDIATE',
+                                      db_default='IMMEDIATE', verbose_name='تفاصيل الإجابات')
+    results_detail_at = models.DateTimeField(null=True, blank=True, verbose_name='تظهر التفاصيل في')
+    results_released_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name='نُشرت التفاصيل في')
     questions = models.ManyToManyField('Question', through='AssessmentQuestion', related_name='assessments',
                                             blank=True)
 
@@ -278,6 +284,23 @@ class Assessment(LibraryEntityMixin):
 
     def __str__(self):
         return f'{self.title} ({self.get_assessment_type_display()})'
+
+
+class ResultsDetailChange(models.Model):
+    """Append-only: who changed when an exam's answer details show (or released them), and from what to what.
+    Nothing deletes a row; without the exam or the person, `assessment_ref` and `actor_ref` keep their ids."""
+    assessment = models.ForeignKey(Assessment, on_delete=models.SET_NULL, null=True, related_name='results_detail_changes')
+    assessment_ref = models.PositiveBigIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    actor_ref = models.PositiveBigIntegerField(null=True)
+    before = models.JSONField()
+    after = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'تغيير موعد تفاصيل الإجابات'
+        verbose_name_plural = 'تغييرات موعد تفاصيل الإجابات'
+        ordering = ['-id']
 
 
 class QuestionTopic(models.Model):
@@ -389,6 +412,9 @@ class AssessmentAttempt(models.Model):
     grading_version = models.PositiveSmallIntegerField(default=1)
     duration_seconds = models.PositiveIntegerField(default=0, verbose_name='المدة (ثانية)')
     submitted_at = models.DateTimeField(auto_now_add=True, verbose_name='وقت التسليم')
+    # The page's own name for the sitting (frontend lib/sittingKey.ts): a repeat of the same submit is known by it when
+    # the server has no start on record. Empty for older pages.
+    sitting_key = models.CharField(max_length=64, blank=True, default='', db_default='', verbose_name='مفتاح الجلسة')
     # Snapshot of every question at submission time (text, choices, marks, result).
     answers = models.JSONField(default=list, verbose_name='الإجابات')
 
@@ -438,6 +464,8 @@ class AssessmentStart(models.Model):
     attempt = models.OneToOneField(AssessmentAttempt, on_delete=models.CASCADE, null=True, blank=True,
                                    related_name='start', verbose_name='المحاولة')
     submitted_late = models.BooleanField(default=False, verbose_name='سُلّم بعد انتهاء الوقت')
+    # Made by the submit itself: a timed exam was handed in with no start on record, so its time is unknown. Always late.
+    made_at_submit = models.BooleanField(default=False, db_default=False, verbose_name='سُلّم بدون تسجيل بدء')
 
     class Meta:
         verbose_name = 'بدء اختبار'
@@ -571,7 +599,12 @@ class LectureProgress(models.Model):
     last_opened_at = models.DateTimeField(default=timezone.now)
     open_count = models.PositiveIntegerField(default=1)
     # Watch progress from the player's heartbeat (courses.progress). Additive; 0 / empty for older rows.
+    # Unique seconds of the video covered, at any speed up to 2x: the total length of `covered`.
     watched_seconds = models.PositiveIntegerField(default=0, db_default=0)
+    # The parts of the video played so far: [[start, end], ...] in seconds, merged and sorted.
+    covered = models.JSONField(default=list, db_default=models.Value([], models.JSONField()), blank=True)
+    # Seconds of video the server still believes without new time passing (courses.progress); 0 on the first beat.
+    watch_credit = models.FloatField(default=0, db_default=0)
     last_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
     max_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
     last_heartbeat_at = models.DateTimeField(null=True, blank=True)
@@ -595,6 +628,7 @@ class LectureProgress(models.Model):
     def record_open(cls, user, course_id, lecture_id):
         from django.db.models import F
         now = timezone.now()
+        LectureOpening.objects.create(user=user, course_id=course_id, lecture_id=lecture_id, opened_at=now)
         updated = cls.objects.filter(user=user, course_id=course_id, lecture_id=lecture_id).update(
             last_opened_at=now, open_count=F('open_count') + 1)
         if not updated:
@@ -605,6 +639,43 @@ class LectureProgress(models.Model):
             except IntegrityError:  # concurrent first open
                 cls.objects.filter(user=user, course_id=course_id, lecture_id=lecture_id).update(
                     last_opened_at=now, open_count=F('open_count') + 1)
+
+
+class LectureOpening(models.Model):
+    """One opening of a lecture by a student: `LectureProgress` keeps only the first and the last time. Usage data, like
+    WatchBeat: rows are never deleted or trimmed, also not with the student, course or lecture they name."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, related_name='+')
+    lecture = models.ForeignKey(Lecture, on_delete=models.SET_NULL, null=True, related_name='+')
+    opened_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        verbose_name = 'فتح محاضرة'
+        verbose_name_plural = 'مرات فتح المحاضرات'
+
+    def __str__(self):
+        return f'{self.user_id} → {self.course_id}/{self.lecture_id}'
+
+
+class WatchBeat(models.Model):
+    """One heartbeat of the player as it was received (courses.progress): the raw record behind `covered` and the study
+    time. Usage data: rows are never deleted or trimmed, also not with the student, course or lecture they name."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+',
+                             db_index=False)   # the index below starts with it
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, related_name='+')
+    lecture = models.ForeignKey(Lecture, on_delete=models.SET_NULL, null=True, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+    position = models.PositiveIntegerField()
+    # what the player said it played since its last beat; null: a player that sends only its position
+    segments = models.JSONField(null=True)
+
+    class Meta:
+        verbose_name = 'نبضة مشاهدة'
+        verbose_name_plural = 'نبضات المشاهدة'
+        indexes = [models.Index(fields=['user', 'lecture', 'created_at'], name='watchbeat_user_lecture')]
+
+    def __str__(self):
+        return f'{self.user_id} → {self.lecture_id} @ {self.position}'
 
 
 class StudyDay(models.Model):

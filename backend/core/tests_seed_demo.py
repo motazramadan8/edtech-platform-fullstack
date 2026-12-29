@@ -67,6 +67,17 @@ class SeedDemoTests(TestCase):
         self.assertTrue(User.objects.get(phone_number=demo.MAIN_PARENT).check_password(PASSWORD))
         self.assertFalse(User.objects.get(pk=self.real_student.pk).check_password(PASSWORD))
 
+    def test_a_seeded_paper_that_happens_to_be_blank_is_handed_in(self):
+        """Each question is skipped now and then, so a short timed quiz can be blank; how often depends on the hour."""
+        question, course = Factory.question(), Factory.course()
+        quiz = Factory.assessment([(question, 1)])
+        quiz.time_limit = 10
+        quiz.save()
+        for _ in range(2):
+            attempt = demo.Command._submit(self.real_student, quiz, course,
+                                           {'answers': {str(question.pk): {'selected_choice_ids': []}}, 'duration_seconds': 60})
+            self.assertFalse(attempt.start.made_at_submit)
+
     def test_every_status_is_shown(self):
         users = User.objects.filter(pk__in=demo.demo_user_ids())
         self.assertTrue(users.filter(is_suspended=True).exists())
@@ -84,6 +95,29 @@ class SeedDemoTests(TestCase):
         self.assertLessEqual({'PENDING', 'REVIEWED'},
                              set(AssessmentAttempt.objects.filter(user__in=users).values_list('review_status', flat=True)))
 
+    def test_every_timed_attempt_has_an_ordinary_start(self):
+        # Without one it would be marked late, and the student would see its grade but not its questions.
+        from courses.models import AssessmentAttempt, AssessmentStart
+        timed = AssessmentAttempt.objects.filter(assessment__time_limit__isnull=False)
+        self.assertTrue(timed.exists())
+        self.assertFalse(timed.filter(start__isnull=True).exists())
+        self.assertFalse(AssessmentStart.objects.filter(attempt__in=timed, made_at_submit=True).exists())
+        self.assertFalse(AssessmentStart.objects.filter(attempt__in=timed, submitted_late=True).exists())
+        for start in AssessmentStart.objects.filter(attempt__in=timed).select_related('attempt'):
+            self.assertLess(start.started_at, start.attempt.submitted_at)
+
+    def test_in_video_questions_can_be_edited_in_the_studio(self):
+        """An exam question can never be an in-video one, so the studio refuses every edit of such a checkpoint."""
+        from interactive.models import LectureCheckpoint
+        from interactive.services import question_in_assessment, validate_checkpoint
+        rows = list(LectureCheckpoint.objects.select_related('lecture', 'question'))
+        self.assertTrue(rows)
+        for cp in rows:
+            self.assertFalse(question_in_assessment(cp.question), cp.question.text)
+            self.assertGreater(cp.question.choices.filter(is_correct=True).count(), 0)
+            validate_checkpoint(lecture=cp.lecture, at_seconds=cp.at_seconds, question=cp.question, on_wrong=cp.on_wrong,
+                                exclude_id=cp.pk)
+
     def test_made_up_data_only(self):
         ids = demo.demo_user_ids()
         for ph in User.objects.filter(pk__in=ids).values_list('phone_number', flat=True):
@@ -99,7 +133,8 @@ class SeedDemoTests(TestCase):
         from speaking.models import SpeakingAttempt, SpeakingConfig, SpeakingSettings
         rows = SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids())
         self.assertEqual(set(rows.values_list('status', flat=True)), {'pending', 'ready', 'failed'})
-        self.assertEqual(SpeakingConfig.objects.get().criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        self.assertEqual(SpeakingConfig.objects.get(language='en-US').criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        self.assertEqual(set(SpeakingConfig.objects.values_list('language', flat=True)), {'en-US', 'en-GB', 'fr-FR'})
         ready = rows.filter(status='ready').first()
         self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds'})
         self.assertTrue(all(0 <= v <= 1 for v in ready.result['scores'].values()))   # normalised from 0-100
@@ -112,11 +147,12 @@ class SeedDemoTests(TestCase):
 
     def test_seeded_word_errors_point_at_their_reference_word(self):
         from speaking.models import SpeakingAttempt, SpeakingConfig
-        reference = [w.strip('.,;:!?"\'').lower() for w in SpeakingConfig.objects.get().reference_text.split()]
+        references = {c.question_id: [w.strip('.,;:!?"\'').lower() for w in c.reference_text.split()]
+                      for c in SpeakingConfig.objects.all()}   # one per question (each language has its own)
         seen = 0
         for sa in SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids(), status='ready'):
             for err in sa.result['word_errors']:
-                self.assertEqual(reference[err['index']], err['word'].lower(), err)
+                self.assertEqual(references[sa.question_id][err['index']], err['word'].lower(), err)
                 self.assertTrue(str(err.get('explanation', '')).strip(), err)   # the review shows it per word
                 self.assertNotIn('اتسمعت', err['explanation'])   # a fix to make, never a claim of what was heard
                 self.assertNotIn('سمع', err['explanation'])
@@ -416,6 +452,20 @@ class SeedGuardTests(TestCase):
 class SeedDemoJustAfterMidnightTests(TestCase):
     """A run a few minutes after local midnight still fills "today" (the staff overview's today figures): no
     session of seed_today may start on the previous day or end in the future (seed_coverage found today=0 at 00:02)."""
+
+    def test_monday_just_after_midnight_has_minutes_this_week(self):
+        """The week starts on Monday: at 00:02 the home's minutes and the weekly goal were 0 (CI of 28 Dec 2026). The
+        history may also have been made for Sunday, by a run that began before midnight."""
+        local = timezone.localtime()
+        monday = (local - timedelta(days=local.weekday())).replace(hour=0, minute=2, second=0, microsecond=0)
+        for history in (monday, monday - timedelta(minutes=62)):
+            with mock.patch('django.utils.timezone.now', return_value=monday), \
+                    mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}), \
+                    features(*released_keys(), 'ai_speaking', 'vstream_video'):
+                call_command('seed_demo', '--days', '14', '--now', history.isoformat(), stdout=StringIO())
+                cov = Coverage().run()
+            self.assertEqual([p.page for p, _r, _d in cov.empties if 'week' in p.page], [], history)
+            self.assertFalse(BehaviorSession.objects.filter(ended_at__gt=monday).exists())
 
     def test_todays_sessions_stay_today(self):
         local = timezone.localtime()

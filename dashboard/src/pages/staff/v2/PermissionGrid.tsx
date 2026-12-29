@@ -23,7 +23,7 @@ export function PermissionGrid(props: PermissionMatrixProps) {
     if (!p) return <td className="px-3 py-2" />;
     const locked = inherited.has(p.code);
     return (
-      <td className="px-3 py-2 text-center">
+      <td className="px-3 py-2 text-start">
         <label title={locked ? `${p.name} (${inheritedLabel})` : p.name}
           className={cn("inline-flex items-center gap-1", editable(p.code) ? "cursor-pointer" : "cursor-default")}>
           <input type="checkbox" className={BOX} checked={has(p.code)} disabled={!editable(p.code)} onChange={() => toggle(p)}
@@ -66,7 +66,7 @@ export function PermissionGrid(props: PermissionMatrixProps) {
                   <thead>
                     <tr className="text-xs text-ui-ink-muted">
                       <th scope="col" className="px-3 py-2 text-start font-semibold">{t("permissionMatrix.resource")}</th>
-                      {ACTIONS.map((a) => <th key={a} scope="col" className="px-3 py-2 text-center font-semibold">{t(ACTION_KEY[a])}</th>)}
+                      {ACTIONS.map((a) => <th key={a} scope="col" className="px-3 py-2 text-start font-semibold">{t(ACTION_KEY[a])}</th>)}
                       <th scope="col" className="px-3 py-2 text-start font-semibold">{t("permissionMatrix.special")}</th>
                       {!readOnly && <th scope="col" className="px-3 py-2"><span className="sr-only">{t("staffV2.rowToggle")}</span></th>}
                     </tr>
@@ -99,7 +99,7 @@ export function PermissionGrid(props: PermissionMatrixProps) {
                             </div>
                           </td>
                           {!readOnly && (
-                            <td className="px-3 py-2 text-end">
+                            <td className="px-3 py-2 text-start">
                               <button type="button" className={btnClass("quiet", "sm")} onClick={() => set(rowCodes, !allOn(rowCodes))}>
                                 {allOn(rowCodes) ? t("staffV2.none") : t("staffV2.all")}
                               </button>

@@ -31,6 +31,7 @@ export const BRAND: BrandConfig = {
     primary: "#7a0c1c",
     secondary: "#a3162b",
     accent: "#f5b52e",
+    surfaces: { page: "#f8f1ea", soft: "#f3e7dc" }, // the landing's cream and cream-2
     theme: {
       palette: {
         "chosen-blue": "#2c030a", // deep brand surface = landing footer

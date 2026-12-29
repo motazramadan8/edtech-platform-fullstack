@@ -6,7 +6,8 @@ Uses the effective (teacher-reviewed) answers; correct answers are only included
 from collections import defaultdict
 
 from .grading import effective_records
-from .models import Question
+from .models import AssessmentStart, Question
+from .results_detail import details_hidden
 
 
 def _choice_text(record, ids):
@@ -19,10 +20,17 @@ def exam_insights(attempts, *, family=False):
 
     Uses the effective (teacher-reviewed) records. Topics are looked up from the current question
     bank by snapshot question id; questions deleted since are grouped under "no topic".
-    family=True (students / parents): correct answers of "never reveal" exams are withheld.
+    family=True (students / parents): correct answers of "never reveal" exams are withheld, and
+    so are the mistakes of an attempt with no start on record. An exam whose answer details are still hidden
+    (courses.results_detail) is left out.
     """
+    # Handed in with no start on record: the questions stay hidden from the family (grading.questions_withheld).
+    withheld = set(AssessmentStart.objects.filter(attempt__in=[a.pk for a in attempts], made_at_submit=True)
+                   .values_list('attempt_id', flat=True)) if family else set()
     all_records = []
     for a in attempts:
+        if family and details_hidden(a.assessment):   # nothing about its questions, not even an accuracy per topic
+            continue
         for r in effective_records(a):
             all_records.append((a, r))
     qids = {r.get('id') for _, r in all_records if isinstance(r.get('id'), int)}
@@ -44,7 +52,7 @@ def exam_insights(attempts, *, family=False):
             b['correct'] += 1 if r['outcome'] == 'correct' else 0
             b['earned'] += earned
             b['total'] += total
-        if r['outcome'] in ('wrong', 'partial') and len(mistakes) < 50:
+        if r['outcome'] in ('wrong', 'partial') and len(mistakes) < 50 and a.pk not in withheld:
             mistakes.append({
                 'attempt_id': a.id, 'assessment_title': a.assessment.title, 'submitted_at': a.submitted_at,
                 'question_id': r.get('id'), 'question': r.get('text', ''), 'type': r.get('type'),

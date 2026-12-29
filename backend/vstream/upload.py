@@ -143,6 +143,17 @@ def create_session(lecture, user, filename, size_bytes, sha256=None, *, client=N
     return video, session
 
 
+def latest_for(lecture):
+    """What the studio shows for a lecture: its latest upload, or the video it plays when that one was removed; None when
+    there is neither. `playing` is the uuid the lecture plays now: a failed or unfinished replacement is not it."""
+    playing = lecture.vstream_video if lecture.video_source == 'VSTREAM' else None
+    v = VStreamVideo.objects.filter(target_lecture_id=lecture.pk).order_by('-pk').first()
+    if v is None or v.status == DELETED:
+        v = playing
+    return v and {'uuid': v.uuid, 'status': v.status, 'progress': v.progress, 'failed_reason': v.failed_reason,
+                  'playing': playing.uuid if playing else None}
+
+
 def attach_ready(video):
     """READY video -> its lecture takes it (source VSTREAM, length from the video), ONCE per upload: after that staff may
     have chosen another video, and a repeated event must not undo it. Only the

@@ -56,6 +56,11 @@ it("staff_ui_v2 is on by default (owner decision 22 Dec 2026); a server can stil
   expect(isFlagOn({ staff_ui_v2: false }, "staff_ui_v2")).toBe(false);
 });
 
+it("pronunciation_reference is off until the server turns it on (its page and the way to it: SpeakingQuestionPage.test.tsx)", () => {
+  expect(isFlagOn(undefined, "pronunciation_reference")).toBe(false);
+  expect(isFlagOn({ pronunciation_reference: true }, "pronunciation_reference")).toBe(true);
+});
+
 it("every dashboard flag in the registry is covered by this file", () => {
-  expect(Object.keys(FLAG_DEFAULTS)).toEqual(["behavior_tracking", "staff_ui_v2"]);
+  expect(Object.keys(FLAG_DEFAULTS)).toEqual(["behavior_tracking", "pronunciation_reference", "staff_ui_v2"]);
 });

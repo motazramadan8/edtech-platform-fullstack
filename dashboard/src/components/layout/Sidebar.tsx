@@ -152,7 +152,8 @@ export function Sidebar() {
           <LogOut size={14} />
           <span>{t("sidebar.signOut")}</span>
         </button>
-        <div style={{ marginTop: 8, color: "var(--text-500)" }}><SupportedByKhatwa className="justify-center" /></div>
+        {/* no wrapper: with the signature off nothing may stay here (its margin moved the foot up) */}
+        <SupportedByKhatwa className="mt-[8px] justify-center text-[color:var(--text-500)]" />
       </div>
     </aside>
   );

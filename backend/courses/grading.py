@@ -12,9 +12,15 @@ Submitted attempts store a full snapshot and are never re-graded when content ch
 Time limit (SEC-3): the exam page records a server start (`start_attempt`) when the student starts. On submit,
 for an assessment with a time limit, the stored duration is measured by the server from that start, and a
 submission after start + time_limit + EXAM_SUBMIT_GRACE_SECONDS is still accepted and graded (no student work is
-lost) but marked late on its start record (`AssessmentStart.submitted_late`). A submit with no start record (a
-client from before this change, mid-deploy) keeps the old behaviour (client-sent duration) and is logged.
+lost) but marked late on its start record (`AssessmentStart.submitted_late`). A submit of a timed exam with no start on
+record is graded too, but always marked late, with the reason (`AssessmentStart.made_at_submit`), and logged: the time it
+took is unknown. (Next release: refused. It is accepted for pages opened before a deploy.)
+
+A timed exam's questions are sent only inside a running sitting (`questions_open`): with the start answer, and with the
+exam while that sitting runs. Before it the student sees the number of questions, the marks and the rules.
 """
+import unicodedata
+import re
 import logging
 from datetime import timedelta
 from decimal import Decimal
@@ -33,8 +39,11 @@ TWO = Decimal('0.01')
 def fmt(value):
     return str(Decimal(value or 0).quantize(TWO))
 
+from core.permissions import is_content_staff
+
 from .models import AnswerReview, AssessmentAttempt, AssessmentStart
 from .question_types import TYPE_RULES, normalize_question_type
+from .results_detail import details_hidden, family_fields
 from .question_types import speaking_enabled as is_speaking_on
 
 MAX_TEXT_ANSWER = 5000
@@ -176,6 +185,7 @@ def resumable_start(user, assessment, course, now=None):
     return current if now <= end else None
 
 
+@transaction.atomic
 def start_attempt(*, user, assessment, course, resume_only=False):
     """Record (or return) the student's current start. Idempotent: starting again while the current start is
     still running returns it unchanged (the clock is not reset). Only a start whose time (plus grace) is over
@@ -183,6 +193,8 @@ def start_attempt(*, user, assessment, course, resume_only=False):
 
     `resume_only`: the student may only continue a running sitting (their access ended or a lock appeared while they
     were inside), so a sitting that ran out since the caller checked is refused, never replaced by a fresh one."""
+    # One start at a time per student (the lock of `submit_attempt`): two tabs or a double click open one sitting, one clock.
+    type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
     now = timezone.now()
     current = resumable_start(user, assessment, course, now)
     if current is not None:
@@ -194,6 +206,23 @@ def start_attempt(*, user, assessment, course, resume_only=False):
     if refusal is not None:
         raise StartRefused(refusal)
     return AssessmentStart.objects.create(user=user, assessment=assessment, course=course, started_at=now), True
+
+
+def questions_open(user, assessment, course):
+    """May this user see the questions now? Always without a time limit, and for content staff; else only while the
+    student's sitting runs: reading a timed exam before the start would be time that nobody counts."""
+    if not assessment.time_limit or is_content_staff(user):
+        return True
+    return course is not None and user.is_authenticated and resumable_start(user, assessment, course) is not None
+
+
+def sitting_to_record_in(user, assessment, course):
+    """False when a recording for this timed exam belongs to no sitting: never started, or its time ended long ago
+    (EXAM_RUNNING_GRACE after the deadline: a recording that was on its way when the time ended still arrives)."""
+    if not assessment.time_limit:
+        return True
+    start = _open_starts(user, assessment, course).first()
+    return start is not None and timezone.now() <= deadline(start, assessment) + EXAM_RUNNING_GRACE
 
 
 SITTING_OVER = 'sitting_over'   # resume_only: there is no running sitting left to resume
@@ -219,6 +248,37 @@ def _claimed_start(data):
     return parsed if timezone.is_aware(parsed) else timezone.make_aware(parsed)
 
 
+SITTING_KEY = re.compile(r'[A-Za-z0-9-]{16,64}')
+
+
+def _sitting_key(data):
+    """The page's own name for the sitting, or '' when it sent none or something else (handled as before keys)."""
+    raw = data.get('sitting_key') if hasattr(data, 'get') else None
+    return raw if isinstance(raw, str) and SITTING_KEY.fullmatch(raw) else ''
+
+
+def _named_open_start(user, assessment, course, claimed):
+    """The start this submit names, when nothing was submitted for it yet, or None."""
+    return _open_starts(user, assessment, course).filter(started_at=claimed).first() if claimed is not None else None
+
+
+def _recorded_key(user, assessment, course, key, claimed):
+    """(attempt, result) already recorded under this sitting's key, or None. A sitting whose confirmed start is newer than
+    that attempt is another sitting, whatever its key says: its answers are never dropped for an older score. So is one that
+    names a start which is still open: nothing was recorded for it, and two sittings can share a key (a tab left open, the
+    exam started again in another one)."""
+    if not key or _named_open_start(user, assessment, course, claimed) is not None:
+        return None
+    attempts = AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course, sitting_key=key)
+    if claimed is not None:
+        attempts = attempts.filter(submitted_at__gte=claimed)
+    attempt = attempts.select_related('start').order_by('submitted_at', 'id').first()
+    if attempt is None:
+        return None
+    start = getattr(attempt, 'start', None)
+    return attempt, _recorded_result(attempt, late=bool(start and start.submitted_late))
+
+
 def _recorded_sitting(user, assessment, course, claimed):
     """I4: the start of an ALREADY SUBMITTED sitting that this submit explicitly names, or None. Only an explicit
     match (the client echoes the start answer's `started_at` unchanged, microseconds included) counts: a submit that names no sitting, or a sitting that has no attempt yet, is never a duplicate, so a
@@ -231,13 +291,76 @@ def _recorded_sitting(user, assessment, course, claimed):
             .select_related('attempt').order_by('-started_at', '-id').first())
 
 
+def _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key):
+    """(attempt, result) of this sitting when another submit of it finished after this one arrived, or None. A submit that
+    names no sitting belongs to the start that was open when it arrived (`opened`); with no start at all, to the attempt
+    recorded since (`arrived`), which nobody could have made in another sitting in that moment."""
+    done = _recorded_sitting(user, assessment, course, claimed)   # the named start first: a key can be shared
+    if done is not None:
+        return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
+    named = _recorded_key(user, assessment, course, key, claimed)
+    if named is not None:
+        return named
+    if claimed is not None:
+        return None
+    if opened is not None:
+        done = AssessmentStart.objects.filter(pk=opened, attempt__isnull=False).select_related('attempt').first()
+    else:
+        attempt = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course,
+                                                    submitted_at__gte=arrived).order_by('submitted_at', 'id').first())
+        return attempt and (attempt, _recorded_result(attempt, late=bool(assessment.time_limit)))
+    return done and (done.attempt, _recorded_result(done.attempt, late=done.submitted_late))
+
+
+# Blank although Unicode calls them letters or symbols: the Hangul fillers and the empty Braille pattern.
+_BLANK = '\u115f\u1160\u3164\uffa0\u2800'
+
+
+def _visible(char):
+    """Not a space, a control or format character, a bare mark (accent, variation selector) or a blank."""
+    return unicodedata.category(char)[0] not in 'CZM' and char not in _BLANK
+
+
+def _answered(record):
+    """Does this graded record hold an answer: a choice of the question, some text, or a recording?"""
+    if record['type'] == 'SPEAKING':
+        return bool((record.get('speaking') or {}).get('recording_id'))
+    return bool(record['selected_ids'] or any(_visible(c) for c in record['text_answer']))
+
+
+def _speaking_refusal(exc):
+    """With the code and the question, so the page can send the other answers without that recording."""
+    return ValidationError({'answers': exc.message, 'code': exc.code, **exc.extra})
+
+
 def submit_attempt(*, user, assessment, course, data):
+    since = None
+    while True:   # again only when another sitting took a recording that the server had chosen: each round has one less
+        try:
+            return _submit_attempt(user, assessment, course, data, since)
+        except _ChooseAgain as exc:
+            since = exc.since
+
+
+class _ChooseAgain(Exception):
+    def __init__(self, since):
+        self.since = since
+
+
+def _submit_attempt(user, assessment, course, data, since=None):
     # I4: the same sitting submitted again (second tab, double click, retry after a network drop) returns the recorded
     # attempt and its grade: nothing is created, no attempt is used up. Decided before anything else, so a duplicate
     # can never fail on the answers it carries (e.g. a speaking recording that has since been used).
-    done = _recorded_sitting(user, assessment, course, _claimed_start(data))
+    arrived = since[0] if since else timezone.now()
+    claimed = _claimed_start(data)
+    done = _recorded_sitting(user, assessment, course, claimed)
     if done is not None:
         return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
+    key = _sitting_key(data)
+    named = _recorded_key(user, assessment, course, key, claimed)
+    if named is not None:   # before looking for an open start: an old abandoned one would be taken for this sitting
+        return named
+    opened = since[1] if since else _open_starts(user, assessment, course).values_list('pk', flat=True).first()
     parsed, duration = parse_submission(data)
     links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices') \
         .filter(question__is_active=True)
@@ -250,19 +373,38 @@ def submit_attempt(*, user, assessment, course, data):
     if speaking_on:
         from speaking import services as speaking
         try:
-            speaking_plan = speaking.prepare_records(user, assessment, result, parsed)
+            speaking_plan = speaking.prepare_records(user, assessment, result, parsed,
+                                                     _named_open_start(user, assessment, course, claimed))
         except speaking.SpeakingError as exc:
-            raise ValidationError({'answers': exc.message})
+            done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)   # its recording was used just now
+            if done is not None:
+                return done
+            raise _speaking_refusal(exc)
     with transaction.atomic():
+        # One submit at a time per student. The same sitting submitted twice at the same moment (two tabs whose time ends
+        # together, a retry while the first request still runs): the second one waited here, and gets the first one's
+        # attempt. PostgreSQL would otherwise skip the start the first one took, and this would become a second attempt.
+        type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
+        done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)
+        if done is not None:
+            return done
+        if speaking_plan:
+            try:
+                speaking.refuse_taken(speaking_plan)
+            except speaking.TakenMeanwhile:
+                raise _ChooseAgain((arrived, opened))   # out of the lock: choosing may ask the service for the minutes
+            except speaking.SpeakingError as exc:
+                raise _speaking_refusal(exc)
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
-        start = _open_starts(user, assessment, course).select_for_update().first()
-        from .assessment_rules import ATTEMPTS_USED_UP, attempts_used, start_refusal
+        # The one this submit names, if it is still open: answers sent long after their time must not take a newer sitting.
+        opens = _open_starts(user, assessment, course).select_for_update()
+        start = (opens.filter(started_at=claimed).first() if claimed is not None else None) or opens.first()
+        from .assessment_rules import ATTEMPTS_USED_UP, NEWER_SITTING, attempts_used, start_refusal
         if assessment.max_attempts:
-            # Serialise this student's submits so two tabs (or an old expired start reused after a newer one)
-            # cannot both pass the count; the row lock is held until this transaction ends.
-            type(user).objects.select_for_update().filter(pk=user.pk).first()
-            if attempts_used(user, assessment, course) >= assessment.max_attempts:
+            # The student's row is locked: two tabs (or an old expired start reused after a newer one) cannot both pass.
+            used = attempts_used(user, assessment, course)
+            if used >= assessment.max_attempts:
                 newest = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course)
                           .order_by('-submitted_at').values_list('submitted_at', flat=True).first())
                 # Refuse only a start that predates the latest submission (an old expired start reused after a
@@ -270,6 +412,19 @@ def submit_attempt(*, user, assessment, course, data):
                 # the student was answering: its answers are kept.
                 if start is None or (newest is not None and start.started_at <= newest):
                     raise StartRefused(ATTEMPTS_USED_UP)
+            elif used + 1 == assessment.max_attempts and start is not None and assessment.time_limit:
+                # A forgotten tab whose time is long over must not take the last attempt from the sitting the student is
+                # in now. The page keeps these answers and sends them again later: they count if that one is never handed in.
+                newer = opens.filter(started_at__gt=start.started_at).first()
+                if now > deadline(start, assessment) and newer is not None and now <= deadline(newer, assessment):
+                    raise StartRefused(NEWER_SITTING)
+        if start is None and assessment.time_limit:
+            if not any(_answered(record) for record in result['records']):
+                # Nothing was started and nothing answered: there is no work to keep, and no attempt is used up.
+                raise ValidationError({'answers': 'لم تصل أي إجابة. أعد تحميل الصفحة لتبدأ الاختبار.'})
+            if AssessmentStart.objects.filter(user=user, assessment=assessment, made_at_submit=True).exists():
+                # Once is a page from before a deploy; again and again, the marks would tell the right answers.
+                raise ValidationError({'answers': 'سبق أن سلّمت هذا الاختبار بدون بدء. أعد تحميل الصفحة وابدأه من جديد.'})
         if start is None:
             # No server start (old client or a direct call): the rules a start would have checked apply here.
             # A submit that belongs to an allowed start is never refused for the close date.
@@ -280,15 +435,22 @@ def submit_attempt(*, user, assessment, course, data):
         if start is not None and assessment.time_limit:
             duration = max(0, min(int((now - start.started_at).total_seconds()), MAX_DURATION_SECONDS))
             late = now > deadline(start, assessment)
+            if not parsed and now < start.started_at + timedelta(minutes=assessment.time_limit) and any(
+                    link.question.question_type != 'SPEAKING' for link in links):
+                # A page from before the questions moved to the start answer shows an empty exam. The current page never
+                # sends one empty before the time ends, so nothing is recorded: after a reload the sitting goes on.
+                raise ValidationError({'answers': 'لم تصل أي إجابة. أعد تحميل الصفحة لتكمل الاختبار.'})
         elif start is None and assessment.time_limit:
-            logger.warning('exam submit without a server start record (old client?): user=%s assessment=%s '
-                           'course=%s; client duration kept', user.pk, assessment.pk, getattr(course, 'pk', None))
+            start, late = AssessmentStart(user=user, assessment=assessment, course=course, started_at=now,
+                                          made_at_submit=True), True
+            logger.warning('exam submit without a server start record, marked late: user=%s assessment=%s course=%s; '
+                           'client duration kept', user.pk, assessment.pk, getattr(course, 'pk', None))
         attempt = AssessmentAttempt.objects.create(
             user=user, assessment=assessment, course=course,
             score=result['score'], total_scoreable=result['total_scoreable'], score_pct=result['score_pct'],
             marks_awarded=result['marks_awarded'], gradable_marks=result['gradable_marks'],
             total_marks=result['total_marks'], grading_version=2,
-            duration_seconds=duration, answers=result['records'],
+            duration_seconds=duration, answers=result['records'], sitting_key=key,
             review_status=(AssessmentAttempt.REVIEW_PENDING
                            if any(r['is_correct'] is None for r in result['records'])
                            else AssessmentAttempt.REVIEW_AUTO),
@@ -296,10 +458,12 @@ def submit_attempt(*, user, assessment, course, data):
         if start is not None:
             start.attempt = attempt
             start.submitted_late = late
-            start.save(update_fields=['attempt', 'submitted_late'])
+            start.save(**({} if start._state.adding else {'update_fields': ['attempt', 'submitted_late']}))
             if late:
                 logger.info('late exam submission accepted and marked late: attempt=%s start=%s',
                             attempt.pk, start.pk)
+        if speaking_plan:   # before the lock is released: no other sitting can take these recordings from here on
+            speaking.link_recordings(attempt, speaking_plan)
     if speaking_plan:
         speaking.settle_after_submit(attempt, speaking_plan)
     result['late'] = late
@@ -327,8 +491,17 @@ def submit_totals(attempt, result):
             'records': effective_records(attempt)}
 
 
-def review_payload(assessment, records):
+def questions_withheld(attempt):
+    """A timed exam handed in with no start on record is graded, but its questions and answers are not shown to the
+    student or parent: a junk submit would otherwise be a way to read them before a clean start. Staff see everything."""
+    start = getattr(attempt, 'start', None)
+    return start is not None and start.made_at_submit
+
+
+def review_payload(assessment, records, attempt=None):
     """Per-question review returned after submission. Correct answers only if the assessment allows it."""
+    if details_hidden(assessment) or (attempt is not None and questions_withheld(attempt)):
+        return []
     reveal = assessment.reveal_answers == 'AFTER_SUBMIT'
     return [{
         'question_id': r['id'],
@@ -489,8 +662,11 @@ def family_records(attempt):
 
     Correct answers are withheld when the assessment is set to never reveal them
     (assessment.reveal_answers == 'NEVER'); the student's own answer and the teacher's comment
-    are always shown.
+    are always shown. Empty for an attempt whose questions are withheld (`questions_withheld`), and while the
+    exam's answer details are hidden (courses.results_detail).
     """
+    if details_hidden(attempt.assessment) or questions_withheld(attempt):
+        return []
     hide = attempt.assessment.reveal_answers == 'NEVER'
     records = effective_records(attempt)
     if is_speaking_on():
@@ -503,12 +679,21 @@ def family_records(attempt):
     return records
 
 
+def graded_by_ai(attempt):
+    """The grade is final and no person had a part in it: every manual answer was a Speaking one the AI marked. Needs a
+    Speaking answer, so a review whose teacher's account was deleted (reviewed_by empty too) stays the teacher's."""
+    return (attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED and attempt.reviewed_by_id is None
+            and any(isinstance(r, dict) and r.get('type') == 'SPEAKING' for r in attempt.answers or [])
+            and not any(r.reviewed_by_id for r in attempt.answer_reviews.all()))
+
+
 def family_attempt_summary(attempt):
     """One row of the "My results" list / parent exam list."""
     reviewed = attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED
     pending = 0
     if attempt.review_status == AssessmentAttempt.REVIEW_PENDING:
         pending = summarize(effective_records(attempt))['pending_count']
+    details = family_fields(attempt.assessment)
     return {
         'id': attempt.id,
         'assessment_id': attempt.assessment_id,
@@ -524,9 +709,11 @@ def family_attempt_summary(attempt):
                              else attempt.marks_awarded or 0),
         'total_marks': fmt(attempt.total_marks) if attempt.total_marks is not None else None,
         'review_status': attempt.review_status,
+        'graded_by_ai': graded_by_ai(attempt),
         'pending_count': pending,
-        'teacher_feedback': attempt.teacher_feedback,
+        'teacher_feedback': '' if details['details_hidden'] else attempt.teacher_feedback,
         'reviewed_at': attempt.reviewed_at,
         'reviewed_by': ((getattr(attempt.reviewed_by, 'full_name', '') or None) if attempt.reviewed_by_id else None),
         'answers_hidden': attempt.assessment.reveal_answers == 'NEVER',
+        **details,
     }

@@ -42,6 +42,10 @@ class AudioRejected(ReviewerError):
         self.status = status
 
 
+class TextRejected(ReviewerError):
+    """422 "reference_text has no words": the question is wrong, not the student's recording."""
+
+
 class NotAvailable(ReviewerError):
     """The service does not offer this call yet (404/405/501)."""
 
@@ -73,6 +77,8 @@ class ReviewerClient:
         if resp.status == 429:
             raise QuotaExhausted(_detail(resp) or 'quota')
         if resp.status in (400, 413, 415, 422) and method == 'POST' and path == '/v1/assessments':
+            if resp.status == 422 and 'no words' in _detail(resp):
+                raise TextRejected('no words')
             raise AudioRejected(resp.status)
         if resp.status in (404, 405, 501):
             raise NotAvailable(path)
@@ -85,13 +91,17 @@ class ReviewerClient:
             return resp.data, (resp.headers.get('Content-Type') or 'application/octet-stream').split(';')[0].strip()
         return json.loads(resp.data or b'null')
 
-    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, language, criteria):
+    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, locale, criteria):
         fields = {'audio': ('recording', audio, content_type), 'student_ref': student_ref, 'attempt_id': attempt_id,
-                  'reference_text': reference_text, 'language': language, 'criteria': json.dumps(criteria)}
+                  'reference_text': reference_text, 'locale': locale, 'criteria': json.dumps(criteria)}
         return self._call('POST', '/v1/assessments', fields=fields)
 
     def get_assessment(self, remote_id):
         return self._call('GET', f'/v1/assessments/{remote_id}')
+
+    def locales(self):
+        """GET /v1/locales -> {default, locales: [{locale, language, label}]}: the languages a question can be assessed in."""
+        return self._call('GET', '/v1/locales')
 
     def quota(self):
         return self._call('GET', '/v1/quota')
@@ -134,6 +144,8 @@ class ReviewerClient:
 
 
 MS = 60_000
+FAKE_LOCALES = [('en-US', 'English (United States)'), ('en-GB', 'English (United Kingdom)'), ('fr-FR', 'French (France)'),
+                ('de-DE', 'German (Germany)'), ('es-ES', 'Spanish (Spain)'), ('it-IT', 'Italian'), ('ar-EG', 'Arabic (Egypt)')]
 
 
 class FakeReviewerClient:
@@ -162,35 +174,49 @@ class FakeReviewerClient:
         self.extra_keys = {}           # Idempotency-Key -> the request it made
         self.audio_available = False
         self.reject_audio = None
+        self.locale_payload = None     # GET /v1/locales answer; None = the default list
+        self.locales_fail = None       # an exception raised by locales()
+        self.locales_calls = 0
 
     def _limit(self, ref):
         return self.student_limit_ms.get(ref, self.default_student_ms)
 
-    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, language, criteria):
+    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, locale, criteria):
         if self.fail_with:
             raise self.fail_with
         self.calls.append({'student_ref': student_ref, 'attempt_id': attempt_id, 'reference_text': reference_text,
-                           'language': language, 'criteria': criteria, 'content_type': content_type,
+                           'locale': locale, 'criteria': criteria, 'content_type': content_type,
                            'bytes': len(audio)})
         if attempt_id in self.jobs:    # the service's idempotency: same job, nothing charged again
             return self._out(self.jobs[attempt_id])
         if self.used_ms.get(student_ref, 0) >= self._limit(student_ref):
             raise QuotaExhausted('student_quota_exceeded')
+        if self._standing(student_ref)['tenant_remaining_ms'] <= 0:
+            raise QuotaExhausted('tenant_quota_exceeded')
         if self.reject_audio:
             raise AudioRejected(self.reject_audio)
         job = {'id': str(uuid.uuid4()), 'attempt_id': attempt_id, 'status': 'done' if self.auto_done else 'queued',
-               'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref}
+               'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref, 'locale': locale}
         self.jobs[attempt_id] = job
         return self._out(job)
 
     @staticmethod
     def _out(job):
-        return {k: job[k] for k in ('id', 'attempt_id', 'status', 'result', 'error')}
+        """The real service's answer (its AssessmentOut): the result fields at the top level, null or empty until done."""
+        empty = {'locale': job.get('locale', 'en-US'), 'scores': None, 'word_errors': [], 'evaluation': None, 'transcript': None, 'billed_seconds': None}
+        return {**{k: job[k] for k in ('id', 'attempt_id', 'status', 'error')}, **empty, **(job['result'] or {})}
 
     def finish(self, attempt_id, result=None, status='done', error=''):
         """Test helper: the worker finished (or gave up on) a job."""
         job = self.jobs[attempt_id]
         job.update(status=status, result=(result or self.result) if status == 'done' else None, error=error)
+
+    def locales(self):
+        if self.locales_fail:
+            raise self.locales_fail
+        self.locales_calls += 1
+        return self.locale_payload or {'default': 'en-US', 'locales': [
+            {'locale': c, 'language': l.split(' (')[0], 'label': l} for c, l in FAKE_LOCALES]}
 
     def get_assessment(self, remote_id):
         if self.fail_with:

@@ -32,3 +32,6 @@ export function fmtV2(n: number | null | undefined, digits = 0): string {
   if (n === null || n === undefined) return "—";
   return n.toLocaleString(latinLocale(), { maximumFractionDigits: digits });
 }
+
+/** A number range such as "10–19" keeps its order inside right-to-left text (Unicode left-to-right isolate). */
+export const ltrRange = (v: string) => `\u2066${v}\u2069`;

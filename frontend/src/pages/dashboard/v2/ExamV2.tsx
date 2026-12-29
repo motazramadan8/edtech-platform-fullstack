@@ -49,8 +49,8 @@ export function ExamCrumbsV2({ back, crumbs }: { back: string; crumbs: Crumb[] }
           <span key={i} className="flex min-w-0 items-center gap-2">
             {i > 0 && <span aria-hidden="true">/</span>}
             {c.to && i < crumbs.length - 1
-              ? <Link to={c.to} className="truncate hover:text-ui-primary-ink">{c.label}</Link>
-              : <span className="truncate font-semibold text-ui-ink" aria-current="page">{c.label}</span>}
+              ? <Link to={c.to} className="truncate hover:text-ui-primary-ink"><span dir="auto">{c.label}</span></Link>
+              : <span className="truncate font-semibold text-ui-ink" aria-current="page"><span dir="auto">{c.label}</span></span>}
           </span>
         ))}
       </nav>
@@ -93,7 +93,7 @@ function LastResultV2({ last, attemptsLeft }: { last: AssessmentLastAttempt; att
   );
 }
 
-export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, refusal, lastAttempt, attemptsLeft, onStart }: {
+export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, refusal, lastAttempt, attemptsLeft, starting, startFailed, unsent, unsentWaits, onStart }: {
   title: string;
   /** the unit that holds it (Exam board: "امتحان · الوحدة الأولى"); absent at the course root or without the tree */
   unit?: string | null;
@@ -112,6 +112,12 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
   /** the student's last submitted attempt here, and how many attempts remain (null: no limit) */
   lastAttempt?: AssessmentLastAttempt | null;
   attemptsLeft?: number | null;
+  /** a timed exam opens only when the server confirmed its start: waiting for it, or it could not be reached */
+  starting?: boolean;
+  startFailed?: boolean;
+  /** the answers of the sitting before, not sent yet or just sent; nothing starts while they wait */
+  unsent?: ReactNode;
+  unsentWaits?: boolean;
   onStart: () => void;
 }) {
   const { t } = useTranslation();
@@ -132,8 +138,8 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         {isExam ? t("quiz.typeExam") : t("quiz.typeQuizShort")}
         {unit ? <span data-unit> · <bdi>{unit}</bdi></span> : null}
       </Chip>
-      <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]">{title}</h1>
-      {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft">{description}</p>}
+      <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]"><span dir="auto">{title}</span></h1>
+      {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft"><span dir="auto">{description}</span></p>}
 
       {lastAttempt && <LastResultV2 last={lastAttempt} attemptsLeft={attemptsLeft} />}
       <div className={`grid w-full gap-3 ${TILE_COLS[tiles.length]}`}>{tiles}</div>
@@ -152,8 +158,14 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
           {refusal ?? t(blockedReason === "closed" ? "quiz.blocked.closed" : "quiz.blocked.attemptsUsedUp")}
         </p>
       )}
-      <Button onClick={onStart} disabled={!!blockedReason || !!refusal} className="w-full rounded-[18px] py-4 text-[17px]">
-        {lastAttempt ? t("quiz.last.again") : isExam ? t("quiz.startExam") : t("quiz.start")}
+      {startFailed && !blockedReason && !refusal && (
+        <p data-start-failed role="alert" className="m-0 w-full rounded-[14px] bg-ui-bad-bg px-4 py-3 text-center text-[14px] font-semibold text-ui-bad">
+          {t("quiz.startFailed")}
+        </p>
+      )}
+      {unsent && <div className="w-full rounded-[14px] bg-ui-tint-primary px-4 py-3 text-center text-[14px] font-semibold text-ui-ink">{unsent}</div>}
+      <Button onClick={onStart} aria-busy={starting} disabled={!!blockedReason || !!refusal || starting || unsentWaits} className="w-full rounded-[18px] py-4 text-[17px]">
+        {starting ? t("quiz.starting") : startFailed ? t("quiz.startAgain") : lastAttempt ? t("quiz.last.again") : isExam ? t("quiz.startExam") : t("quiz.start")}
         <ChevronLeft aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Button>
       {closes && (
@@ -174,7 +186,7 @@ function choiceClass({ selected, correct, wrong }: { selected: boolean; correct:
   return "border border-ui-line-strong bg-ui-card text-ui-ink hover:border-ui-primary-ink";
 }
 
-export function QuestionCardV2({ question, index, answer, submitted, marked, onChange, onMark, onNext, onPaused, onSpeakingResult }: {
+export function QuestionCardV2({ question, index, answer, submitted, sittingStart, confirmStart, marked, onChange, onMark, onNext, onPaused, onSpeakingResult }: {
   question: Question;
   index: number;
   answer: ExamAnswer | undefined;
@@ -188,6 +200,10 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
   onSpeakingResult?: () => void;
   /** the Speaking recorder is paused (minutes used up) or open again */
   onPaused?: (questionId: number, on: boolean) => void;
+  /** the server's start of the sitting being answered */
+  sittingStart?: string | null;
+  /** resolves once the server confirmed that start (asks again if the call failed): a recording is sent only after it */
+  confirmStart?: () => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   // The same reveal rules as the old screen: verdicts only after submission, from the server's review.
@@ -198,7 +214,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
   // AI Speaking Reviewer: its own card (behind the ai_speaking feature, nothing without it)
   if (question.question_type === "SPEAKING") {
     return <SpeakingQuestionV2 question={question} index={index} answer={answer} marked={marked} onChange={onChange} onMark={onMark} onNext={onNext}
-      submitted={submitted} onPaused={onPaused} onResult={submitted ? onSpeakingResult : undefined} />;
+      submitted={submitted} sittingStart={sittingStart} confirmStart={confirmStart} onPaused={onPaused} onResult={submitted ? onSpeakingResult : undefined} />;
   }
 
   return (
@@ -224,7 +240,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
               : index + 1}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-[15.5px] font-semibold leading-relaxed text-ui-ink">{question.text}</p>
+          <p className="m-0 text-[15.5px] font-semibold leading-relaxed text-ui-ink"><span dir="auto">{question.text}</span></p>
           <p className="m-0 mt-1 text-[13px] font-semibold text-ui-accent-ink">
             {submitted && question.marks_awarded !== undefined
               ? t("quiz.marksOf", { awarded: Number(question.marks_awarded), total: Number(question.marks) })
@@ -296,7 +312,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
                         {sel && <span className={cn("h-2 w-2 bg-ui-on-primary", multi ? "rounded-sm" : "rounded-full")} />}
                       </span>
                     )}
-                {choice.text}
+                <span dir="auto">{choice.text}</span>
               </button>
             );
           })}
@@ -307,6 +323,8 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
         <div className="flex flex-col gap-2">
           <textarea
             disabled={submitted}
+            // an English answer is written from the left; empty: the page's own direction, for the placeholder
+            dir={answer?.text ? "auto" : undefined}
             value={answer?.text ?? ""}
             onChange={(e) => onChange({ selectedIds: [], text: e.target.value })}
             placeholder={t("quiz.answerPlaceholder")}
@@ -328,8 +346,8 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
 // ── In the exam ───────────────────────────────────────────────────────────────
 
 export function ExamActiveV2({
-  title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onPaused, onTrySubmit,
-  submitError, serverError, submitting, timerFmt, timeLeft,
+  title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onPaused, sittingStart, confirmStart, onTrySubmit,
+  submitError, locked, serverError, sendAction, submitting, timerFmt, timeLeft,
 }: {
   title: string;
   isExam: boolean;
@@ -341,9 +359,17 @@ export function ExamActiveV2({
   onAnswer: (questionId: number, a: ExamAnswer) => void;
   onMark: (questionId: number) => void;
   onPaused?: (questionId: number, on: boolean) => void;
+  /** the server's start of the sitting being answered */
+  sittingStart?: string | null;
+  /** resolves once the server confirmed that start (asks again if the call failed): a recording is sent only after it */
+  confirmStart?: () => Promise<boolean>;
   onTrySubmit: () => void;
   submitError: number[] | null;
+  /** the time is up: the question can be read, not answered */
+  locked?: boolean;
   serverError: string | null;
+  /** beside that message: send now, or the link to the results */
+  sendAction?: ReactNode;
   submitting: boolean;
   timerFmt: string | null;
   timeLeft: number | null;
@@ -367,7 +393,7 @@ export function ExamActiveV2({
       <Card className="sticky top-0 z-10 flex flex-col gap-3 px-5 py-4 shadow-ui">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="m-0 line-clamp-1 font-ui-display text-[17px] font-bold text-ui-ink">{title}</h1>
+            <h1 className="m-0 line-clamp-1 font-ui-display text-[17px] font-bold text-ui-ink"><span dir="auto">{title}</span></h1>
             <p className="m-0 mt-0.5 text-[13px] text-ui-ink-muted">
               {t("quiz.answeredOf", { count: answeredCount, total: questions.length })}
             </p>
@@ -388,7 +414,7 @@ export function ExamActiveV2({
 
       {(serverError || submitting) && (
         <div role="status" className={cn("rounded-2xl px-4 py-3 text-[14px]", serverError ? "bg-ui-bad-bg text-ui-bad" : "bg-ui-sunken text-ui-ink-soft")}>
-          {serverError ?? t("quiz.grading")}
+          {serverError ?? t("quiz.grading")} {sendAction}
         </div>
       )}
 
@@ -405,6 +431,7 @@ export function ExamActiveV2({
       <div className="flex flex-col items-start gap-5 lg:flex-row">
         <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
           {current && (
+            <div data-exam-question inert={locked}>
             <QuestionCardV2
               key={current.id}
               question={current}
@@ -415,8 +442,11 @@ export function ExamActiveV2({
               onChange={(a) => onAnswer(current.id, a)}
               onMark={() => onMark(current.id)}
               onPaused={onPaused}
+              sittingStart={sittingStart}
+              confirmStart={confirmStart}
               onNext={last ? undefined : () => onNavigate(Math.min(questions.length - 1, currentIdx + 1))}
             />
+            </div>
           )}
           <div className="flex items-center justify-between gap-3">
             <Button variant="outline" onClick={() => onNavigate(Math.max(0, currentIdx - 1))} disabled={currentIdx === 0}>
@@ -508,7 +538,7 @@ export function ExamResultV2({ title, correct, total, final, scoreLine, rewriteC
   const circumference = 2 * Math.PI * 42;
   return (
     <Card className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-6 py-8 text-center">
-      <h1 className="m-0 font-ui-display text-[22px] font-bold leading-snug text-ui-ink">{title}</h1>
+      <h1 className="m-0 font-ui-display text-[22px] font-bold leading-snug text-ui-ink"><span dir="auto">{title}</span></h1>
       {scoreLine}
       <div className="relative h-36 w-36">
         <svg className="h-full w-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">

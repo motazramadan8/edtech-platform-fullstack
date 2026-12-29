@@ -15,7 +15,7 @@ export function currencyLabel(): string {
 /** Format a price in the brand currency. Backend sends decimals as strings, e.g. "250.00". */
 export function formatPrice(price: string | number | null | undefined): string {
   const value = Number(price ?? 0)
-  const formatted = new Intl.NumberFormat(currentLanguage() === 'ar' ? 'ar-EG' : 'en-EG', {
+  const formatted = new Intl.NumberFormat(currentLanguage() === 'ar' ? 'ar-EG-u-nu-latn' : 'en-EG', {
     maximumFractionDigits: value % 1 === 0 ? 0 : 2,
   }).format(value)
   return i18n.t('common.price', { amount: formatted, currency: currencyLabel() })
@@ -33,9 +33,12 @@ export function localName(item: { name_ar?: string; name_en?: string; label_ar?:
   return currentLanguage() === 'en' ? en || ar : ar || en
 }
 
-/** Locale for dates/numbers in the UI language (Arabic digits in Arabic, Latin in English). */
+/** A locale with Western digits; one that already names its digits stays as it is. */
+export const westernDigits = (locale: string) => (locale.includes('-u-nu-') ? locale : `${locale}-u-nu-latn`)
+
+/** Locale for dates/numbers in the UI language, with Western digits in both (owner's rule: 27/12/2026, never ٢٧/١٢/٢٠٢٦). */
 export function uiLocale(): string {
-  return currentLanguage() === 'ar' ? 'ar-EG' : 'en-GB'
+  return currentLanguage() === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB'
 }
 
 /** A length in seconds as the video player shows it: m:ss, or h:mm:ss from one hour (Latin digits, always LTR). */
