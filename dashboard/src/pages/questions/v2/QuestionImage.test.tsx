@@ -161,6 +161,14 @@ describe("Studio question inspector photo", () => {
     expect(h.saves[0].body).toBeInstanceOf(FormData);
   });
 
+  it("keeps unsaved text when a refetch brings a new signed address for the same photo", () => {
+    const props = { canEdit: true, canEditQuestion: true, onEdit: vi.fn(), onRemove: vi.fn(), onJump: vi.fn(), onQuestionSaved: vi.fn() };
+    const { rerender } = render(<QuestionInspector checkpoint={cp("https://fixture.test/q.png?token=1")} {...props} />);
+    fireEvent.change(screen.getByDisplayValue("Fixture"), { target: { value: "Not saved yet" } });
+    rerender(<QuestionInspector checkpoint={cp("https://fixture.test/q.png?token=2")} {...props} />);
+    expect(screen.getByDisplayValue("Not saved yet")).toBeTruthy();
+  });
+
   it("text changed + photo upload fails: the error and the chosen file stay visible, the lecture is not refetched", async () => {
     h.failImage = { status: 400, data: { image: ["الملف ليس صورة."] } };
     const onSaved = vi.fn();

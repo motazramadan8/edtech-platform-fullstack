@@ -58,7 +58,7 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
       {cp.past_end && <p role="note" className="rounded-lg bg-ui-warn-bg px-3 py-2 text-xs text-ui-warn">{t("studio.pastEndHint")}</p>}
 
       {canEditQuestion ? (
-        <QuestionForm key={`${q.id}:${q.image_url ?? ""}:${q.text}:${q.choices.map((c) => `${c.id}${c.text}${c.is_correct}`).join("|")}`}
+        <QuestionForm key={`${q.id}:${Boolean(q.image_url)}:${q.text}:${q.choices.map((c) => `${c.id}${c.text}${c.is_correct}`).join("|")}`}
           question={q} onSaved={onQuestionSaved} />
       ) : (
       <>
@@ -151,7 +151,7 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
         }).unwrap();
       }
       if (imageChanged) {
-        try { await save({ id: question.id, body: imageBody(image.file) }).unwrap(); }
+        try { await save({ id: question.id, body: imageBody(image.file) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
         catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }   // no onSaved: the refetch would remount the form and drop the error and the chosen file
       }
       onSaved?.();

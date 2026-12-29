@@ -94,7 +94,7 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
       setSavedId(saved.id);
       // the photo goes in its own multipart request: a failure keeps the editor open and Save again changes this question
       if (image.file || image.removed) {
-        try { saved = await save({ id: saved.id, body: imageBody(image.file) }).unwrap(); }
+        try { saved = await save({ id: saved.id, body: imageBody(image.file) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
         catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }
       }
       await afterSave?.(saved);
