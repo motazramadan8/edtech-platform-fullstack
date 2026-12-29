@@ -116,6 +116,46 @@ class ExamQuestionTests(_Base):
         self.assertEqual(self.post(at_seconds=30, question=self.q.pk).status_code, 201)
 
 
+# ── A SPEAKING question has no recorder inside a video ────────────────────────
+@features(*ALL, 'exams', 'ai_speaking')
+class SpeakingQuestionTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self.sp = Factory.question('SHORT_ANSWER')
+        Question.objects.filter(pk=self.sp.pk).update(question_type='SPEAKING')
+        self.sp.refresh_from_db()
+
+    def test_it_cannot_be_put_into_a_video(self):
+        r = self.as_(self.owner).post(f'{self.url}/checkpoints/', {'at_seconds': 30, 'question': self.sp.pk}, format='json')
+        self.assertEqual((r.status_code, r.json()['code']), (400, 'speaking_in_video'))
+        cp = self.checkpoint()
+        r = self.as_(self.owner).patch(f'{self.url}/checkpoints/{cp.pk}/', {'question': self.sp.pk}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_one_that_is_already_there_never_holds_the_student(self):
+        cp, other = self.checkpoint(at=30, question=self.sp), self.checkpoint(at=60)
+        r = self.as_(self.student).get(f'{self.student_url}/checkpoints/')
+        self.assertEqual([c['id'] for c in r.json()], [other.pk])
+        r = self.client.post(f'{self.student_url}/checkpoints/{cp.pk}/answer/', {'text_answer': 'x'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(CheckpointAttempt.objects.exists())
+        self.assertEqual(self.as_(self.owner).delete(f'{self.url}/checkpoints/{cp.pk}/').status_code, 204)
+
+    def test_a_question_in_a_video_cannot_become_one(self):
+        self.checkpoint()
+        r = self.as_(self.superuser).patch(f'/api/dashboard/library/questions/{self.q.pk}/', {
+            'question_type': 'SPEAKING', 'speaking': {'reference_text': 'Hello', 'language': 'en-US', 'max_recording_seconds': 30,
+            'max_attempts': 3, 'criteria_points': {'accuracy': '5'}}}, format='json')
+        self.assertEqual((r.status_code, list(r.json())), (400, ['question_type']))
+        self.q.refresh_from_db()
+        self.assertEqual(self.q.question_type, 'MCQ')
+
+    def test_the_picker_can_leave_a_type_out(self):
+        ids = lambda q: {x['id'] for x in self.as_(self.superuser).get(f'/api/dashboard/library/questions/{q}').json()['results']}
+        self.assertEqual(ids(''), {self.q.pk, self.sp.pk})
+        self.assertEqual(ids('?exclude_type=SPEAKING'), {self.q.pk})
+
+
 # ── NOTE 4: once answered, the wrong-answer rule is locked ───────────────────
 @features(*ALL)
 class OnWrongLockTests(_Base):
