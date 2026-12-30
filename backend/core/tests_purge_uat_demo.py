@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tempfile
+from collections import defaultdict
 from decimal import Decimal
 from io import StringIO
 from unittest import mock
@@ -13,7 +14,9 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
+from django.forms.models import model_to_dict
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from accounts.models import User
 from core.management.commands import purge_uat_demo as purge
@@ -505,3 +508,66 @@ class PurgeTests(TestCase):
         self.assertEqual({q.topic_id for q in Question.objects.filter(pk__in=(in_exam.pk, in_lecture.pk))}, {topic.pk})
         self.assertTrue(exam.assessment_questions.filter(question=in_exam).exists())
         self.assertFalse(Course.objects.filter(pk=self.course.pk).exists())
+
+    # ── the usage of real people is never deleted ──
+    def used_demo_content(self):
+        """A demo lecture and exam that staff placed in a real course, that a real student used, and that staff took out
+        again. Returns (what must stay, the student's rows)."""
+        from courses.models import AssessmentAttempt, AssessmentStart, LectureOpening, LectureProgress, WatchBeat
+        from speaking.models import MinutesRefusal
+        from vstream.models import VStreamPlaybackGrant
+        watched, opened, played = (track(Factory.lecture(title=t)) for t in ('watched', 'opened', 'played'))
+        begun, answered, refused = (track(Factory.assessment([(track(Factory.question()), 1)], title=t)) for t in 'abc')
+        who = dict(user=self.real, course=self.real_course)
+        rows = [
+            LectureProgress.objects.create(lecture=watched, **who),
+            WatchBeat.objects.create(lecture=watched, position=5, **who),
+            LectureOpening.objects.create(lecture=opened, **who),
+            VStreamPlaybackGrant.objects.create(user=self.real, lecture=played, user_ref=self.real.pk, lecture_ref=played.pk,
+                                                video_uuid='v', issued_at=timezone.now(), expires_at=timezone.now()),
+            AssessmentStart.objects.create(assessment=begun, **who),
+            AssessmentAttempt.objects.create(assessment=answered, total_marks=1, **who),
+            MinutesRefusal.objects.create(user=self.real, assessment=refused,
+                                          question_id=refused.assessment_questions.get().question_id),
+        ]
+        items = [watched, opened, played, begun, answered, refused]
+        return items + [a.assessment_questions.get().question for a in (begun, answered, refused)], rows
+
+    def test_demo_items_a_real_person_used_stay_with_every_row_of_that_person(self):
+        for remove in (lambda: run('--apply')[0]['status'], lambda: call_command('seed_demo', '--remove', stdout=StringIO())):
+            with override_settings(DEBUG=True):
+                items, rows = self.used_demo_content()
+                unused = [track(Factory.lecture(title='unused')), track(Factory.assessment(title='unused'))]
+                before = [model_to_dict(row) for row in rows]
+                self.assertIn(remove(), ('applied', None))
+                for row in rows:
+                    row.refresh_from_db()   # still there
+                self.assertEqual([model_to_dict(row) for row in rows], before, 'and names the same lecture, exam and course')
+                for item in items:
+                    self.assertTrue(type(item).objects.filter(pk=item.pk).exists(), item)
+                for item in unused:
+                    self.assertFalse(type(item).objects.filter(pk=item.pk).exists(), item)
+
+    def test_the_run_is_refused_when_a_real_persons_row_would_still_go(self):
+        items, rows = self.used_demo_content()
+        with mock.patch.object(SeedDemoCommand, '_content_in_real_use', staticmethod(lambda ids: defaultdict(set))):
+            for args in ((), ('--apply',)):
+                result, code, _ = run(*args)
+                self.assertEqual((result['status'], result['reason'], code, result['counts']), ('refused', 'real_usage', 2, {}))
+        for row in (*rows, *items):
+            self.assertTrue(type(row).objects.filter(pk=row.pk).exists(), row)
+        self.assertTrue(User.objects.filter(pk=self.demo.pk).exists())
+
+    def test_every_table_that_ties_a_person_to_content_is_known_to_the_removal(self):
+        """A new usage table fails here: add it to SeedDemoCommand._content_in_real_use first."""
+        from courses.models import Assessment, Lecture, Question
+        from interactive.models import LectureCheckpoint
+        found = {(target._meta.model_name, rel.related_model._meta.label_lower)
+                 for target in (Lecture, Assessment, Question, LectureCheckpoint)
+                 for rel in target._meta.get_fields(include_hidden=True)
+                 if rel.auto_created and not rel.concrete and any(f.name == 'user' for f in rel.related_model._meta.concrete_fields)}
+        self.assertEqual(found, {
+            ('lecture', 'courses.lectureprogress'), ('lecture', 'courses.lectureopening'), ('lecture', 'courses.watchbeat'),
+            ('lecture', 'vstream.vstreamplaybackgrant'), ('lecturecheckpoint', 'interactive.checkpointattempt'),
+            ('assessment', 'courses.assessmentstart'), ('assessment', 'courses.assessmentattempt'),
+            ('assessment', 'speaking.speakingattempt'), ('assessment', 'speaking.minutesrefusal')})

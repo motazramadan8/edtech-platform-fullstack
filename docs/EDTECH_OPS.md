@@ -512,7 +512,9 @@ a cart or has ordered (whatever the order's status) is KEPT with its content and
 never touched. A real course's lock rule whose controlling exam is a demo exam would silently disappear with it, so the
 run is refused (`real_lock_rule`) until the teacher removes or changes that rule; the same holds for a real rule that has
 a demo unit, lecture, document or exam as a target (it would lose that target). A real unit, lecture, document or exam that
-staff placed in a demo course or unit about to be deleted refuses the run too (`real_content_in_demo`): move it out first. The
+staff placed in a demo course or unit about to be deleted refuses the run too (`real_content_in_demo`): move it out first. **Usage of real
+people is never deleted**: a demo lecture, exam or question that a real person used stays, whatever course it was used in and also when it is placed
+nowhere any more; should a row of a real person still be about to go, the whole run is refused (`real_usage`). The
 result line carries only the code; `manage.py purge_uat_demo` without `--json` lists the demo containers and the real items by id. The command refuses the whole run, nothing deleted, when the registry holds a row of a model it does not
 know (`unknown_rows`), a registered user is staff or a superuser (`staff_in_registry`), or the set of other users would change
 (`users_would_change`). It is one database transaction, and the plan is what that transaction deletes (a dry run runs it and
@@ -541,11 +543,11 @@ answer that is not exactly this shape becomes `failed`):
 `status` is `planned`, `applied`, `nothing`, `refused` or `failed`; `counts` has at most 64 labels `[a-z_]+.[a-z_]+` (the rest
 is summed in `other.rows`); `backup` on an applied run is `{"id":"purge-...","stamp":"<UTC ISO 8601>","bytes":N,
 "sha256":"<hex>"}` of `db.dump` (an `applied` line without it is a failure for the caller). `reason`: `wrong_client`,
-`not_uat`, `bad_request`, `unknown_rows`, `staff_in_registry`, `users_would_change`, `real_lock_rule`, `real_content_in_demo`, `plan_changed`, `backup_failed`, `busy`,
+`not_uat`, `bad_request`, `unknown_rows`, `staff_in_registry`, `users_would_change`, `real_lock_rule`, `real_content_in_demo`, `real_usage`, `plan_changed`, `backup_failed`, `busy`,
 `deploy_running`, `command_missing` (the image has no `purge_uat_demo`), plus `apply_failed` / `plan_failed` (the command
 failed and rolled back), `command_failed` (no usable answer) and `config_error` (no deploy.conf, `.env`, `.deploy` or running
 version). Exit codes: 0 `planned` / `applied` / `nothing`; 2 `bad_request`, `wrong_client`; 3 `busy`, `deploy_running`; 4
-`config_error`; 5 `backup_failed`; 6 refused (`not_uat`, `unknown_rows`, `staff_in_registry`, `users_would_change`, `real_lock_rule`, `real_content_in_demo`, `plan_changed`); 7
+`config_error`; 5 `backup_failed`; 6 refused (`not_uat`, `unknown_rows`, `staff_in_registry`, `users_would_change`, `real_lock_rule`, `real_content_in_demo`, `real_usage`, `plan_changed`); 7
 the command failed (`apply_failed`, `plan_failed`, `command_failed`, `command_missing`). A dispatcher that does not know the
 verb exits 126. Tests: `scripts/server/tests/purge-demo.sh` (fake `docker` and `backup.sh`, every case above), and
 `backend/core/tests_purge_uat_demo.py` for the command.

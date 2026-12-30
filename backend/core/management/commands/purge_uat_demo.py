@@ -6,7 +6,7 @@
 Removes ONLY the rows registered in core.DemoRecord (what a demo seed registered), through the same removal code as
 `seed_demo --remove`: a demo user's profile, orders, enrollments, attempts, sessions and notes go with the user, and a
 demo course that a real (non-registered) user is enrolled in, has progress on, started an exam of or holds in a cart is
-KEPT with its content and counted in `kept`. The plan is what the removal itself deletes: it runs inside one database
+KEPT with its content and counted in `kept`; a demo lecture, exam or question a real person used in any course is kept too. The plan is what the removal itself deletes: it runs inside one database
 transaction that a dry run always rolls back, so the plan cannot differ from the apply.
 
 Refuses the whole run, nothing deleted (status `refused`, exit 2), when
@@ -19,6 +19,9 @@ Refuses the whole run, nothing deleted (status `refused`, exit 2), when
   * a real (non-registered) unit, lecture, document or exam is placed in a demo course or unit that would be deleted, so
     it would lose its place there (`real_content_in_demo`). Without --json the containers and the real items are listed
     by id; the --json line carries the code only (its fields are fixed by the contract);
+  * a row of a real (non-registered) user, such as progress, an exam start or an answer, would be deleted with a demo
+    item (`real_usage`): usage is never deleted. The removal keeps every demo item a real person used, so this is the
+    second lock, for a table it does not know yet;
   * the registry holds a row of a model this command does not know (`unknown_rows`);
   * a registered user is staff or a superuser (`staff_in_registry`);
   * the removal would delete or change the set of non-registered users (`users_would_change`);
@@ -119,12 +122,18 @@ class Seed(SeedDemoCommand):
 class Recorder:
     """Notes every row the removal deletes (pre_delete) and the stored files those rows hold."""
 
-    def __init__(self):
+    def __init__(self, registered_users=(), registry=()):
         self.rows = set()
         self.files = []
+        self.registered_users, self.registry = registered_users, registry
+        self.real_usage = set()   # rows of real people that would go: there must never be one
 
     def __call__(self, sender, instance, **kwargs):
-        self.rows.add((sender._meta.label_lower, instance.pk))
+        row = (sender._meta.label_lower, instance.pk)
+        self.rows.add(row)
+        user = getattr(instance, 'user_id', None)
+        if user is not None and user not in self.registered_users and row not in self.registry:
+            self.real_usage.add(row)
         for field in sender._meta.concrete_fields:
             if isinstance(field, models.FileField):
                 value = getattr(instance, field.attname)
@@ -239,7 +248,8 @@ class Command(BaseCommand):
                 container = f'courses.course:{course}' if course else f'courses.coursemodule:{unit}'
                 real_placed[pk] = (container, f'{model._meta.label_lower}:{item}')
         real_before = set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True))
-        recorder, refusal, files, details = Recorder(), None, [], ()
+        registry = {(model._meta.label_lower, pk) for model, pks in ids.items() for pk in pks}
+        recorder, refusal, files, details = Recorder(registered, registry), None, [], ()
         sink = io.StringIO()
         pre_delete.connect(recorder, dispatch_uid='purge_uat_demo')
         try:
@@ -266,6 +276,9 @@ class Command(BaseCommand):
                 elif (set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True)) != real_before
                         or any(label == 'accounts.user' and pk not in registered for label, pk in recorder.rows)):
                     refusal = 'users_would_change'
+                elif recorder.real_usage:
+                    refusal = 'real_usage'
+                    details = [f'{label}:{pk}' for label, pk in sorted(recorder.real_usage)]
                 elif apply and not nothing and expect and expect != result['plan_sha256']:
                     refusal = 'plan_changed'
                 if refusal or not apply:

@@ -480,18 +480,35 @@ class Command(BaseCommand):
         (any order status: a pending order could not be approved without its course, a paid or cancelled one is sales
         history), with everything placed in it and the questions it uses; and any
         demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds; and any
-        demo question that a real exam or a real lecture asks."""
+        demo question that a real exam or a real lecture asks; and any demo lecture, exam or question that a real person
+        used, in whatever course (their progress, starts, answers and viewing would go with it)."""
         from courses.models import (
             Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule,
-            Document, Lecture, LectureProgress, Question, QuestionTopic,
+            Document, Lecture, LectureOpening, LectureProgress, Question, QuestionTopic, WatchBeat,
         )
         from interactive.models import CheckpointAttempt, LectureCheckpoint
         from payments.models import CartItem, Enrollment, OrderItem
-        from speaking.models import SpeakingAttempt
+        from speaking.models import MinutesRefusal, SpeakingAttempt
+        from vstream.models import VStreamPlaybackGrant
         kept = defaultdict(set)
+
+        def used(item, model, path, **where):   # the demo users are gone by now: a row with a user is a real person's
+            kept[item] |= set(model.objects.filter(**{f'{path}__in': ids[item]}, **where).values_list(path, flat=True))
         for model in (Enrollment, LectureProgress, AssessmentStart, AssessmentAttempt, SpeakingAttempt, CheckpointAttempt,
                       CartItem, OrderItem):
-            kept[Course] |= set(model.objects.filter(course_id__in=ids[Course]).values_list('course_id', flat=True))
+            used(Course, model, 'course_id')
+        for model in (LectureOpening, WatchBeat):   # these outlive their user: without one they keep nothing
+            used(Course, model, 'course_id', user__isnull=False)
+            used(Lecture, model, 'lecture_id', user__isnull=False)
+        # usage is never deleted: an item a real person used stays, whatever course it was used in, also when it is
+        # placed nowhere any more
+        used(Lecture, VStreamPlaybackGrant, 'lecture_id', user__isnull=False)
+        used(Lecture, LectureProgress, 'lecture_id')
+        used(Lecture, CheckpointAttempt, 'checkpoint__lecture_id')
+        for model in (AssessmentStart, AssessmentAttempt, SpeakingAttempt, MinutesRefusal):
+            used(Assessment, model, 'assessment_id')
+        for model in (SpeakingAttempt, MinutesRefusal):
+            used(Question, model, 'question_id')
         # demo content placed (by staff) straight in a real course or a real unit stays too, with what it holds
         demo_item = (Qx(module_id__in=ids[CourseModule]) | Qx(lecture_id__in=ids[Lecture])
                      | Qx(document_id__in=ids[Document]) | Qx(assessment_id__in=ids[Assessment]))
