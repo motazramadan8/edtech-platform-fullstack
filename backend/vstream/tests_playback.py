@@ -3,6 +3,7 @@ import datetime
 from unittest import mock
 
 from django.conf import settings
+from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
 
@@ -12,6 +13,7 @@ from interactive.testing import features
 from payments.models import Enrollment
 from vstream import client as vc
 from vstream.models import VStreamPlaybackGrant, VStreamVideo
+from .playback import TicketThrottle
 
 LIB, UUID, SECRET = 'lib-test', 'vid-test', 'vsk_test_secret'
 CFG = {**settings.VSTREAM, 'API_KEY': SECRET, 'LIBRARY_UUID': LIB, 'ALLOWED_DOMAIN': 'school.test'}
@@ -58,6 +60,21 @@ class PlaybackTests(BaseAPITest):
         r = self.get()
         self.assertEqual(r.status_code, 200, r.content)
         self.assertLessEqual(self.fake.playback_calls[0]['ttl_seconds'], 300)
+
+    @flags(course_access_duration=False)
+    def test_with_access_periods_off_an_old_end_date_ends_nothing(self):
+        Enrollment.objects.create(user=self.student, course=self.course,
+                                  expires_at=timezone.now() - datetime.timedelta(days=5))
+        self.assertEqual(self.get().status_code, 200)
+        self.assertEqual(self.fake.playback_calls[0]['ttl_seconds'], 1800 + 900)
+
+    def test_one_viewer_cannot_use_up_the_servers_key(self):
+        Enrollment.objects.create(user=self.student, course=self.course)
+        cache.clear()
+        self.addCleanup(cache.clear)
+        with mock.patch.object(TicketThrottle, 'rate', '3/min', create=True):
+            self.assertEqual([self.get().status_code for _ in range(5)], [200, 200, 200, 429, 429])
+        self.assertEqual(len(self.fake.playback_calls), 3)
 
     def test_nobody_else_gets_one(self):
         self.assertEqual(self.get().status_code, 403)   # not enrolled, like the lecture itself

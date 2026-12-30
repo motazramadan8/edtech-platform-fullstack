@@ -18,9 +18,10 @@ export type FetchVStreamTicket = () => Promise<VStreamTicket>
 type Emit = (patch: Partial<EngineState>) => void
 const RENEW_AT = 0.8
 const MIN_RENEW_MS = 30_000
+const RETRY_MS = 60_000 // a renewal that failed is asked for again, while the present address still holds
 const SILENT_MS = 20_000 // no word from the player for this long after loading it: an error, not an endless wait
 
-export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket, emit: Emit): Engine {
+export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket, emit: Emit, title: string): Engine {
   let frame: HTMLIFrameElement | null = null
   let origin = ''
   let current = 0
@@ -30,17 +31,21 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   let loading = false
   let silent: number | undefined
   let retried = false
+  let expires = 0
 
   const send = (command: 'play' | 'pause' | 'seek', time?: number) =>
     frame?.contentWindow?.postMessage({ source: 'vstream-host', command, ...(time === undefined ? {} : { time }) }, origin)
 
-  async function load() {
+  /** `quiet`: the player on the page still works (a timed renewal). A failure is then never shown over it: it is asked
+   *  for again until the address ends, and after that the player itself fails and is loaded again (`onMessage`). */
+  async function load(quiet = false) {
     if (loading || destroyed) return
     loading = true
     window.clearTimeout(timer)
     try {
       const ticket = await fetchTicket()
       if (destroyed) return
+      if (quiet && (ticket.status !== 'READY' || !ticket.embed_url)) { retryQuietly(); return }
       if (ticket.status !== 'READY' || !ticket.embed_url) {
         emit({ error: ticket.status === 'UPLOADING' || ticket.status === 'PROCESSING' ? 'preparing' : 'playback' })
         return
@@ -52,6 +57,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       if (!frame) {
         frame = document.createElement('iframe')
         frame.allow = 'autoplay; fullscreen; encrypted-media'
+        frame.title = title
         frame.referrerPolicy = 'strict-origin-when-cross-origin'
         frame.setAttribute('tabindex', '-1')
         frame.style.border = '0'
@@ -61,13 +67,20 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       frame.src = url.toString()
       window.clearTimeout(silent)
       silent = window.setTimeout(() => emit({ error: 'playback' }), SILENT_MS)
-      const left = Date.parse(ticket.token_expires_at ?? '') - Date.now()
-      if (left > 0) timer = window.setTimeout(() => void load(), Math.max(MIN_RENEW_MS, left * RENEW_AT))
+      expires = Date.parse(ticket.token_expires_at ?? '') || 0
+      const left = expires - Date.now()
+      if (left > 0) timer = window.setTimeout(() => void load(true), Math.max(MIN_RENEW_MS, left * RENEW_AT))
     } catch {
-      if (!destroyed) emit({ error: 'playback' })
+      if (destroyed) return
+      if (quiet) retryQuietly()
+      else emit({ error: 'playback' })
     } finally {
       loading = false
     }
+  }
+
+  function retryQuietly() {
+    if (Date.now() + RETRY_MS < expires) timer = window.setTimeout(() => void load(true), RETRY_MS)
   }
 
   function onMessage(e: MessageEvent) {

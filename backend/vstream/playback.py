@@ -9,12 +9,14 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.access import is_content_staff
 from core.feature_entitlements import requires_feature
+from core.feature_flags import is_enabled
 from courses.models import Lecture
-from courses.views import STUDENT_PERMS, HasCourseAccess, PlaybackRenewThrottle, _CourseContentMixin
+from courses.views import STUDENT_PERMS, HasCourseAccess, _CourseContentMixin
 from payments.access import valid_enrollments
 
 from . import factory, signing
@@ -29,17 +31,24 @@ def _access_seconds_left(user, course):
     """Seconds until this student's access to the course ends; None when it has no end."""
     if user.is_staff or course.is_free and course.is_active:
         return None
+    if not is_enabled('course_access_duration'):   # as valid_enrollments: an old end date then ends nothing
+        return None
     ends = list(valid_enrollments(user=user, course=course).values_list('expires_at', flat=True))
     if not ends or None in ends:
         return None
     return int((max(ends) - timezone.now()).total_seconds())
 
 
+class TicketThrottle(UserRateThrottle):
+    """Per viewer. Opening a lecture asks once and the player renews rarely; nobody may use up the server's key."""
+    scope = 'vstream_ticket'
+
+
 class PlaybackView(_CourseContentMixin, APIView):
     """GET /api/courses/<course_pk>/lectures/<pk>/vstream/ -> {status: 'READY', embed_url, token_expires_at}, or
     {status} alone while the video is not ready. 404 when the feature is off, as for every other VStream route."""
     permission_classes = [requires_feature('vstream_video'), *STUDENT_PERMS, HasCourseAccess]
-    throttle_classes = [PlaybackRenewThrottle]
+    throttle_classes = [TicketThrottle]
 
     def get(self, request, course_pk, pk):
         course = self.course()
