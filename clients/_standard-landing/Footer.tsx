@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
+import { useContact } from "@/lib/contact";
 import type { ReactNode } from "react";
 import { ActionLink, Wordmark, useLanding } from "./primitives";
 
@@ -8,7 +9,7 @@ export function Footer({ socialLinks }: { socialLinks?: ReactNode }) {
   const linkCls = "sl-footer-link rounded-sm text-white/75 transition-colors hover:text-[var(--sl-accent)]";
   const legal = brand.meta.lang === "ar" ? brand.legalName : brand.legalNameEn ?? brand.legalName;
   const big = content.footer?.bigName ?? (brand.meta.lang === "ar" ? brand.legalName : brand.name.primary);
-  const whatsapp = brand.contact.whatsapp;
+  const contact = useContact(brand.contact);
   const bigNameStyle = content.footer?.bigName ? "wrap-anywhere text-[9.75vw]" : "whitespace-nowrap text-[13vw]";
   return (
     <footer className="sl-footer text-white">
@@ -25,13 +26,13 @@ export function Footer({ socialLinks }: { socialLinks?: ReactNode }) {
           <Link to="/privacy" className={linkCls}>{ui.privacy}</Link>
         </nav>
         <address className="space-y-1 text-sm not-italic text-white/75">
-          <a href={`tel:${brand.contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">
-            {brand.contact.phone}
-          </a>
-          <a href={`mailto:${brand.contact.email}`} className={`block ${linkCls}`}>
-            {brand.contact.email}
-          </a>
-          {whatsapp && <a className={`block ${linkCls}`} href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}>WhatsApp</a>}
+          {contact.phone && <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">
+            {contact.phone}
+          </a>}
+          {contact.email && <a href={`mailto:${contact.email}`} className={`block ${linkCls}`}>
+            {contact.email}
+          </a>}
+          {contact.whatsappUrl && <a className={`block ${linkCls}`} href={contact.whatsappUrl}>WhatsApp</a>}
           {socialLinks}
         </address>
       </div>

@@ -48,9 +48,17 @@ process with `CLIENT_CONFIG_PATH` unset uses the registry defaults. **Every new 
   "flags":    { "cart": true, "behavior_tracking": false },
   "settings": { "brand_name": "…", "legal_name": "…", "currency": "EGP", "phone_country": "EG",
                 "support_email": "…", "default_from_email": "…",
-                "payment": { "instapay": "…", "wallet": "…", "instructions": "…" } }
+                "payment": { "instapay": "…", "wallet": "…", "instructions": "…" },
+                "contact": { "phone": "…", "email": "…", "address": "…", "address_en": "…", "whatsapp": "…" } }
 }
 ```
+
+`settings.contact` (since v1.4.3) is what the student site shows in its footer, on its legal pages and behind its support
+link. It is public. A key that is given wins over the value built into the site (`clients/<slug>/brand.ts`); an empty one
+hides that line; a key that is left out changes nothing. Numbers: digits and spaces with an optional `+`. A built-in value
+that is still a placeholder (a number that ends in eight zeros, an address at example.com) is never shown. django and worker
+read the file when their container starts. **Before going back to a release older than v1.4.3, take `contact` out:** that
+release does not know it and does not start.
 
 Every key is optional; missing flags take the registry default. Validation (`backend/core/client_config.py`)
 runs when Django starts and is strict. Each of these is a **startup error** (`ImproperlyConfigured`), so a typo
