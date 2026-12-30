@@ -48,6 +48,7 @@ class StaffPreviewTests(BaseAPITest):
         for part in (self.staff.full_name, self.staff.phone_number, timezone.localdate().strftime('%d/%m/%Y')):
             self.assertIn(part, call['watermark_text'])
         self.assertIs(r.data['watermarked'], True)
+        self.assertEqual(r.data['expires_in'], 600)
         self.assertEqual(call['ttl_seconds'], 600)   # short, although the video is longer
         self.assertEqual(VStreamPlaybackGrant.objects.get().user_ref, self.staff.pk)
 

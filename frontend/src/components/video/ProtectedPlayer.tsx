@@ -72,7 +72,7 @@ function engineKind(video: LectureVideo): Kind | null {
  * child, with its z-index raised above the controls bar and the error overlay; the wrapper isolates its own
  * stacking so the raised layer never rises over the page around the player. Without it, nothing changes.
  */
-export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark = false }: {
+export function ProtectedPlayer({ video: latest, watermark, interactive, raisedWatermark = false }: {
   video: LectureVideo
   watermark: string
   interactive?: PlayerInteractive
@@ -93,9 +93,16 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const [controlsVisible, setControlsVisible] = useState(true)
   const [tampered, setTampered] = useState(false)
   const hideTimer = useRef<number | undefined>(undefined)
-  const kind = engineKind(video)
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
+  // Asking for the lecture again (a language switch) brings a new address of the same upload: the running one stays, and
+  // the renewal replaces it in time.
+  const [held, setHeld] = useState(latest)
+  const same = fetchFresh !== null && latest.source === 'UPLOAD' && held.source === 'UPLOAD'
+    && !latest.hls === !held.hls && !latest.url === !held.url
+  if (!same && held !== latest) setHeld(latest)
+  const video = same ? held : latest
+  const kind = engineKind(video)
   const fetchTicket = useContext(VStreamTicketContext)
   // an external HLS playlist (a provider's stream) plays through hls.js. Renewal is wired for the day the server
   // signs external URLs (a provider integration); today get_video returns the stored URL, so the first renewal gets
@@ -157,15 +164,14 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {
-    // a frame that went full screen by itself (VStream's own button) leaves this wrapper as it is, with its height
-    const onChange = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement.tagName !== 'IFRAME')
+    const onChange = () => setFullscreen(!!document.fullscreenElement)
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
 
   const engine = () => engineRef.current
   const blocked = interactive?.overlay != null
-  // VStream lectures: only its own controls, never two bars. Its frame then has the clicks and the keys; the rules of
+  // VStream lectures: only its own controls, never two bars; full screen is ours (this whole box). Its frame then has the clicks and the keys; the rules of
   // the in-video questions still hold (playback past an open question is sent back, `onTime`).
   const ownControls = kind === 'vstream'
   const togglePlay = () => (blocked ? undefined : state.playing ? engine()?.pause() : engine()?.play())
@@ -184,10 +190,14 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   useEffect(() => {
     if (blocked && state.playing) engineRef.current?.pause()
   }, [blocked, state.playing])
-  // its full screen is the frame alone, which would hide the question
-  useEffect(() => {
-    if (blocked && ownControls && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-  }, [blocked, ownControls])
+
+  const fillsPage = ownControls && pseudoFull
+  useEffect(() => { // the page behind does not scroll under the finger
+    if (!fillsPage) return
+    const before = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = before }
+  }, [fillsPage])
 
   async function toggleFullscreen() {
     const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
@@ -206,6 +216,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   }
 
   function onKey(e: React.KeyboardEvent) {
+    if (pseudoFull && ownControls && e.key === 'Escape') { setPseudoFull(false); return }
     if (blocked || ownControls) return // keys belong to the question form
     const k = e.key.toLowerCase()
     if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay() }
@@ -279,6 +290,25 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {kind === 'vstream' && state.watermarked ? null : raisedWatermark
         ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
         : <MovingWatermark text={watermark} onTamper={onTamper} />}
+
+      {/* Our full screen. Always visible: the mouse moves over their frame, which tells this page nothing. Up to 860 px
+          their player shows its own button whatever the library says (their CSS), and on an iPhone that one opens Apple's
+          player without a watermark: there ours lies exactly over it (4 to 32 px from the edge up to a box of 380, then 8 to 40: their settings start there). Wider, theirs is hidden and the
+          corner holds their settings, so ours goes to the top; also over a question. */}
+      {ownControls && (fullscreen || pseudoFull || (!state.error && !blocked)) && (
+        <div className="@container pointer-events-none absolute inset-0 z-[45]">
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            aria-label={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')}
+            title={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')}
+            className={`pointer-events-auto absolute grid h-11 cursor-pointer place-items-center bg-black/85 text-white hover:bg-black focus-visible:outline-2 focus-visible:outline-white ${
+              blocked ? 'right-2 top-2 w-11 rounded-full' : 'bottom-1.5 right-1 w-7 rounded-lg before:absolute before:-inset-y-1.5 before:-right-1 before:left-0 @min-[381px]:right-2 @min-[381px]:w-8 @min-[381px]:before:-right-2 @min-[861px]:bottom-auto @min-[861px]:right-2 @min-[861px]:top-2 @min-[861px]:w-11 @min-[861px]:rounded-full @min-[861px]:before:hidden'}`}
+          >
+            {fullscreen || pseudoFull ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
+          </button>
+        </div>
+      )}
 
       {blocked && (
         <div className="absolute inset-0 z-[25] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-[2px] sm:p-6">

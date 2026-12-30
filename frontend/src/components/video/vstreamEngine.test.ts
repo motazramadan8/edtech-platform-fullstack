@@ -40,18 +40,22 @@ describe('vstreamEngine', () => {
     expect(host.querySelector('iframe')).toBeNull()
   })
 
-  it('renews before the token ends and goes on from the same second', async () => {
+  it('renews before the token ends without touching the player, and keeps the new address for when it fails', async () => {
     vi.useFakeTimers()
     const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a', 100_000)).mockResolvedValue(ticket('b'))
     const { frame, say, engine } = await start(fetchTicket)
     say(player({ event: 'timeupdate', currentTime: 42.7 }))
     await vi.advanceTimersByTimeAsync(80_000)
     expect(fetchTicket).toHaveBeenCalledTimes(2)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a`) // a new load would stop the picture
+    say(player({ event: 'error' }))
+    await vi.advanceTimersByTimeAsync(0)
     expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&t=42`)
+    expect(fetchTicket).toHaveBeenCalledTimes(2)
     engine.destroy()
   })
 
-  it('a failed renewal never covers a working player, and is asked for again until the address ends', async () => {
+  it('a failed renewal never covers a working player, and is asked for again', async () => {
     vi.useFakeTimers()
     const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a', 1_000_000)).mockRejectedValueOnce(new Error('503'))
       .mockResolvedValueOnce({ status: 'PROCESSING' }).mockResolvedValue(ticket('b'))
@@ -66,20 +70,94 @@ describe('vstreamEngine', () => {
     expect(emit).not.toHaveBeenCalled()
     expect(frame().src).toContain('token=a')
     await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(4)
+    say(player({ event: 'error' }))
+    await vi.advanceTimersByTimeAsync(0)
     expect(frame().src).toContain('token=b')
     engine.destroy()
   })
 
-  it('stops asking once the address has ended', async () => {
+  it('goes on asking, slower, after the address has ended: the open player still plays', async () => {
     vi.useFakeTimers()
-    const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a', 1_000_000)).mockRejectedValue(new Error('403'))
-    const { emit, engine, say } = await start(fetchTicket)
+    const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a', 1_000_000)).mockRejectedValue({ status: 'FETCH_ERROR' })
+    const { emit, engine, say, host } = await start(fetchTicket)
     say(player({ event: 'ready', currentTime: 0 }))
     await vi.advanceTimersByTimeAsync(1_000_000)
     const calls = fetchTicket.mock.calls.length
-    await vi.advanceTimersByTimeAsync(3_600_000)
-    expect(fetchTicket).toHaveBeenCalledTimes(calls)
-    expect(emit).not.toHaveBeenCalledWith({ error: 'playback' })
+    await vi.advanceTimersByTimeAsync(1_500_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(calls + 5)
+    expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ error: 'playback' }))
+    fetchTicket.mockRejectedValue({ status: 403, data: {} })
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(host.querySelector('iframe')).toBeNull()
+    engine.destroy()
+  })
+
+  it('takes the player away when a renewal says that the access ended, and asks no more', async () => {
+    vi.useFakeTimers()
+    for (const status of [403, 404]) {
+      const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a', 100_000)).mockRejectedValue({ status, data: {} })
+      const { emit, engine, say, host } = await start(fetchTicket)
+      say(player({ event: 'play', currentTime: 5 }))
+      await vi.advanceTimersByTimeAsync(80_000)
+      expect(host.querySelector('iframe')).toBeNull()
+      expect(emit).toHaveBeenLastCalledWith({ playing: false, error: 'playback' })
+      const calls = fetchTicket.mock.calls.length
+      await vi.advanceTimersByTimeAsync(5 * 3_600_000)
+      expect(fetchTicket).toHaveBeenCalledTimes(calls)
+      engine.destroy()
+    }
+  })
+
+  it('takes the player away when the access ended before the first renewal and the player failed', async () => {
+    vi.useFakeTimers()
+    const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a')).mockRejectedValue({ status: 403, data: {} })
+    const { emit, engine, say, host } = await start(fetchTicket)
+    say(player({ event: 'play', currentTime: 5 }))
+    say(player({ event: 'error' }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(host.querySelector('iframe')).toBeNull()
+    expect(emit).toHaveBeenLastCalledWith({ playing: false, error: 'playback' })
+    engine.destroy()
+  })
+
+  it('goes on checking the access of a player that plays on after no new address came', async () => {
+    vi.useFakeTimers()
+    const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a')).mockRejectedValueOnce({ status: 400, data: {} })
+      .mockRejectedValue({ status: 404, data: {} })
+    const { engine, say, host } = await start(fetchTicket)
+    say(player({ event: 'error' }))
+    await vi.advanceTimersByTimeAsync(0)
+    say(player({ event: 'timeupdate', currentTime: 6 }))
+    expect(host.querySelector('iframe')).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(host.querySelector('iframe')).toBeNull()
+    engine.destroy()
+  })
+
+  it('renews in time on a device whose clock is wrong', async () => {
+    vi.useFakeTimers()
+    for (const off of [-3 * 3_600_000, 20 * 60_000]) {
+      const fetchTicket = vi.fn(async () => ({ ...ticket('a', 900_000 + off), expires_in: 900 }))
+      const { engine } = await start(fetchTicket)
+      await vi.advanceTimersByTimeAsync(719_000)
+      expect(fetchTicket).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(fetchTicket).toHaveBeenCalledTimes(2)
+      engine.destroy()
+    }
+  })
+
+  it('loads the player again before its own media address ends, at the same second', async () => {
+    vi.useFakeTimers()
+    let n = 0
+    const { frame, engine, say } = await start(async () => ticket(`t${(n += 1)}`, 900_000))
+    say(player({ event: 'pause', currentTime: 70 }))
+    await vi.advanceTimersByTimeAsync(3.4 * 3_600_000)
+    expect(frame().src).toContain('token=t1')
+    await vi.advanceTimersByTimeAsync(0.2 * 3_600_000)
+    expect(frame().src).not.toContain('token=t1&')
+    expect(frame().src).toContain('t=70')
     engine.destroy()
   })
 
@@ -126,6 +204,47 @@ describe('vstreamEngine', () => {
     engine.destroy()
   })
 
+  it('shows 0:00 at the start, and never lets their frame go full screen by itself', async () => {
+    vi.useFakeTimers()
+    for (const watermarked of [true, false]) {
+      const { frame, say, engine } = await start(vi.fn(async () => ({ ...ticket('a'), watermarked })))
+      const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
+      say(player({ event: 'ready', currentTime: 0, duration: 0 })) // as the real player does
+      expect(sent).not.toHaveBeenCalled()
+      say(player({ event: 'resize', currentTime: 0, duration: 30 }))
+      say(player({ event: 'resize', currentTime: 0, duration: 30 }))
+      expect(sent).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1_000)
+      say(player({ event: 'seeked', currentTime: 0, duration: 30 }))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(sent.mock.calls.map(([m]) => m)).toEqual([{ source: 'vstream-host', command: 'seek', time: 0 }])
+      await vi.advanceTimersByTimeAsync(9_000)
+      expect(sent).toHaveBeenCalledTimes(3) // then it leaves the player alone
+      expect(frame().allow).toContain("fullscreen 'none'")
+      engine.destroy()
+    }
+  })
+
+  it('keeps the position of a paused lecture over a new load, whatever the new player says before it got there', async () => {
+    vi.useFakeTimers()
+    const { frame, say, engine, emit } = await start(vi.fn(async () => ticket('a', 100_000)))
+    say(player({ event: 'seeked', currentTime: 300, duration: 600, paused: true }))
+    say(player({ event: 'error' }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(frame().src).toContain('t=300')
+    const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
+    emit.mockClear()
+    say(player({ event: 'ready', currentTime: 0, duration: 0 }))
+    say(player({ event: 'timeupdate', currentTime: 0, duration: 600 }))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(sent).not.toHaveBeenCalled()
+    expect(emit.mock.calls.some(([p]) => p.current === 0)).toBe(false)
+    say(player({ event: 'seeked', currentTime: 300, duration: 600 }))
+    say(player({ event: 'seeked', currentTime: 0, duration: 600 })) // the student goes back to the start
+    expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ current: 0 }))
+    engine.destroy()
+  })
+
   it('asks again before it shows an error: after the time it was told, else after 2 and 6 seconds', async () => {
     vi.useFakeTimers()
     const refused = (status: unknown, data: object = {}) => ({ status, data })
@@ -149,7 +268,7 @@ describe('vstreamEngine', () => {
       const { emit, engine } = await start(fetchTicket)
       await vi.advanceTimersByTimeAsync(60_000)
       expect(fetchTicket).toHaveBeenCalledTimes(calls)
-      expect(emit).toHaveBeenLastCalledWith({ error: 'playback' })
+      expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ error: 'playback' }))
       engine.destroy()
     }
   })

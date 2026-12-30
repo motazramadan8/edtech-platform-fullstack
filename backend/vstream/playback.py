@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from accounts.access import display_name
 from core.feature_entitlements import requires_feature
 from core.feature_flags import is_enabled
 from interactive.permissions import LectureStudioPermission
@@ -120,13 +121,21 @@ def _issue(request, lecture, video, *, domain_key, viewer_id, watermark, access_
     user = request.user
     VStreamPlaybackGrant.objects.create(user=user, lecture=lecture, user_ref=user.pk, lecture_ref=lecture.pk,
                                         video_uuid=video.uuid, issued_at=issued, expires_at=expires)
-    return _answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed,
+    return _answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'expires_in': ttl,
+                    'embed_url': embed,
                     'watermarked': _watermark_accepted(ticket, watermark)})
+
+
+WATERMARK_NAME = 20
 
 
 def _watermark_of(user):
     """Drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)."""
-    name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
+    name = ''    # whole words: their player writes one line and cuts what a phone's width does not hold; the phone number tells who it is
+    for word in (display_name(user) or user.full_name or '').split():
+        if name and len(name) + 1 + len(word) > WATERMARK_NAME:
+            break
+        name = f'{name} {word}'.strip()[:WATERMARK_NAME]
     return ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
 
 

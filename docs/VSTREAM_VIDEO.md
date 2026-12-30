@@ -181,9 +181,15 @@ edit that lecture.
 embed_url, token_expires_at}`, or `{status}` alone while the video is not ready. The address is asked from VStream
 (`POST /libraries/{lib}/playback-tokens`, scope `playback:sign`) for one viewer (`lms-u<id>`) and the site
 `VSTREAM_ALLOWED_DOMAIN` (required, else 503). It lasts at most 15 minutes (never past the end of
-the student's access; the player asks for a new one while it plays) and carries the student's name and phone as the player's moving watermark.
-**Both are sent to VStream.** A lock or a removal made after an address was issued takes effect when it expires. Each
-issue is recorded (`VStreamPlaybackGrant`, no token).
+the student's access; the player asks for a new one while it plays) and carries the student's name (whole words, up to 20 characters), phone and the date as the player's moving watermark.
+**Both are sent to VStream.** Each issue is recorded (`VStreamPlaybackGrant`, no token).
+
+**The token's end does not stop an open player.** Tried on 30 Dec 2026: with a token of 60 seconds, the player still got
+playlists and video parts 30 seconds after the token's end, and the media address inside it names an end 4 hours after its
+start. So our page asks for a new address at 80 % of the token's time, keeps it without touching the player (a new load
+stops the picture for 2 to 3 seconds), and takes the player away when the server says that the access ended (403, 404).
+This is done by the page: someone who changes the page in their browser can go on with the lecture they had open, up to
+that media address's end. A new lecture, or the same one opened again, always needs a new token.
 
 Not covered by VStream's public documents, so **unconfirmed until the first real test**: the field names of the playback
 and upload answers (a warning logs the names received), and the player's frame messages (`vstreamEngine.ts`).
@@ -212,7 +218,7 @@ the dashboard's origin (CORS) and expose `Upload-Offset`.
 A ready VStream lecture previews in the studio (both layouts). The studio payload says `preview: {kind: 'vstream'}`
 (only while the feature is on) and the player asks `GET /api/vstream/lectures/<id>/playback/`: the studio's read rule
 (dashboard access + `courses.view_lecture`), viewer `lms-staff<id>`, watermarked with the staff member's own name, phone and the date, not counted as a student, and
-recorded in `VStreamPlaybackGrant`. The token lasts 10 minutes and the preview renews it in place.
+recorded in `VStreamPlaybackGrant`. The token lasts 10 minutes and the preview renews it as the student's page does.
 
 Their player answers `frame-ancestors 'self' https://<allowed_domain> http://<allowed_domain>`, so the token must name
 the app that shows the frame, with its port when that is not 80 or 443. The studio preview therefore uses
@@ -229,10 +235,19 @@ currentTime, duration, percent, paused, muted, errorCode?}`; `event` is one of `
 ended error resize`. Commands: `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`. The address takes
 `t=<seconds>`.
 The studio preview shows only VStream's own controls (the library's player settings decide them): no bar or click shield
-of ours; our timeline only marks chapters and questions (no click to seek) and follows the player's messages, and a
-preview question leaves their full screen. The address takes `color=<rrggbb>` (the brand colour of the page and theme,
+of ours; our timeline marks chapters and questions (a click on a mark goes there) and follows the player's messages.
+**Full screen is ours**, for students and staff: a button on the player puts the whole box in full screen, with the
+watermark and the questions in it; where a browser does that for videos only (iPhone), the box fills the page. The address takes `color=<rrggbb>` (the brand colour of the page and theme,
 as the student player sends it); a theme change loads the player again at the same second, never while it plays. A blocked frame fires `load` too: the player counts as running only once it sends a
 message, and none in 20 s is an error.
+
+**Library settings each client's library needs** (`PUT /libraries/<uuid>`, `player_settings_source: "custom"` with the
+whole `player_settings`; the address cannot switch them): `features` `screenshot`, `screenshotEditor`, `pip`,
+`airplay`, `download` and `fullscreen` off, and `fullscreen` out of `controls`. In a frame up to 860 px wide their own
+CSS shows the full-screen button all the same (seen 30 Dec 2026), so there our button lies exactly over it. The first five give away the picture or show it without the watermark;
+their own full screen is Apple's player on an iPhone (no watermark), and elsewhere a dead button beside ours.
+Also `watermark_settings.font_size: "sm"`: they write the watermark on one line and cut it at the edge, and in "md" name, phone
+and date do not fit a phone (390 px). Their bar has the current time only; no setting for the total was found.
 
 ### Local demo player
 

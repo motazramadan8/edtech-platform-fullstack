@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react'
+import type { EarlyTicket } from './earlyTicket'
 import { useLazyGetLecturePlaybackQuery, useLazyGetVStreamTicketQuery } from '@/services/coursesApi'
 import { PlaybackRenewalContext, VStreamTicketContext } from './sourceRenewal'
 import { isHlsUrl } from './externalHls'
@@ -8,7 +9,13 @@ import { isHlsUrl } from './externalHls'
  * Renders nothing of its own. The renewal goes through its own request (no cache), so the page's lecture data and
  * the player around the <video> never change: no remount, the watermark layer stays where it is.
  */
-export function PlaybackRenewal({ courseId, lectureId, children }: { courseId: number; lectureId: number; children: ReactNode }) {
+export function PlaybackRenewal({ courseId, lectureId, early, children }: {
+  courseId: number
+  lectureId: number
+  /** the first player address, asked for before the lecture's data came (earlyTicket.ts) */
+  early?: EarlyTicket
+  children: ReactNode
+}) {
   const [trigger] = useLazyGetLecturePlaybackQuery()
   const latest = useRef(trigger)
   useEffect(() => { latest.current = trigger }, [trigger])
@@ -23,7 +30,10 @@ export function PlaybackRenewal({ courseId, lectureId, children }: { courseId: n
   const [ticket] = useLazyGetVStreamTicketQuery()
   const latestTicket = useRef(ticket)
   useEffect(() => { latestTicket.current = ticket }, [ticket])
-  const fetchTicket = useCallback(() => latestTicket.current({ courseId, lectureId }, false).unwrap(), [courseId, lectureId])
+  const fetchTicket = useCallback(async () => {
+    const first = await early?.take(courseId, lectureId)
+    return first ?? latestTicket.current({ courseId, lectureId }, false).unwrap()
+  }, [courseId, lectureId, early])
   return (
     <PlaybackRenewalContext.Provider value={fetchSource}>
       <VStreamTicketContext.Provider value={fetchTicket}>{children}</VStreamTicketContext.Provider>

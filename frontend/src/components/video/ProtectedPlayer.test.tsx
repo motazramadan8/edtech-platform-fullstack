@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /* The lecture watermark's place (docs/design/redesign.md §4.1): always the child of the player wrapper, the element
@@ -51,20 +51,66 @@ describe('ProtectedPlayer: VStream', () => {
       <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" interactive={{ overlay }} />
     </VStreamTicketContext.Provider>)
 
-  it('leaves every control to VStream', () => {
-    const { container } = render(vstream())
-    expect(container.querySelectorAll('button[aria-label^="player."], input')).toHaveLength(0)
+  it('leaves every control to VStream but full screen, which steps aside for a question', () => {
+    const { container, rerender } = render(vstream())
+    const controls = () => [...container.querySelectorAll('button[aria-label^="player."], input')].map((el) => el.getAttribute('aria-label'))
+    expect(controls()).toEqual(['player.fullscreen'])
+    rerender(vstream('the question'))
+    expect(controls()).toEqual([])
   })
 
-  it('leaves full screen when a question comes up, so it is seen', () => {
+  /** their player spoke: the lecture is ready, and our full-screen button is there */
+  async function ready() {
+    const view = render(
+      <VStreamTicketContext.Provider value={async () => ({ status: 'READY', embed_url: 'https://player.test/p?token=a' })}>
+        <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" interactive={{ overlay: null }} />
+      </VStreamTicketContext.Provider>)
+    await waitFor(() => expect(view.container.querySelector('iframe')).not.toBeNull())
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'https://player.test', source: view.container.querySelector('iframe')!.contentWindow,
+        data: { source: 'vstream-player', version: 1, event: 'ready', currentTime: 0, duration: 30 },
+      }))
+    })
+    return view
+  }
+
+  it('puts the whole box in full screen, with the watermark in it, never their frame', async () => {
+    const asked: Element[] = []
+    Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { configurable: true, value: async function (this: Element) { asked.push(this) } })
+    try {
+      const { container, getByLabelText } = await ready()
+      fireEvent.click(getByLabelText('player.fullscreen'))
+      expect(asked).toEqual([container.firstElementChild])
+      expect(asked[0].textContent).toContain('01000000001')
+    } finally { Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen') }
+  })
+
+  it('fills the page where a box cannot go full screen (iPhone), and comes back', async () => {
+    const { container, getByLabelText } = await ready()
+    const box = container.firstElementChild!
+    const frame = container.querySelector('iframe')
+    fireEvent.click(getByLabelText('player.fullscreen'))
+    expect(box.className).toContain('fixed')
+    expect(document.body.style.overflow).toBe('hidden')
+    expect(box.textContent).toContain('01000000001')
+    fireEvent.click(getByLabelText('player.exitFullscreen'))
+    expect(box.className).not.toContain('fixed')
+    expect(document.body.style.overflow).toBe('')
+    fireEvent.click(getByLabelText('player.fullscreen'))
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(box.className).not.toContain('fixed')
+    expect(container.querySelector('iframe')).toBe(frame) // the video was never loaded again
+  })
+
+  it('shows a question in full screen, without leaving it', () => {
     const exit = vi.fn(async () => {})
     Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit })
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.body })
-    const { rerender, getByText } = render(vstream())
-    expect(exit).not.toHaveBeenCalled()
+    const { container, rerender, getByText } = render(vstream())
     rerender(vstream('the question'))
-    expect(getByText('the question')).toBeTruthy()
-    expect(exit).toHaveBeenCalledTimes(1)
+    expect(container.firstElementChild!.contains(getByText('the question'))).toBe(true)
+    expect(exit).not.toHaveBeenCalled()
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
   })
 
@@ -82,7 +128,6 @@ describe('ProtectedPlayer: VStream', () => {
       expect(container.textContent).toContain('01000000001') // before the answer
       await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull())
       expect(container.textContent!.includes('01000000001')).toBe(ours)
-      expect(container.querySelector('iframe')!.allow.includes('fullscreen')).toBe(!ours)
       unmount()
     }
   })

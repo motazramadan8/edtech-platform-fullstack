@@ -26,7 +26,7 @@ export type StudioPreview =
   | { kind: "vstream"; src: string }
   | null;
 
-export interface VStreamTicket { status: string; embed_url?: string; token_expires_at?: string }
+export interface VStreamTicket { status: string; embed_url?: string; token_expires_at?: string; expires_in?: number }
 
 export interface StudioLecture extends StudioStatus {
   id: number;

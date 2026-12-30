@@ -1,10 +1,11 @@
 import { Languages } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
-import { baseApi } from '@/services/baseApi'
+import { refetchInPlace } from '@/services/refetchInPlace'
 import { useAppDispatch } from '@/store/hooks'
 
-/** Switches Arabic ⇄ English. Cached API data is refetched so server messages follow the language. */
+/** Switches Arabic ⇄ English. The API data is asked for again so server messages follow the language; the page stays as it is
+ *  meanwhile (emptying the cache took the page away, and a playing lecture started again). */
 export function LanguageToggle({ className = '' }: { className?: string }) {
   const { t, i18n } = useTranslation()
   const dispatch = useAppDispatch()
@@ -12,7 +13,7 @@ export function LanguageToggle({ className = '' }: { className?: string }) {
 
   async function toggle() {
     await i18n.changeLanguage(next)
-    dispatch(baseApi.util.resetApiState())
+    dispatch(refetchInPlace())
   }
 
   return (
