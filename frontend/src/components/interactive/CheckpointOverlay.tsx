@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckCircle2, Clock3, Loader2, RotateCcw, XCircle } from 'lucide-react'
+import { QuestionPhoto } from '@/components/QuestionPhoto'
 import type { CheckpointVerdict, LectureCheckpoint } from '@/services/interactiveApi'
 
 export type SubmitResult = { ok: true; verdict: CheckpointVerdict } | { ok: false; status: number }
@@ -11,8 +12,10 @@ export type SubmitResult = { ok: true; verdict: CheckpointVerdict } | { ok: fals
  * this viewer cannot answer it, or it was removed): then the box says so and "Continue" releases it for this
  * viewing only. The correct answer is never known here before the server's verdict (the payload carries none).
  */
-export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
+export function CheckpointOverlay({ checkpoint, onSubmit, onDone, renewPhoto }: {
   checkpoint: LectureCheckpoint
+  /** a fresh link for the question's photo: the one in the list may have ended by now */
+  renewPhoto?: () => Promise<string | null | undefined>
   onSubmit: (answer: { selected_choice_ids: number[]; text_answer: string }) => Promise<SubmitResult>
   onDone: (how?: { unavailable: true }) => void
 }) {
@@ -66,7 +69,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
     >
       <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gold">{t('interactive.questionLabel')}</p>
       <h2 id={`checkpoint-${checkpoint.id}`} dir="auto" className="mb-3 text-base font-bold leading-snug sm:text-lg">{q.text}</h2>
-      {q.image && <img src={q.image} alt="" className="mb-3 max-h-40 w-full rounded-xl object-contain" />}
+      {q.image && <QuestionPhoto src={q.image} alt="" className="mb-3 max-h-40 w-full rounded-xl object-contain" renew={renewPhoto} />}
 
       {short ? (
         <textarea

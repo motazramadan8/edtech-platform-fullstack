@@ -977,3 +977,54 @@ describe.each(["v1", "v2"] as const)("English content on the Arabic exam page, %
     expect(box.getAttribute("dir")).toBe("auto");
   });
 });
+
+/* A photo's link ends (15 minutes); one question a page, a long exam and the review can show it after that. */
+describe.each(["v1", "v2"] as const)("question photo (%s)", (version) => {
+  const question = (image: string) => ({ id: 1, question_type: "MCQ", text: "Q1", image, order: 1, max_selections: null, marks: "1.00",
+    expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] });
+  const photo = () => screen.queryByRole("img", { name: "quiz.questionImage" }) as HTMLImageElement | null;
+  const fail = () => act(async () => { fireEvent.error(photo()!); });
+  const src = () => photo()!.getAttribute("src");
+  const renewal = (image: string) => ({ unwrap: async () => ({ questions: [question(image)] }) });
+  beforeEach(() => { refetchAssessment.mockReset(); });
+
+  it("a timed exam: the link of the sitting's start is renewed; the chosen answer stays and is sent", async () => {
+    timeLimit = 60;
+    startResult = { data: { started_at: "2026-12-24T10:00:00Z", deadline: null, time_limit: 60, questions: [question("http://m.test/p?old")] } };
+    refetchAssessment.mockReturnValue(renewal("http://m.test/p?new"));
+    render(quiz(version));
+    await startTimed();
+    answer();
+    await fail();
+    expect(src()).toBe("http://m.test/p?new");
+    expect(refetchAssessment).toHaveBeenCalledTimes(1);
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(submitCalls[0]).toMatchObject({ answers: { 1: { selected_choice_ids: [11] } } });
+  });
+
+  it("a photo that still fails leaves a note and the question can be answered", async () => {
+    rules = { questions: [question("http://m.test/p?old")] };
+    refetchAssessment.mockReturnValue({ unwrap: () => Promise.reject(new Error("offline")) });
+    render(quiz(version));
+    start();
+    await fail();
+    expect(photo()).toBeNull();
+    expect(screen.getByRole("note")).toHaveTextContent("quiz.photoFailed");
+    answer();
+    fireEvent.click(submitButton());
+    expect(submitCalls[0]).toMatchObject({ answers: { 1: { selected_choice_ids: [11] } } });
+  });
+
+  it("the review of a timed exam shows the links the submit brought", async () => {
+    timeLimit = 60;
+    startResult = { data: { started_at: "2026-12-24T10:00:00Z", deadline: null, time_limit: 60, questions: [question("http://m.test/p?old")] } };
+    submitExtra = { review: [{ question_id: 1, is_correct: true, marks: "1.00", marks_awarded: "1.00", selected_ids: [11], correct_choice_ids: [11], image: "http://m.test/p?review" }] };
+    render(quiz(version));
+    await startTimed();
+    answer();
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    expect(src()).toBe("http://m.test/p?review");
+  });
+});

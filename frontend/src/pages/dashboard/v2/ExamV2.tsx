@@ -4,7 +4,7 @@
  * auto submit, the configReady guard, the server's review) and passes its state and handlers in. Nothing here
  * calls an API, starts a timer or grades an answer.
  */
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -17,6 +17,8 @@ import type { Question } from "@/types/api";
 import type { AssessmentLastAttempt } from "@/types/api";
 import { closesLine, lastResultView } from "./examRules";
 import { SpeakingQuestionV2 } from "./speaking/SpeakingQuestionV2";
+import { QuestionPhoto } from "@/components/QuestionPhoto";
+import { RenewQuestionPhoto } from "@/lib/questionPhoto";
 
 export interface ExamAnswer {
   selectedIds: number[];
@@ -206,6 +208,7 @@ export function QuestionCardV2({ question, index, answer, submitted, sittingStar
   confirmStart?: () => Promise<boolean>;
 }) {
   const { t } = useTranslation();
+  const renewPhoto = useContext(RenewQuestionPhoto);
   // The same reveal rules as the old screen: verdicts only after submission, from the server's review.
   const isCorrect = submitted ? scoreQuestion(question) : null;
   const multi = question.question_type === "MULTI_SELECT";
@@ -272,7 +275,8 @@ export function QuestionCardV2({ question, index, answer, submitted, sittingStar
 
       {question.image && (
         <div className="overflow-hidden rounded-2xl border border-ui-line bg-ui-sunken">
-          <img src={mediaUrl(question.image)!} alt={t("quiz.questionImage")} className="max-h-96 w-full object-contain" />
+          <QuestionPhoto src={mediaUrl(question.image)!} alt={t("quiz.questionImage")} className="max-h-96 w-full object-contain"
+            renew={renewPhoto && (() => renewPhoto(question.id))} />
         </div>
       )}
 

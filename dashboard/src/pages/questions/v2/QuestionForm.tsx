@@ -151,7 +151,7 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
           <Input value={newTopic} onChange={(e) => setNewTopic(e.target.value)} />
         </Field>
       </div>
-      <QuestionImageField url={question?.image_url} change={image} onChange={setImage} error={imageError} />
+      <QuestionImageField questionId={question?.id} url={question?.image_url} change={image} onChange={setImage} error={imageError} />
       {type === "MULTI_SELECT" && (
         <Field label={t("questionBank.maxSelectionsOptional")}>
           <Input type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} />

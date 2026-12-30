@@ -8,10 +8,25 @@ import { ImagePlus, Trash2 } from "lucide-react";
 import { t } from "@/i18n";
 import { Btn } from "@/components/kit/ui";
 import { WriteAction } from "@/components/WriteAction";
+import { QuestionPhoto } from "@/components/lib/QuestionPhoto";
+import { useLazyGetQuestionQuery } from "@/services/libraryApi";
 
 import { IMAGE_MAX_MB, IMAGE_TYPES, type ImageChange } from "./imageChange";
 
-export function QuestionImageField({ url, change, onChange, error, disabled = false }: {
+const PHOTO = "h-20 w-28 shrink-0 rounded-lg border border-ui-line bg-ui-sunken object-contain";
+
+/** The saved photo. Its link may have ended since the list or the lesson was read: the question is read for a new one. */
+function SavedPhoto({ questionId, url }: { questionId: number; url: string }) {
+  const [readQuestion] = useLazyGetQuestionQuery();
+  return (
+    <QuestionPhoto src={url} alt={t("questionImage.alt")} className={PHOTO} noteClassName="m-0 w-28 shrink-0 text-xs text-ui-ink-muted"
+      renew={async () => (await readQuestion(questionId).unwrap()).image_url} />
+  );
+}
+
+export function QuestionImageField({ questionId, url, change, onChange, error, disabled = false }: {
+  /** the saved question, for a fresh link to its photo */
+  questionId?: number;
   /** the question's current photo (signed url), if it has one */
   url: string | null | undefined;
   change: ImageChange;
@@ -54,7 +69,9 @@ export function QuestionImageField({ url, change, onChange, error, disabled = fa
       <span id={labelId} className="text-[13px] font-semibold text-ui-ink-soft">{t("questionImage.label")}</span>
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-ui-line-strong p-3">
         {shown ? (
-          <img src={shown} alt={t("questionImage.alt")} className="h-20 w-28 shrink-0 rounded-lg border border-ui-line bg-ui-sunken object-contain" />
+          file || questionId === undefined
+            ? <img src={shown} alt={t("questionImage.alt")} className={PHOTO} />
+            : <SavedPhoto questionId={questionId} url={shown} />
         ) : (
           <div aria-hidden="true" className="grid h-20 w-28 shrink-0 place-items-center rounded-lg bg-ui-sunken text-ui-ink-muted">
             <ImagePlus size={22} />

@@ -1,5 +1,5 @@
 import { DetailsHidden } from "@/components/results/DetailsHidden";
-import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
+import { useState, useEffect, useCallback, useContext, useRef, type ReactNode } from "react";
 import { AccessProblem } from '@/components/LockedNotice';
 import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy';
 import { watermarkText } from "@/lib/watermark";
@@ -14,6 +14,8 @@ import { SpeakingBlocked } from "./SpeakingBlocked";
 import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
+import { QuestionPhoto } from "@/components/QuestionPhoto";
+import { RenewQuestionPhoto } from "@/lib/questionPhoto";
 import { useMeQuery } from "@/services/authApi";
 import { agreeSittingKey, confirmSittingKey, openSittingKey, sentSittingKey, type SittingKey } from "@/lib/sittingKey";
 import { dropUnsent, keepUnsent, sendFinal, type UnsentSubmit } from "@/lib/unsentExam";
@@ -282,6 +284,7 @@ function QuestionCard({
 }) {
   const isCorrect = submitted ? scoreQuestion(question) : null;
   const { t } = useTranslation();
+  const renewPhoto = useContext(RenewQuestionPhoto);
   const hasAnswer = isQuestionAnswered(question, answer);
 
   return (
@@ -359,10 +362,11 @@ function QuestionCard({
       {/* Question image */}
       {question.image && (
         <div className="mb-4 rounded-xl overflow-hidden border border-border bg-accent/30">
-          <img
+          <QuestionPhoto
             src={mediaUrl(question.image)!}
             alt={t('quiz.questionImage')}
             className="w-full object-contain max-h-96"
+            renew={renewPhoto && (() => renewPhoto(question.id))}
           />
         </div>
       )}
@@ -698,6 +702,12 @@ export default function AssessmentPage() {
   const { data: me } = useMeQuery();
   const { t } = useTranslation();
   const { data: assessment, isLoading, isError, error: loadError, refetch } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
+  // A question's photo link ends (a long exam, one question a page): the exam is read again for a fresh one. Only the
+  // link is taken from the answer; what is typed and the open question stay.
+  const renewPhoto = useCallback(async (questionId: number) => {
+    const fresh = await refetch().unwrap();
+    return mediaUrl(fresh.questions?.find((q) => q.id === questionId)?.image);
+  }, [refetch]);
   const [submitAssessment] = useSubmitAssessmentMutation();
   const [startAssessment] = useStartAssessmentMutation();
 
@@ -1074,6 +1084,7 @@ export default function AssessmentPage() {
     ];
     // Exam board: the focus layout (no app nav), its bar the back + breadcrumb
     return (
+      <RenewQuestionPhoto.Provider value={renewPhoto}>
       <FocusShellV2 bar={<ExamCrumbsV2 back={`/courses/${cId}`} crumbs={crumbs} />}>
         {/* Identity watermark over the whole exam (start, questions and results), rendered at the top level of
             the page through a portal into document.body (docs/design/redesign.md §4.1). */}
@@ -1175,10 +1186,12 @@ export default function AssessmentPage() {
           )}
         </div>
       </FocusShellV2>
+      </RenewQuestionPhoto.Provider>
     );
   }
 
   return (
+    <RenewQuestionPhoto.Provider value={renewPhoto}>
     <DashboardLayout>
       {/* Identity watermark over the whole exam (questions and results): any screenshot or
           recording shared during / after the exam shows whose account it came from. */}
@@ -1462,5 +1475,6 @@ export default function AssessmentPage() {
         </div>
       )}
     </DashboardLayout>
+    </RenewQuestionPhoto.Provider>
   );
 }

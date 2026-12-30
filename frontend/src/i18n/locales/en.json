@@ -620,6 +620,7 @@
     "notFound": "Quiz not found",
     "prev": "Previous",
     "questionImage": "Question image",
+    "photoFailed": "The picture couldn't be loaded. You can still answer the question.",
     "questionUnit": "questions",
     "questions": "Questions",
     "remaining_few": "{{count}} questions left",
