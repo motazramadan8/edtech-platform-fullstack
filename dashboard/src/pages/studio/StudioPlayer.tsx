@@ -226,6 +226,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
 
   if (!preview) return null;
   // the way out of full screen is always seen: also when their bar is covered, or not there yet
+  const togglePlay = () => (time.playing ? controlRef.current?.pause() : controlRef.current?.play());
   const showExit = full !== "no" && (barCovered || !time.duration);
   const pct = time.duration ? (time.current / time.duration) * 100 : 0;
   const seek = (to: number) => controlRef.current?.seek(guard ? guard(time.current, to) : to);
@@ -256,17 +257,10 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
       {/* One bar, VStream's own, as for students (frontend ProtectedPlayer; places measured, docs/VSTREAM_VIDEO.md): our
           full screen lies without a picture over their button that does nothing (up to 860 px), or takes the place of
           their "fill the screen" button beside the settings (wider); between 621 and 860 px a blurred spot covers that one */}
-      {kind === "vstream" && !barCovered && bar.watch && (
-        <div data-testid="bar-watch" className="absolute inset-0 z-[1] [clip-path:polygon(0_0,100%_0,100%_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_72px),0_calc(100%_-_72px))]"
-          onMouseOver={bar.watch.onMouseOver} onMouseMove={bar.watch.onMouseMove}
-          onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
-      )}
-      {kind === "vstream" && !barCovered && bar.edge && (
-        <div data-testid="bar-edge" className="absolute inset-0 z-[1] [clip-path:polygon(0_calc(100%_-_72px),calc(100%_-_360px)_calc(100%_-_72px),calc(100%_-_360px)_calc(100%_-_340px),100%_calc(100%_-_340px),100%_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_112px),0_calc(100%_-_112px))]"
-          onMouseMove={bar.edge.onMouseMove} onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
-      )}
       {kind === "vstream" && !barCovered && (
         <div className="@container pointer-events-none absolute inset-0 z-[1]">
+          {bar.watch && <div data-testid="bar-watch" className="pointer-events-auto absolute inset-0 hidden @min-[621px]:block" {...bar.watch} onClick={togglePlay} />}
+          {bar.edge && <div data-testid="bar-edge" className="pointer-events-auto absolute inset-0 hidden @min-[621px]:block" {...bar.edge} onClick={togglePlay} />}
           <div data-testid="fill-cover" className={`pointer-events-auto absolute bottom-3 right-[68px] hidden h-[34px] w-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_75%,transparent)] @min-[621px]:block @min-[861px]:hidden ${bar.shown ? "" : "opacity-0"}`} />
         </div>
       )}
