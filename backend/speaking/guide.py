@@ -5,7 +5,7 @@ from django.core.files.storage import default_storage
 from core.feature_flags import is_enabled
 from media_access.signing import signed_name_url
 
-from . import rhythm
+from . import pauses, rhythm
 from .models import PronunciationGuide
 
 FLAG = 'pronunciation_reference'
@@ -42,14 +42,29 @@ def before_recording(question, request):
     return None if guide is None else _payload(question, guide, request)
 
 
-def with_result(sa, config, request):
-    """With the result of a recording: always, except that WITH_DETAILS waits until the exam is handed in (and, as the
-    result itself, until the exam's answer details are open)."""
+def _for_result(sa):
+    """The guide that comes with the result of a recording: always, except that WITH_DETAILS waits until the exam is
+    handed in (and, as the result itself, until the exam's answer details are open)."""
     if not is_enabled(FLAG):
         return None
     guide = PronunciationGuide.objects.filter(question_id=sa.question_id).first()
-    if guide is None:
+    if guide is None or (guide.show_when == 'WITH_DETAILS' and sa.exam_attempt_id is None):
         return None
-    if guide.show_when == 'WITH_DETAILS' and sa.exam_attempt_id is None:
+    return guide
+
+
+def with_result(sa, config, request):
+    guide = _for_result(sa)
+    return None if guide is None else _payload(config.question, guide, request)
+
+
+def judged_pauses(sa, config):
+    """How the recording's pauses compare with the teacher's marks (speaking/pauses.py), when the student may see the
+    marks; None otherwise."""
+    if not pauses.shown() or 'pauses' not in sa.result:
         return None
-    return _payload(config.question, guide, request)
+    guide = _for_result(sa)
+    words = rhythm.split_words(config.reference_text)
+    if guide is None or guide.words != words:
+        return None
+    return pauses.compare(rhythm.cleaned(guide.rhythm)['marks'], words, sa.result['pauses'])

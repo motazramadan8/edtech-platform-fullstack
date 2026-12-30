@@ -973,6 +973,24 @@
     "breadcrumb": "مسار الصفحة"
   },
   "speaking": {
+    "pauses": {
+      "title": "الإيقاع والوقفات",
+      "right_zero": "ولا وقفة صح من {{total}}",
+      "right_one": "وقفة واحدة صح من {{total}}",
+      "right_two": "وقفتين صح من {{total}}",
+      "right_few": "{{count}} وقفات صح من {{total}}",
+      "right_many": "{{count}} وقفة صح من {{total}}",
+      "right_other": "{{count}} وقفة صح من {{total}}",
+      "correct": "صح",
+      "needsWork": "محتاجة تظبيط",
+      "paused": "وقفت صح بعد <b>{{word}}</b>.",
+      "stopped": "ختمت الجملة صح بعد <b>{{word}}</b>.",
+      "joined": "وصلت <b>{{word}}</b> و <b>{{next}}</b> صح.",
+      "missedShort": "مقفتش بعد <b>{{word}}</b>. خد نفس قبل <b>{{next}}</b>.",
+      "missedLong": "مقفتش بعد <b>{{word}}</b>. خد وقفة أطول قبل <b>{{next}}</b>.",
+      "missedEnd": "مقفتش بعد <b>{{word}}</b>. خلّص الجملة وبعدين ابدأ <b>{{next}}</b>.",
+      "broke": "وقفت بين <b>{{word}}</b> و <b>{{next}}</b>. المفروض توصلهم: <b>{{joinedWords}}</b>."
+    },
     "guide": {
       "title": "النطق الصحيح",
       "playWord": "اسمع كلمة {{word}}",

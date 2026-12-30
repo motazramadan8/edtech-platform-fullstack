@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Info, Mic, Pause, Play, Square } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/kit'
+import { PauseCheck } from '@/components/speaking/PauseCheck'
 import { CriterionRows, Evaluation, MarkedTranscript } from '@/components/speaking/SpeakingFeedback'
 import { pointsText } from '@/lib/speaking'
 import type { SpeakingRecording } from '@/services/speakingApi'
@@ -109,6 +110,7 @@ export function ResultView({ recording, caps, referenceText, children }: {
       <div className="border-t border-ui-line pt-3.5">
         <MarkedTranscript large referenceText={referenceText} transcript={recording.transcript} errors={recording.word_errors} />
       </div>
+      <PauseCheck pauses={recording.pauses} />
       <Evaluation text={recording.evaluation} />
       {children}
     </div>

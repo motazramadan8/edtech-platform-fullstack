@@ -136,7 +136,7 @@ class SeedDemoTests(TestCase):
         self.assertEqual(SpeakingConfig.objects.get(language='en-US').criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
         self.assertEqual(set(SpeakingConfig.objects.values_list('language', flat=True)), {'en-US', 'en-GB', 'fr-FR'})
         ready = rows.filter(status='ready').first()
-        self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds'})
+        self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds', 'pauses'})
         self.assertTrue(all(0 <= v <= 1 for v in ready.result['scores'].values()))   # normalised from 0-100
         self.assertTrue(ready.result['evaluation'] and ready.result['transcript'] and ready.result['word_errors'])
         self.assertTrue(rows.filter(status='failed').exclude(error='').exists())
@@ -260,7 +260,9 @@ class SeedDemoTests(TestCase):
         self.assertFalse(pending.is_approved)
 
     def test_seed_coverage_finds_no_empty_page(self):
-        with features(*released_keys(), 'ai_speaking', 'vstream_video'):
+        flags = {**settings.FLAGS, 'pronunciation_reference': True}
+        speaking = {**settings.AI_SPEAKING, 'SHOW_PAUSES': True}
+        with override_settings(FLAGS=flags, AI_SPEAKING=speaking), features(*released_keys(), 'ai_speaking', 'vstream_video'):
             cov = Coverage().run()
             out = StringIO()
             call_command('seed_coverage', stdout=out)
