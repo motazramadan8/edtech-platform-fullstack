@@ -1,15 +1,17 @@
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /* The lecture watermark's place (docs/design/redesign.md §4.1): always the child of the player wrapper, the element
    every fullscreen path uses. Without `raisedWatermark` the player is exactly the current one; with it (ui_v2) the
    layer's z-index is above the controls bar and the error overlay, and the wrapper isolates its stacking. */
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }))
+const lang = vi.hoisted(() => ({ prefix: '' }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => lang.prefix + k }) }))
 // jsdom has no media pipeline: the engine's destroy() calls load()
 Object.defineProperty(HTMLMediaElement.prototype, 'load', { configurable: true, value: () => {} })
 
 const { ProtectedPlayer } = await import('./ProtectedPlayer')
+const { VStreamTicketContext } = await import('./sourceRenewal')
 const video = { source: 'EXTERNAL' as const, provider: 'OTHER' as const, external_id: '', url: 'data:,' }
 const zOf = (cls: string) => Number(/(?:^|\s)z-(?:\[(\d+)\]|(\d+))(?:\s|$)/.exec(cls)?.slice(1).find(Boolean) ?? 0)
 
@@ -39,5 +41,80 @@ describe('ProtectedPlayer watermark layer', () => {
     const others = [...wrapper.children].filter((el) => el !== wm).map((el) => zOf(el.className))
     expect(Math.max(...others)).toBeLessThan(zOf(wm.className))
     expect(wm.querySelectorAll('.grid-cols-3 > span')).toHaveLength(24)
+  })
+})
+
+describe('ProtectedPlayer: VStream', () => {
+  const noTicket = async () => ({ status: 'PROCESSING' })
+  const vstream = (overlay: string | null = null) => (
+    <VStreamTicketContext.Provider value={noTicket}>
+      <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" interactive={{ overlay }} />
+    </VStreamTicketContext.Provider>)
+
+  it('leaves every control to VStream', () => {
+    const { container } = render(vstream())
+    expect(container.querySelectorAll('button[aria-label^="player."], input')).toHaveLength(0)
+  })
+
+  it('leaves full screen when a question comes up, so it is seen', () => {
+    const exit = vi.fn(async () => {})
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit })
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.body })
+    const { rerender, getByText } = render(vstream())
+    expect(exit).not.toHaveBeenCalled()
+    rerender(vstream('the question'))
+    expect(getByText('the question')).toBeTruthy()
+    expect(exit).toHaveBeenCalledTimes(1)
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
+  })
+
+  it('other sources keep our controls', () => {
+    const { container } = render(<ProtectedPlayer video={video} watermark="x" />)
+    expect(container.querySelector('[aria-label="player.settings"]')).not.toBeNull()
+  })
+
+  it('draws our watermark until VStream confirmed its own, and whenever it does not', async () => {
+    for (const [answer, ours] of [[true, false], [false, true], [undefined, true]] as const) {
+      const { container, unmount } = render(
+        <VStreamTicketContext.Provider value={async () => ({ status: 'READY', embed_url: 'https://player.test/p?token=a', watermarked: answer })}>
+          <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" />
+        </VStreamTicketContext.Provider>)
+      expect(container.textContent).toContain('01000000001') // before the answer
+      await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull())
+      expect(container.textContent!.includes('01000000001')).toBe(ours)
+      expect(container.querySelector('iframe')!.allow.includes('fullscreen')).toBe(!ours)
+      unmount()
+    }
+  })
+})
+
+describe('ProtectedPlayer: a language switch', () => {
+  afterEach(() => { lang.prefix = ''; vi.restoreAllMocks() })
+
+  it('never starts the player anew', async () => {
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load') // what destroying the engine calls
+    const { rerender, unmount } = render(<ProtectedPlayer video={video} watermark="x" />)
+    const before = load.mock.calls.length
+    lang.prefix = 'en:'
+    rerender(<ProtectedPlayer video={video} watermark="x" />)
+    expect(load).toHaveBeenCalledTimes(before)
+    unmount()
+    expect(load.mock.calls.length).toBeGreaterThan(before)
+  })
+
+  it('keeps the VStream frame and names it in the new language', async () => {
+    const ask = vi.fn(async () => ({ status: 'READY', embed_url: 'https://player.test/p?token=a' }))
+    const view = () => (
+      <VStreamTicketContext.Provider value={ask}>
+        <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="x" />
+      </VStreamTicketContext.Provider>)
+    const { container, rerender } = render(view())
+    await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull())
+    const frame = container.querySelector('iframe')!
+    lang.prefix = 'en:'
+    rerender(view())
+    expect(container.querySelector('iframe')).toBe(frame)
+    expect(frame.title).toBe('en:player.frameTitle')
+    expect(ask).toHaveBeenCalledTimes(1)
   })
 })

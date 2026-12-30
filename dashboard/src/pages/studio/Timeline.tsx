@@ -12,7 +12,8 @@ export function Timeline({ duration, current, chapters, checkpoints, onSeek, onE
   current: number;
   chapters: StudioChapter[];
   checkpoints: StudioCheckpoint[];
-  onSeek: (t: number) => void;
+  /** absent: the tracks only mark (a VStream preview, whose own bar is the one scrubber) */
+  onSeek?: (t: number) => void;
   onEditCheckpoint?: (cp: StudioCheckpoint) => void;
 }) {
   if (!duration) return <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("studio.timelineNeedsDuration")}</p>;
@@ -23,11 +24,11 @@ export function Timeline({ duration, current, chapters, checkpoints, onSeek, onE
   return (
     <div dir="ltr" aria-label={t("studio.timeline")} role="group">
       <div
-        onClick={(e) => {
+        onClick={onSeek && ((e) => {
           const r = e.currentTarget.getBoundingClientRect();
           onSeek(((e.clientX - r.left) / r.width) * duration);
-        }}
-        style={{ position: "relative", height: 54, borderRadius: 10, background: "var(--navy-800, rgba(255,255,255,0.04))", border: "1px solid var(--border-dim)", cursor: "pointer", overflow: "hidden" }}
+        })}
+        style={{ position: "relative", height: 54, borderRadius: 10, background: "var(--navy-800, rgba(255,255,255,0.04))", border: "1px solid var(--border-dim)", cursor: onSeek ? "pointer" : "default", overflow: "hidden" }}
         data-testid="studio-timeline"
       >
         {sorted.map((c, i) => {

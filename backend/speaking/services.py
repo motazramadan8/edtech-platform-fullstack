@@ -23,7 +23,8 @@ from courses.results_detail import details_hidden
 
 from . import client as reviewer
 from . import locales
-from .guide import before_recording, with_result
+from . import pauses
+from .guide import before_recording, judged_pauses, with_result
 from .models import (
     MinutesRefusal,
     CRITERIA, POLICY_REMOVE, POLICY_TEACHER, POLICY_ZERO, STATUS_FAILED, STATUS_PENDING, STATUS_READY,
@@ -97,7 +98,8 @@ def normalize_result(raw, config):
     return {'scores': scores, 'points': points, 'transcript': str(raw.get('transcript') or '')[:2000],
             'evaluation': str(raw.get('evaluation') or '')[:5000],
             'word_errors': raw.get('word_errors') if isinstance(raw.get('word_errors'), list) else [],
-            'billed_seconds': raw.get('billed_seconds')}
+            'billed_seconds': raw.get('billed_seconds'),
+            **pauses.stored(raw.get('pauses'), config.reference_text)}
 
 
 def total_points(points):
@@ -128,7 +130,8 @@ def _service_result(data):
             isinstance(scores.get(name), (int, float)) and not isinstance(scores[name], bool) and abs(scores[name]) < 1e6
             for name in CRITERIA):
         return None
-    return {name: raw.get(name) for name in RESULT_FIELDS}
+    found = pauses.read(raw)
+    return {**{name: raw.get(name) for name in RESULT_FIELDS}, **({'pauses': found} if found else {})}
 
 
 NO_SCORES = 'no_scores:'        # `error` of a pending recording: how often the service said done without usable scores
@@ -579,6 +582,9 @@ def recording_payload(sa, config, *, attempts_left_=None, request=None):
         guide = with_result(sa, config, request)
         if guide is not None:
             out['guide'] = guide
+        judged = judged_pauses(sa, config)
+        if judged is not None:
+            out['pauses'] = judged
     elif sa.status == STATUS_FAILED:
         out['error'] = sa.error
     return out
@@ -825,10 +831,11 @@ def attempts_payload(rows, config):
     return out
 
 
-def enrich_records(attempt, records, *, staff, request=None):
+def enrich_records(attempt, records, *, staff, request=None, own=False):
     """HOOK (family_records / staff review detail): add what a SPEAKING answer shows. Students: status, points,
     evaluation, transcript, word errors (each with `explanation` when the service sent one) and the reference text (+ the
-    teacher's `decision` of an out-of-minutes answer, which is in the stored snapshot). Staff: also the signed audio url,
+    teacher's `decision` of an out-of-minutes answer, which is in the stored snapshot). `own` (the student reading their
+    own result, not a parent): also `pauses`, speaking/pauses.py. Staff: also the signed audio url,
     the override input and, for the review screen (docs/AI_SPEAKING_LMS.md):
       max_attempts                      from the question's SpeakingConfig (with reference_text, when there is no recording);
       duration_seconds                  length of the shown recording (`recording_seconds`: the service's billed_seconds
@@ -873,6 +880,9 @@ def enrich_records(attempt, records, *, staff, request=None):
                     transcript=sa.result.get('transcript', ''), word_errors=word_errors(sa))
         if config is not None:
             info['reference_text'] = config.reference_text
+            judged = judged_pauses(sa, config) if own else None
+            if judged is not None:
+                info['pauses'] = judged
         if staff:
             path = f'/api/dashboard/speaking/audio/{audio_token(sa, request.user.pk if request is not None else 0)}/'
             info.update(audio_url=request.build_absolute_uri(path) if request is not None else path,

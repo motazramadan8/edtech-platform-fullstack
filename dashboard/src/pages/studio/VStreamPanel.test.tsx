@@ -183,6 +183,25 @@ describe("VStreamPanel", () => {
     }
   });
 
+  it("a ready video the lecture did not take: says so, and puts it there on request", async () => {
+    const changed = vi.fn();
+    h.reprocess.mockRejectedValueOnce({ status: 503, data: { code: "attach_failed" } }).mockResolvedValue(up("v", "READY"));
+    const at = (attach: "retrying" | "failed" | null, playing: string | null = null) => lecture({ vstream: { ...up("v", "READY"), playing, attach } });
+    const view = render(<VStreamPanel lecture={at("retrying")} onChanged={changed} />);
+    expect(screen.getByText(/try again automatically/)).toBeTruthy();
+    view.rerender(<VStreamPanel lecture={at("failed")} onChanged={changed} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/was not put on this lecture/);
+    fireEvent.click(button(/Put it on the lecture/));
+    await screen.findByText(/could not be put on this lecture/);
+    expect(changed).not.toHaveBeenCalled();
+    fireEvent.click(button(/Put it on the lecture/));
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    expect(h.reprocess).toHaveBeenCalledWith("v");
+    view.rerender(<VStreamPanel lecture={at(null, "v")} onChanged={changed} />);
+    expect(screen.queryByRole("button", { name: /Put it on the lecture/ })).toBeNull();
+    expect(screen.getByText(/The video is ready and/)).toBeTruthy();
+  });
+
   it("deletes the VStream copy only when that is ticked", async () => {
     render(<VStreamPanel lecture={lecture({ video_source: "VSTREAM", has_video: true, vstream: { ...up("v", "READY"), playing: "v" } })} onChanged={vi.fn()} />);
     fireEvent.click(button(/Remove the video/));

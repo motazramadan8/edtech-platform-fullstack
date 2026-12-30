@@ -2,10 +2,11 @@
 authentication, so a stray unsigned POST learns nothing)."""
 import json
 import logging
+from pathlib import Path
 
 from django.conf import settings
 from django.core.cache import cache
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -166,7 +167,8 @@ class UploadStatusView(_Staff, APIView):
 
 
 class VideoReprocessView(_Staff, APIView):
-    """POST /api/vstream/videos/<uuid>/reprocess/: a FAILED video goes back to VStream's pipeline (audited)."""
+    """POST /api/vstream/videos/<uuid>/reprocess/: a FAILED video goes back to VStream's pipeline; a READY
+    one that its lecture did not take is put there (audited)."""
     parser_classes = [JSONParser]
 
     def post(self, request, uuid):
@@ -185,6 +187,27 @@ _TUS_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods':
              'Access-Control-Expose-Headers': 'Upload-Offset, Upload-Length, Tus-Resumable'}
 
 
+class DemoPlayerView(APIView):
+    """LOCAL DEMO ONLY (`/api/vstream/demo-player/<uuid>/`): a stand-in for VStream's player page, speaking the same
+    postMessage protocol, so the demo's student page and studio preview work with no network. 404 unless
+    VSTREAM_MODE=demo with DEBUG on and no deployed stack, and the feature is on. Unauthenticated (an iframe sends no
+    token); it holds nothing but the video's length."""
+    authentication_classes = []
+    permission_classes = [FeatureOn, AllowAny]
+    throttle_classes = []
+
+    def get(self, request, uuid):
+        if not vc.demo_mode():
+            raise Http404()
+        video = get_object_or_404(VStreamVideo, uuid=uuid)
+        page = (Path(__file__).with_name('demo_player.html').read_text(encoding='utf-8')
+                .replace('__DURATION__', str(int(video.duration_seconds or 300))))
+        response = HttpResponse(page)
+        response.xframe_options_exempt = True   # framed by the dev servers, which are other origins
+        response['Cache-Control'] = 'no-store'
+        return response
+
+
 class DemoTusView(APIView):
     """LOCAL DEMO ONLY (`/api/vstream/demo-tus/<uuid>/`): a stub TUS 1.0.0 endpoint for the Demo client's sessions, so the
     upload works with no network. 404 unless VSTREAM_MODE=demo with DEBUG on and no deployed stack (vstream.client.demo_mode)
@@ -199,7 +222,6 @@ class DemoTusView(APIView):
         return f'vstream:demo-tus:{uuid}'
 
     def _video(self, uuid):
-        from django.http import Http404
         if not vc.demo_mode():
             raise Http404()
         return get_object_or_404(VStreamVideo, uuid=uuid)

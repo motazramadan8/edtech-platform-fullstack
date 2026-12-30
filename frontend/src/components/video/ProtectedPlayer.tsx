@@ -10,7 +10,8 @@ import {
   INITIAL_STATE, html5Engine, vimeoEngine, youtubeEngine, type Engine, type EngineState,
 } from './engines'
 import type { LectureVideo } from '@/types/api'
-import { PlaybackRenewalContext, createSourceRenewal } from './sourceRenewal'
+import { PlaybackRenewalContext, VStreamTicketContext, createSourceRenewal } from './sourceRenewal'
+import { vstreamEngine } from './vstreamEngine'
 import { externalSource, isHlsUrl } from './externalHls'
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
@@ -24,7 +25,7 @@ function fmt(seconds: number) {
   return `${h ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`
 }
 
-type Kind = 'html5' | 'youtube' | 'vimeo'
+type Kind = 'html5' | 'youtube' | 'vimeo' | 'vstream'
 
 /** Chapter starts and in-video questions drawn on the progress bar. */
 export interface PlayerMarker { at: number; kind: 'chapter' | 'question'; done?: boolean; label?: string }
@@ -46,6 +47,7 @@ export interface PlayerInteractive {
 }
 
 function engineKind(video: LectureVideo): Kind | null {
+  if (video.source === 'VSTREAM') return 'vstream'
   if (video.source === 'UPLOAD') return video.hls || video.url ? 'html5' : null
   if (video.source === 'EXTERNAL') {
     if (video.provider === 'YOUTUBE' && video.external_id) return 'youtube'
@@ -77,6 +79,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   raisedWatermark?: boolean
 }) {
   const { t } = useTranslation()
+  // read when the frame is made, and set again below: a language switch must never start a player anew
+  const frameTitle = t('player.frameTitle')
+  const frameTitleRef = useRef(frameTitle)
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
@@ -91,6 +96,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const kind = engineKind(video)
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
+  const fetchTicket = useContext(VStreamTicketContext)
   // an external HLS playlist (a provider's stream) plays through hls.js. Renewal is wired for the day the server
   // signs external URLs (a provider integration); today get_video returns the stored URL, so the first renewal gets
   // the same URL back and renewal stops (one /playback/ call, nothing reloaded).
@@ -137,20 +143,31 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       engine = youtubeEngine(hostRef.current, video.external_id, emit)
     } else if (kind === 'vimeo' && hostRef.current) {
       engine = vimeoEngine(hostRef.current, video.external_id, emit)
+    } else if (kind === 'vstream' && hostRef.current && fetchTicket) {
+      engine = vstreamEngine(hostRef.current, fetchTicket, emit, frameTitleRef.current)
     }
     engineRef.current = engine
     return () => { stopRenewal(); engine?.destroy(); engineRef.current = null }
-  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh])
+  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh, fetchTicket])
+  useEffect(() => {
+    frameTitleRef.current = frameTitle
+    const frame = kind === 'vstream' ? hostRef.current?.querySelector('iframe') : null
+    if (frame) frame.title = frameTitle
+  }, [kind, frameTitle])
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement)
+    // a frame that went full screen by itself (VStream's own button) leaves this wrapper as it is, with its height
+    const onChange = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement.tagName !== 'IFRAME')
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
 
   const engine = () => engineRef.current
   const blocked = interactive?.overlay != null
+  // VStream lectures: only its own controls, never two bars. Its frame then has the clicks and the keys; the rules of
+  // the in-video questions still hold (playback past an open question is sent back, `onTime`).
+  const ownControls = kind === 'vstream'
   const togglePlay = () => (blocked ? undefined : state.playing ? engine()?.pause() : engine()?.play())
   const seekTo = (to: number) => engine()?.seek(interactive?.guard ? interactive.guard(state.current, to) : to)
   const seekBy = (d: number) => seekTo(state.current + d)
@@ -167,6 +184,10 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   useEffect(() => {
     if (blocked && state.playing) engineRef.current?.pause()
   }, [blocked, state.playing])
+  // its full screen is the frame alone, which would hide the question
+  useEffect(() => {
+    if (blocked && ownControls && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+  }, [blocked, ownControls])
 
   async function toggleFullscreen() {
     const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
@@ -185,7 +206,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   }
 
   function onKey(e: React.KeyboardEvent) {
-    if (blocked) return // keys belong to the question form
+    if (blocked || ownControls) return // keys belong to the question form
     const k = e.key.toLowerCase()
     if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay() }
     else if (k === 'arrowright') { e.preventDefault(); seekBy(5) }
@@ -251,9 +272,11 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       )}
 
       {/* click shield over embeds (no access to YouTube/Vimeo UI) and play/pause on click */}
-      {kind !== 'html5' && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
+      {kind !== 'html5' && !ownControls && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
 
-      {raisedWatermark
+      {/* a VStream lecture carries VStream's own watermark (name, phone, date from the signed token) once
+          its answer confirmed the text; until then, and whenever it does not, ours is drawn */}
+      {kind === 'vstream' && state.watermarked ? null : raisedWatermark
         ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
         : <MovingWatermark text={watermark} onTamper={onTamper} />}
 
@@ -272,7 +295,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {(state.error || tampered) && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-sm text-white">
           <ShieldAlert className="h-8 w-8 text-gold" />
-          <p>{tampered ? t('player.tampered') : state.error === 'retired' ? t('player.sourceRetired') : t('player.error')}</p>
+          <p>{tampered ? t('player.tampered') : state.error === 'retired' ? t('player.sourceRetired') : state.error === 'preparing' ? t('player.preparing') : t('player.error')}</p>
           {(tampered || state.error !== 'retired') && (
             <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20 cursor-pointer" onClick={() => window.location.reload()}>
               {t('player.reload')}
@@ -281,7 +304,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
         </div>
       )}
 
-      {!state.playing && state.ready && !tampered && !state.error && !blocked && (
+      {!ownControls && !state.playing && state.ready && !tampered && !state.error && !blocked && (
         <button
           type="button"
           onClick={togglePlay}
@@ -293,7 +316,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       )}
 
       {/* control bar */}
-      <div
+      {!ownControls && <div
         className={`absolute inset-x-0 bottom-0 z-40 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-2 pt-8 text-white transition-opacity duration-300 ${
           showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
@@ -402,7 +425,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             {fullscreen || pseudoFull ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
           </button>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

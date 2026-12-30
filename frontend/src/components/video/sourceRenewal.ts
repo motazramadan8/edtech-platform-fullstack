@@ -1,3 +1,4 @@
+import type { FetchVStreamTicket } from './vstreamEngine'
 /**
  * Renewing a lecture's signed video URLs while it plays (SEC-7).
  *
@@ -80,3 +81,6 @@ export function createSourceRenewal({ fetchSource, apply, renewAfterMs = RENEW_A
     stop: () => { stopped = true; clearTimeout(timer) },
   }
 }
+
+/** VStream lectures: asks the server for this student's player address (components/video/vstreamEngine.ts). */
+export const VStreamTicketContext = createContext<FetchVStreamTicket | null>(null)

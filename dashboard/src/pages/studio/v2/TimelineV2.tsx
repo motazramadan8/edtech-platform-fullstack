@@ -23,17 +23,18 @@ export function TimelineV2({ duration, current, chapters, checkpoints, showChapt
   showChapters: boolean;
   showQuestions: boolean;
   selectedId: number | null;
-  onSeek: (seconds: number) => void;
+  /** absent: the tracks only mark (a VStream preview, whose own bar is the one scrubber) */
+  onSeek?: (seconds: number) => void;
   onSelectCheckpoint?: (cp: StudioCheckpoint) => void;
 }) {
   const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>(1);
   if (!duration) return <p className="text-xs text-ui-ink-muted">{t("studio.timelineNeedsDuration")}</p>;
   const pct = (s: number) => `${Math.min(100, Math.max(0, (s / duration) * 100))}%`;
   const sorted = [...chapters].sort((a, b) => a.start_seconds - b.start_seconds);
-  const seekAt = (e: React.MouseEvent<HTMLElement>) => {
+  const seekAt = onSeek && ((e: React.MouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     onSeek(((e.clientX - r.left) / r.width) * duration);
-  };
+  });
   const zi = ZOOMS.indexOf(zoom);
 
   return (
@@ -64,8 +65,8 @@ export function TimelineV2({ duration, current, chapters, checkpoints, showChapt
       {/* markers at either end stay inside the padding, so the timeline never overflows its card at 1x */}
       <div dir="ltr" className="overflow-x-auto overflow-y-hidden" role="group" aria-label={t("studio.timeline")} data-testid="studio-v2-timeline-scroll">
         <div className="px-2.5 py-1.5" style={{ width: `${zoom * 100}%`, minWidth: "100%" }}>
-        <div className="relative flex flex-col gap-1.5">
-          <div className="relative h-5 cursor-pointer text-[11px] text-ui-ink-muted tabular-nums" onClick={seekAt} data-testid="studio-v2-ruler">
+        <div className={cn("relative flex flex-col gap-1.5", onSeek && "[&>div]:cursor-pointer")}>
+          <div className="relative h-5 text-[11px] text-ui-ink-muted tabular-nums" onClick={seekAt} data-testid="studio-v2-ruler">
             {rulerMarks(duration, zoom).map((s) => (
               <span key={s} className="absolute top-0 -translate-x-1/2 first:translate-x-0" style={{ left: pct(s) }}>{fmtTime(s)}</span>
             ))}
@@ -73,7 +74,7 @@ export function TimelineV2({ duration, current, chapters, checkpoints, showChapt
           </div>
 
           {showChapters && (
-            <div className="relative h-9 cursor-pointer overflow-hidden rounded-lg bg-ui-sunken" onClick={seekAt} data-testid="studio-v2-chapter-track">
+            <div className="relative h-9 overflow-hidden rounded-lg bg-ui-sunken" onClick={seekAt} data-testid="studio-v2-chapter-track">
               {sorted.map((c, i) => {
                 const end = sorted[i + 1]?.start_seconds ?? duration;
                 const here = current >= c.start_seconds && current < end;
@@ -93,7 +94,7 @@ export function TimelineV2({ duration, current, chapters, checkpoints, showChapt
           )}
 
           {showQuestions && (
-            <div className="relative h-8 cursor-pointer rounded-lg bg-ui-sunken" onClick={seekAt} data-testid="studio-v2-question-track">
+            <div className="relative h-8 rounded-lg bg-ui-sunken" onClick={seekAt} data-testid="studio-v2-question-track">
               {checkpoints.map((cp) => {
                 const selected = cp.id === selectedId;
                 return (

@@ -136,7 +136,7 @@ class SeedDemoTests(TestCase):
         self.assertEqual(SpeakingConfig.objects.get(language='en-US').criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
         self.assertEqual(set(SpeakingConfig.objects.values_list('language', flat=True)), {'en-US', 'en-GB', 'fr-FR'})
         ready = rows.filter(status='ready').first()
-        self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds'})
+        self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds', 'pauses'})
         self.assertTrue(all(0 <= v <= 1 for v in ready.result['scores'].values()))   # normalised from 0-100
         self.assertTrue(ready.result['evaluation'] and ready.result['transcript'] and ready.result['word_errors'])
         self.assertTrue(rows.filter(status='failed').exclude(error='').exists())
@@ -260,7 +260,9 @@ class SeedDemoTests(TestCase):
         self.assertFalse(pending.is_approved)
 
     def test_seed_coverage_finds_no_empty_page(self):
-        with features(*released_keys(), 'ai_speaking', 'vstream_video'):
+        flags = {**settings.FLAGS, 'pronunciation_reference': True}
+        speaking = {**settings.AI_SPEAKING, 'SHOW_PAUSES': True}
+        with override_settings(FLAGS=flags, AI_SPEAKING=speaking), features(*released_keys(), 'ai_speaking', 'vstream_video'):
             cov = Coverage().run()
             out = StringIO()
             call_command('seed_coverage', stdout=out)
@@ -292,6 +294,25 @@ class SeedDemoTests(TestCase):
         self.assertFalse(DemoRecord.objects.exists())
         self.assertTrue(User.objects.filter(pk=self.real_student.pk).exists())
         self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
+
+    def test_the_video_that_is_not_on_its_lecture(self):
+        """The studio shows it, the button works without VStream, a rerun puts it back, and a removal is not blocked."""
+        from vstream import upload
+        from vstream.models import VStreamVideo
+        video = VStreamVideo.objects.get(attach_failures__gt=0)
+        self.assertEqual(upload.attach_state(video), 'failed')
+        with mock.patch('vstream.factory.get_client', side_effect=AssertionError('no VStream here')):
+            upload.reprocess(video, None)
+        lecture = Lecture.objects.get(pk=video.target_lecture_id)
+        self.assertEqual((lecture.video_source, lecture.vstream_video_id), ('VSTREAM', video.pk))
+        seed(stdout=StringIO())
+        lecture.refresh_from_db()
+        video.refresh_from_db()
+        self.assertEqual((lecture.video_source, upload.attach_state(video)), ('EXTERNAL', 'failed'))
+        upload.reprocess(video, None)
+        demo.Command.remove_vstream()
+        lecture.refresh_from_db()
+        self.assertEqual((lecture.video_source, lecture.vstream_video_id), ('NONE', None))
 
     def test_remove_clears_only_the_demo_vstream_library(self):
         from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent

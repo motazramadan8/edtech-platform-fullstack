@@ -552,7 +552,9 @@
     "tampered": "Playback stopped because the watermark was removed or hidden. Reload the page to continue.",
     "unmute": "Unmute",
     "volume": "Volume",
-    "sourceRetired": "This video is no longer available here. Your teacher will replace it soon."
+    "frameTitle": "Lecture video",
+    "sourceRetired": "This video is no longer available here. Your teacher will replace it soon.",
+    "preparing": "The video is still being prepared. Try again in a few minutes."
   },
   "protection": {
     "adblockBody": "Ad and content blockers interfere with the lecture player and our content-protection checks, so the platform is paused while one is active.",
@@ -620,6 +622,7 @@
     "notFound": "Quiz not found",
     "prev": "Previous",
     "questionImage": "Question image",
+    "photoFailed": "The picture couldn't be loaded. You can still answer the question.",
     "questionUnit": "questions",
     "questions": "Questions",
     "remaining_few": "{{count}} questions left",
@@ -973,6 +976,24 @@
     "breadcrumb": "You are here"
   },
   "speaking": {
+    "pauses": {
+      "title": "Rhythm and pauses",
+      "right_zero": "0 of {{total}} pauses right",
+      "right_one": "1 of {{total}} pauses right",
+      "right_two": "2 of {{total}} pauses right",
+      "right_few": "{{count}} of {{total}} pauses right",
+      "right_many": "{{count}} of {{total}} pauses right",
+      "right_other": "{{count}} of {{total}} pauses right",
+      "correct": "Correct",
+      "needsWork": "Needs work",
+      "paused": "You paused correctly after <b>{{word}}</b>.",
+      "stopped": "You stopped correctly after <b>{{word}}</b>.",
+      "joined": "You joined <b>{{word}}</b> and <b>{{next}}</b> correctly.",
+      "missedShort": "You did not pause after <b>{{word}}</b>. Take a short breath before <b>{{next}}</b>.",
+      "missedLong": "You did not pause after <b>{{word}}</b>. Take a longer pause before <b>{{next}}</b>.",
+      "missedEnd": "You did not stop after <b>{{word}}</b>. Finish the sentence, then start <b>{{next}}</b>.",
+      "broke": "You paused between <b>{{word}}</b> and <b>{{next}}</b>. Join them: <b>{{joinedWords}}</b>."
+    },
     "guide": {
       "title": "The correct pronunciation",
       "playWord": "Hear the word {{word}}",

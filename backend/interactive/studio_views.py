@@ -21,6 +21,7 @@ from courses.models import Lecture, Question
 from courses.question_types import normalize_question_type
 from courses.tasks import minutes_for, schedule_video_metadata
 from courses.video import apply_video_source
+from media_access.signing import signed_url
 from media_access.validators import validate_video_upload
 from media_access.video_storage import video_storage
 
@@ -62,6 +63,10 @@ def _preview(lecture, request):
         if lecture.video_file:
             return {'kind': 'file', 'src': video_storage().signed_url(lecture.video_file, request=request)}
         return None
+    if lecture.video_source == 'VSTREAM':
+        video = lecture.vstream_video if is_feature_enabled('vstream_video') else None
+        # no address here: the player asks for one (vstream.playback.StaffPlaybackView). `src` only names the video.
+        return {'kind': 'vstream', 'src': video.uuid} if video and video.status == 'READY' else None
     if lecture.video_source == 'EXTERNAL':
         provider = (lecture.video_provider or '').lower()
         if provider in ('youtube', 'vimeo') and lecture.external_video_id:
@@ -246,12 +251,14 @@ class StudioChaptersView(_Studio):
         return Response(services.chapter_payload(lecture))
 
 
-def staff_checkpoint_payload(cp, attempts=0):
+def staff_checkpoint_payload(cp, attempts=0, *, request=None):
     q = cp.question
     return {'id': cp.id, 'at_seconds': cp.at_seconds, 'on_wrong': cp.on_wrong, 'is_active': cp.is_active,
             'past_end': past_end(cp.at_seconds, services.lecture_duration(cp.lecture)),
             'feedback_correct': cp.feedback_correct, 'feedback_wrong': cp.feedback_wrong, 'attempts': attempts,
             'question': {'id': q.id, 'question_type': normalize_question_type(q.question_type), 'text': q.text,
+                         # Absolute: the dashboard is another origin and uses it as an <img src>.
+                         'image_url': signed_url(q.image, request),
                          'max_selections': q.max_selections,
                          'choices': [{'id': c.id, 'text': c.text, 'order': c.order, 'is_correct': c.is_correct}
                                      for c in q.choices.all()]}}
@@ -293,7 +300,7 @@ class StudioCheckpointsView(_Studio):
         for cp_id in LectureCheckpoint.objects.filter(lecture=lecture).values_list('attempts__checkpoint_id', flat=True):
             if cp_id:
                 counts[cp_id] = counts.get(cp_id, 0) + 1
-        return Response([staff_checkpoint_payload(cp, counts.get(cp.id, 0)) for cp in cps])
+        return Response([staff_checkpoint_payload(cp, counts.get(cp.id, 0), request=request) for cp in cps])
 
     def post(self, request, pk):
         lecture = self.lecture(edit=True)
@@ -302,7 +309,7 @@ class StudioCheckpointsView(_Studio):
         services.validate_checkpoint(lecture=lecture, at_seconds=fields['at_seconds'], question=fields['question'],
                                      on_wrong=fields['on_wrong'])
         cp = LectureCheckpoint.objects.create(lecture=lecture, created_by=request.user, **fields)
-        return Response(staff_checkpoint_payload(cp), status=status.HTTP_201_CREATED)
+        return Response(staff_checkpoint_payload(cp, request=request), status=status.HTTP_201_CREATED)
 
 
 class StudioCheckpointDetailView(_Studio):
@@ -339,7 +346,7 @@ class StudioCheckpointDetailView(_Studio):
             setattr(checkpoint, k, v)
         checkpoint.save(update_fields=[*fields, 'updated_at'])   # only what this request changed
         checkpoint.refresh_from_db()
-        return Response(staff_checkpoint_payload(checkpoint, checkpoint.attempts.count()))
+        return Response(staff_checkpoint_payload(checkpoint, checkpoint.attempts.count(), request=request))
 
     @transaction.atomic
     def delete(self, request, pk, cp):

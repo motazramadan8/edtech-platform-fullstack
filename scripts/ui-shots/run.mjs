@@ -29,7 +29,7 @@
  * makes the run exit 1.
  *
  * Every page is served with the app's ENFORCING Content-Security-Policy, read from its nginx site template
- * (deploy/nginx/frontend.conf or dashboard.conf; $csp_api = this script's server, $csp_media and $csp_errors empty,
+ * (deploy/nginx/frontend.conf or dashboard.conf; $csp_api = this script's server, $csp_media, $csp_errors and the VStream slots empty,
  * as with MEDIA_BACKEND=local and no error reporting). Any CSP violation Chrome logs is a page error: the screen fails.
  * The errors are read again after the screenshot and the checks, so a late one (the final paint, the full-height
  * resize, a check) fails the screen too.
@@ -77,7 +77,7 @@ const CSP = (() => {
   const conf = path.join(ROOT, 'deploy/nginx', app === 'student' ? 'frontend.conf' : 'dashboard.conf')
   const found = [...readFileSync(conf, 'utf8').matchAll(/add_header\s+Content-Security-Policy\s+"([^"]+)"\s+always;/g)]
   if (found.length !== 1) throw new Error(`${conf}: expected one enforcing Content-Security-Policy, found ${found.length}`)
-  return found[0][1].replace(/\$csp_api\b/g, `http://127.0.0.1:${port}`).replace(/\$csp_media\b/g, '').replace(/\$csp_errors\b/g, '').replace(/ {2,}/g, ' ').replace(/ ;/g, ';')
+  return found[0][1].replace(/\$csp_api\b/g, `http://127.0.0.1:${port}`).replace(/\$csp_media\b/g, '').replace(/\$csp_(errors|player|upload)\b/g, '').replace(/ {2,}/g, ' ').replace(/ ;/g, ';')
 })()
 
 // Test pairs only (never a client's colours): "template" is the build's own; "stress" is injected.
@@ -173,8 +173,9 @@ const server = createServer(async (req, res) => {
       return
     }
     const [, re, body, status = 200] = hit
-    const value = typeof body === 'function' ? body(url.pathname.match(re), url) : body
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+    const value = typeof body === 'function' ? body(url.pathname.match(re), url, req) : body
+    // a status may depend on the request (a screen that shows a refused upload: the multipart PATCH is refused)
+    res.writeHead(typeof status === 'function' ? status(req) : status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
     return
   }
   let file = path.join(dist, decodeURIComponent(url.pathname))

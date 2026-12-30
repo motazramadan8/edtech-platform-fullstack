@@ -102,10 +102,12 @@ MODULES: dict[str, Module] = {
     # Gated per view with requires_feature (vstream/views.py); needs `lecture_studio`.
     'vstream_video': Module(
         routes=('vstream-webhook', 'vstream-videos', 'vstream-video', 'vstream-video-reprocess', 'vstream-upload-session',
-                'vstream-upload-status', 'vstream-demo-tus'),
+                'vstream-upload-status', 'vstream-demo-tus', 'course-lecture-vstream', 'vstream-staff-playback',
+                'vstream-demo-player'),
         models=('vstream.VStreamVideo', 'vstream.VStreamWebhookEvent', 'vstream.VStreamPlaybackGrant',
                 'vstream.VStreamUsageSnapshot'),
-        tasks=('vstream.tasks.reconcile_videos', 'vstream.tasks.snapshot_usage'),
+        tasks=('vstream.tasks.reconcile_videos', 'vstream.tasks.retry_attach', 'vstream.tasks.resume_attach_retries',
+               'vstream.tasks.snapshot_usage'),
         per_view=True,
         note='rows are kept forever (docs/VSTREAM_VIDEO.md); the staff library list and upload arrive in later PRs',
     ),

@@ -26,6 +26,8 @@ export interface EngineState {
   autoHeight: number | null
   error: string | null
   ready: boolean
+  /** the engine's own player draws this viewer's watermark (VStream, confirmed by its answer): ours is then not drawn */
+  watermarked?: boolean
 }
 
 export const INITIAL_STATE: EngineState = {

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<meta charset="utf-8">
+<title>Demo player</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 14px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  #bar { width: 70%; height: 6px; background: #444; border-radius: 3px; overflow: hidden; }
+  #fill { display: block; width: 0; height: 100%; background: #e5b84b; }
+  p { margin: 0; }
+  #bar { cursor: pointer; }
+  button { font: inherit; padding: 4px 16px; cursor: pointer; }
+</style>
+<p>Demo player (local stand-in, no video)</p>
+<p id="time"></p>
+<div id="bar"><i id="fill"></i></div>
+<button id="toggle" type="button">Play</button>
+<script>
+  // Speaks the player's side of VStream's frame protocol (dashboard/src/pages/studio/vstreamPreview.ts). Demo data only.
+  var duration = __DURATION__, timer = null;
+  var time = Math.min(duration, Math.max(0, Number(new URLSearchParams(location.search).get('t')) || 0));
+  function draw() {
+    document.getElementById('time').textContent = Math.floor(time) + ' / ' + duration + ' s';
+    document.getElementById('fill').style.width = (time / duration) * 100 + '%';
+    document.getElementById('toggle').textContent = timer ? 'Pause' : 'Play';
+  }
+  var videoUuid = location.pathname.split('/').filter(Boolean).pop();
+  function post(event) {
+    draw();
+    parent.postMessage({ source: 'vstream-player', version: 1, videoUuid: videoUuid, event: event, currentTime: time,
+      duration: duration, percent: (time / duration) * 100, paused: !timer, muted: false }, '*');
+  }
+  function stop(event) { clearInterval(timer); timer = null; post(event); }
+  function play() {
+    if (timer) return;
+    if (time >= duration) time = 0;
+    timer = setInterval(function () {
+      time = Math.min(duration, time + 1);
+      if (time >= duration) stop('ended'); else post('timeupdate');
+    }, 1000);
+    post('play');
+  }
+  addEventListener('message', function (e) {
+    var d = e.data;
+    if (e.source !== parent || !d || d.source !== 'vstream-host') return;
+    if (d.command === 'play') play();
+    else if (d.command === 'pause') stop('pause');
+    else if (d.command === 'seek' && isFinite(d.time)) { time = Math.min(duration, Math.max(0, d.time)); post('seeked'); }
+  });
+  // the real player has its own controls, and those are all the pages show
+  document.getElementById('toggle').onclick = function () { if (timer) stop('pause'); else play(); };
+  document.getElementById('bar').onclick = function (e) {
+    var box = this.getBoundingClientRect();
+    time = Math.min(duration, Math.max(0, ((e.clientX - box.left) / box.width) * duration));
+    post('seeked');
+  };
+  post('ready');
+</script>
+</html>

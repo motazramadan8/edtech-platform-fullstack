@@ -14,7 +14,7 @@ from django.core.management import CommandError, call_command
 from django.db import DatabaseError
 from django.utils import timezone
 
-from core.testing import BaseAPITest, Factory
+from core.testing import BaseAPITest, Factory, image_upload
 from courses.models import AnswerReview, Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, Question
 from interactive.testing import features
 from payments.models import Enrollment
@@ -139,6 +139,20 @@ class QuestionBankTests(_Base):
         self.assertEqual(self.client.post('/api/dashboard/library/questions/', bad, format='json').status_code, 400)
         no_cfg = {'question_type': 'SPEAKING', 'text': 'x'}
         self.assertEqual(self.client.post('/api/dashboard/library/questions/', no_cfg, format='json').status_code, 400)
+
+    def test_a_photo_alone_keeps_the_speaking_settings(self):
+        self.client.force_authenticate(self.superuser)
+        url = '/api/dashboard/library/questions/'
+        points = {'accuracy': '2', 'fluency': '1', 'completeness': '1'}
+        body = {'question_type': 'SPEAKING', 'text': 'Say it',
+                'speaking': {'reference_text': 'Good morning', 'max_recording_seconds': 12, 'max_attempts': 3,
+                             'criteria_points': points}}
+        made = self.client.post(url, body, format='json').json()
+        r = self.client.patch(f'{url}{made["id"]}/', {'image': image_upload('q.png')}, format='multipart')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()['image_url'])
+        self.assertEqual(r.json()['speaking'], made['speaking'])
+        self.assertEqual(Decimal(r.json()['default_marks']), Decimal('4'))
 
     def test_a_text_without_a_word_is_refused_and_an_old_one_shows_as_needing_a_fix(self):
         from io import StringIO
