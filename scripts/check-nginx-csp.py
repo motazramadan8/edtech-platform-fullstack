@@ -25,6 +25,8 @@ Run by scripts/check-nginx-templates.sh (CI job "nginx templates"). Checks, for 
     frontend/index.html / dashboard/index.html (Vite copies them byte for byte into the build).
   * the student/staff templates set the browser error-reporting slot empty (`set $csp_errors "";`: reporting is
     off unless a client configures it, docs/ERROR_MONITORING.md) and use it in connect-src only.
+  * the VStream slots (FEATURE_SLOTS) are likewise set empty and used in their one directive only: no origin is
+    allowed until a server's site file names it.
 Standard library only; touches nothing.
 """
 import base64
@@ -42,6 +44,9 @@ SPA_CONFS = [ROOT / "docker" / "frontend" / "nginx.spa.conf", ROOT / "docker" / 
 RO = "Content-Security-Policy"   # the enforcing header
 ERRORS_VAR = "$csp_errors"       # browser error-reporting origin: empty in the templates, connect-src only
 REPORT_ONLY = "Content-Security-Policy-Report-Only"
+# VStream (docs/VSTREAM_VIDEO.md): template -> {variable: the only directive that may use it}. Empty in the templates.
+FEATURE_SLOTS = {"frontend.conf": {"$csp_player": "frame-src"},
+                 "dashboard.conf": {"$csp_player": "frame-src", "$csp_upload": "connect-src"}}
 
 errors: list[str] = []
 
@@ -251,6 +256,17 @@ def check_errors_slot(where, srv, policy: str) -> None:
         errors.append(f"{where}: {ERRORS_VAR} must be used once, in connect-src only, found in {used or 'no directive'}")
 
 
+def check_feature_slots(where, srv, policy: str, slots: dict[str, str]) -> None:
+    """Each VStream slot of a template: set once, to "" (off), used once, in its own directive only."""
+    for var, directive in slots.items():
+        values = [unquote(a[1]) for n, a, c in srv if n == "set" and c is None and len(a) == 2 and a[0] == var]
+        if values != [""]:
+            errors.append(f'{where}: expected exactly one `set {var} "";` (empty: off by default), found {values}')
+        used = [d.split()[0] for d in policy.split(";") for word in d.split() if word == var]
+        if used != [directive]:
+            errors.append(f"{where}: {var} must be used once, in {directive} only, found in {used or 'no directive'}")
+
+
 def main() -> int:
     check_sites()
     if errors:
@@ -259,7 +275,8 @@ def main() -> int:
         return 1
     print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; inline-script hashes "
           f"match frontend/index.html and dashboard/index.html; no 'unsafe-inline' script (src, elem, attr); object-src 'none', base-uri and "
-          f"frame-ancestors 'self'/'none' in every policy; {ERRORS_VAR} empty, connect-src only; no report-only left; "
+          f"frame-ancestors 'self'/'none' in every policy; {ERRORS_VAR} empty, connect-src only; VStream slots empty; "
+          f"no report-only left; "
           f"no CSP in if blocks or more_set_headers)")
     return 0
 
@@ -288,6 +305,7 @@ def check_sites() -> None:
             check_csp_elsewhere(where, srv)
             if html is not None and ro:
                 check_errors_slot(where, srv, ro[0][0])
+                check_feature_slots(where, srv, ro[0][0], FEATURE_SLOTS.get(conf, {}))
                 have = set(re.findall(r"'sha256-[A-Za-z0-9+/=]+'", ro[0][0]))
                 want = inline_script_hashes(html)
                 for h in sorted(want - have):

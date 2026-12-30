@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clampSeek, completeGate, driftTarget, dueGate, type Gate } from "@/lib/interactive/machine";
 import {
   useDeleteStudioCheckpointMutation, useGetStudioChaptersQuery, useGetStudioCheckpointsQuery, useGetStudioLectureQuery,
-  useLazyRenewStudioPreviewQuery, useGetStudioStatusQuery, useRecordDurationMutation, type StudioCheckpoint,
+  useLazyRenewStudioPreviewQuery, useLazyStudioVStreamTicketQuery, useGetStudioStatusQuery, useRecordDurationMutation, type StudioCheckpoint,
 } from "@/services/studioApi";
 import type { StudioControl, StudioTime } from "./StudioPlayer";
 
@@ -65,6 +65,9 @@ export function useStudioSession(lectureId: number, chaptersOn: boolean, questio
   const [fetchPreview] = useLazyRenewStudioPreviewQuery();
   const renewPreview = useCallback(async () => (await fetchPreview(lectureId, false).unwrap()).preview, [fetchPreview, lectureId]);
 
+  const [fetchTicket] = useLazyStudioVStreamTicketQuery();
+  const vstreamTicket = useCallback(() => fetchTicket(lectureId, false).unwrap(), [fetchTicket, lectureId]);
+
   function toggleStudentView() {
     setStudentView((v) => !v);
     setPreviewDone(new Set());
@@ -83,6 +86,6 @@ export function useStudioSession(lectureId: number, chaptersOn: boolean, questio
   return {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
     time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView,
-    finishAsked, renewPreview, refetchCheckpoints,
+    finishAsked, renewPreview, vstreamTicket, refetchCheckpoints,
   };
 }

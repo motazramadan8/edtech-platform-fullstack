@@ -30,7 +30,9 @@ What `scripts/check-nginx-csp.py` checks (tests: `scripts/tests/test_nginx_csp.p
   error. The checks above read only those `add_header` lines, so a policy set any other way would go unchecked;
 - the `'sha256-…'` sources of the student/staff policies are exactly the hashes of the inline scripts in
   `frontend/index.html` / `dashboard/index.html`;
-- `$csp_errors` is set to `""` and used in `connect-src` only.
+- `$csp_errors` is set to `""` and used in `connect-src` only;
+- the VStream slots are set to `""` and used in one directive only: `$csp_player` in `frame-src` (student and
+  staff), `$csp_upload` in `connect-src` (staff).
 
 The templates are bootstrap-only (SERVER_CONTRACT.md §8.1): a live site keeps whatever its site file sends until a
 human changes it. A live site goes to the enforcing header **only after** it ran the same policy as
@@ -49,6 +51,8 @@ the other placeholders (`example.com`). The repo never names a client.
 | `$csp_api` | the API origin, `https://api.<domain>` (same as `PUBLIC_API_URL` and the web images' `io.edtech.api-origin` label) |
 | `$csp_errors` | the browser error-reporting origin. **Empty** unless the client's `clients/<slug>/build.json` has an `errorReportingDsn`; then that DSN's origin only (scheme, host, port: `https://errors.<domain>`, no key, no path). Used in `connect-src` only. The templates keep it `""`; `scripts/check-nginx-csp.py` fails if a template sets a value or uses it in another directive ([ERROR_MONITORING.md](ERROR_MONITORING.md)) |
 | `$csp_media` | extra media origins, space-separated. **Empty** with `MEDIA_BACKEND=local` (media come through the API host). With `MEDIA_BACKEND=s3`: the https origin of the private bucket or CloudFront (`AWS_CLOUDFRONT_DOMAIN`) and of the public bucket. Cloudflare R2 (S3-compatible, also `MEDIA_BACKEND=s3`) fits the same slot: its public/custom domain or `https://<account>.r2.cloudflarestorage.com`, one origin per entry, no path. An external lecture whose URL is an HLS playlist (`.m3u8`, a video provider's stream) plays through hls.js (also on desktop Safari, which used to play it natively), which requests the playlist, keys and segments with XHR/fetch (`connect-src`) and plays them through `blob:` (`media-src`): add the provider's CDN origin(s) here, the same slot covers both. The provider must also allow CORS from the student site's origin (`Access-Control-Allow-Origin`) and serve https only (an `http:` playlist is blocked as mixed content) |
+| `$csp_player` | the VStream player's https origin (student and staff sites, `frame-src`). **Empty** unless this client has the signed feature `vstream_video` ([VSTREAM_VIDEO.md](VSTREAM_VIDEO.md)). VStream's own examples use `https://app.v-stream.net`; take the origin of the player address the first real test returns. The player's own scripts and media load inside its frame, under VStream's policy |
+| `$csp_upload` | VStream's upload (TUS) https origin (staff site only, `connect-src`). **Empty** unless `vstream_video` is on. VStream's own examples use `https://ingest.v-stream.net`; confirm it with the first real upload |
 
 ### Student site (`frontend.conf`)
 
@@ -62,7 +66,7 @@ the other placeholders (`example.com`). The repo never names a client.
 | `media-src` | `'self'`, `blob:`, `$csp_api`, `$csp_media` | hls.js plays through MediaSource (`blob:`); MP4 and signed media from the API or the bucket |
 | `connect-src` | `'self'`, `$csp_api`, `$csp_media`, `$csp_errors`, `https://pagead2.googlesyndication.com` | the API (auth, `/api/client-config/`, tracking, HLS playlists, keys and segments); signed segments from the bucket; error reports, only when the client turned them on (`$csp_errors`, empty otherwise); the ad-blocker probe (`lib/contentProtection.ts`, `adScriptBlocked`: a no-cors HEAD to the AdSense script; a failed request means an ad blocker; nothing else requests this host). **The probe must stay allowed when enforcing**: a blocked probe would report every student as using an ad blocker |
 | `worker-src` | `'self'`, `blob:` | hls.js starts its worker from a `blob:` URL |
-| `frame-src` | `'self'`, `https://www.youtube-nocookie.com`, `https://www.youtube.com`, `$csp_api`, `$csp_media` | YouTube lectures; signed PDFs shown in an `<iframe>` (`pages/dashboard/DocumentPage.tsx`) |
+| `frame-src` | `'self'`, `https://www.youtube-nocookie.com`, `https://www.youtube.com`, `$csp_api`, `$csp_media`, `$csp_player` | YouTube lectures; VStream lectures (empty unless on); signed PDFs shown in an `<iframe>` (`pages/dashboard/DocumentPage.tsx`) |
 | `object-src` | `'none'` | no plugins |
 | `base-uri` | `'self'` | no `<base>` hijack |
 | `form-action` | `'self'` | forms post through JavaScript to the API |
@@ -73,7 +77,8 @@ the other placeholders (`example.com`). The repo never names a client.
 Same shape, smaller: no inline script (no hash); `script-src` adds only the YouTube iframe API, and `frame-src` allows
 `https://www.youtube.com` (lecture studio preview, `pages/studio/StudioPlayer.tsx`).
 No ad probe and no placeholder images. `connect-src` includes `$csp_media` for uploads straight to storage, and
-`$csp_errors` (empty unless error reporting is on) as on the student site.
+`$csp_errors` (empty unless error reporting is on) as on the student site. With `vstream_video`: `connect-src`
+includes `$csp_upload` and `frame-src` includes `$csp_player` (the studio preview); both are empty otherwise.
 
 ### API (`api.conf`)
 
@@ -92,7 +97,8 @@ The templates are bootstrap-only (SERVER_CONTRACT.md §8.1). A live, Certbot-man
 Per runbook §3.2 (TESTING_AND_DEPLOYMENT_GUIDE.md), for each of the three sites:
 
 1. Copy the live site file to a staging file outside nginx's include paths.
-2. Add the template's `set $csp_api …;`, `set $csp_media …;`, `set $csp_errors …;` (the per-server values above) and the `add_header
+2. Add the template's `set $csp_api …;`, `set $csp_media …;`, `set $csp_errors …;`, `set $csp_player …;` and, on the
+   staff site, `set $csp_upload …;` (the per-server values above) and the `add_header
    Content-Security-Policy-Report-Only … always;` line into the **TLS** server block (the one Certbot gave
    `listen 443 ssl`). Repeat a policy in **every** location that has its own `add_header` (nginx does not inherit
    into those): on the API site at least `location /protected-media/`, with the line from the template.
@@ -130,6 +136,18 @@ Chrome, Safari and Firefox, on phone and desktop, as student, parent and staff, 
    starts enforcing at once, so check a new server's pages before handing it over.
 
 Rollback: delete the enforcing line and reload nginx. The report-only line stays.
+
+## Turning on VStream
+
+The slots are filled by hand in the live site files, like `$csp_media`; nothing in the images or in
+`server-sites.sh` sets them. A site file made before these slots existed needs the `set` lines and the variables in
+`frame-src` / `connect-src` from the current template. In the TLS server block:
+
+- student site: `set $csp_player "https://<player host>";`
+- staff site: the same `$csp_player`, and `set $csp_upload "https://<upload host>";`
+
+One https origin each, no path or wildcard (check as for `$csp_errors`, below), then the reload check. Turning the
+feature off: back to `""`.
 
 ## Turning on browser error reporting
 

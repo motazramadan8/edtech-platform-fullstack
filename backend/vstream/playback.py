@@ -1,6 +1,7 @@
 """Student playback (PR-V5, docs/VSTREAM_VIDEO.md): a protected player address for one student and one lecture, asked
 from VStream only after the same checks as opening the lecture. The address is never stored or logged, only who asked
-for which video and until when (VStreamPlaybackGrant, kept like every VStream row)."""
+for which video and until when (VStreamPlaybackGrant, kept like every VStream row). The lecture studio's preview asks
+the same way, under the studio's permission rule (StaffPlaybackView)."""
 import datetime
 import logging
 
@@ -13,12 +14,12 @@ from rest_framework.views import APIView
 
 from accounts.access import is_content_staff
 from core.feature_entitlements import requires_feature
+from interactive.permissions import LectureStudioPermission
 from courses.models import Lecture
 from courses.views import STUDENT_PERMS, HasCourseAccess, PlaybackRenewThrottle, _CourseContentMixin
 from payments.access import valid_enrollments
 
-from . import factory, signing
-from .client import VStreamError
+from . import client as vc, factory, signing
 from .models import VStreamPlaybackGrant
 
 TTL_MARGIN_SECONDS = 15 * 60   # the lecture's length plus this, so pausing does not cut a sitting short
@@ -35,6 +36,63 @@ def _access_seconds_left(user, course):
     return int((max(ends) - timezone.now()).total_seconds())
 
 
+DEMO_PLAYER_PATH = '/api/vstream/demo-player/'   # the local demo's stand-in player (vstream/views.py), never VStream
+
+
+def _video_of(lecture):
+    video = lecture.vstream_video
+    if lecture.video_source != 'VSTREAM' or video is None:
+        raise NotFound
+    return video
+
+
+def _answer(body):
+    response = Response(body)
+    response['Cache-Control'] = 'no-store, private'
+    return response
+
+
+def _issue(request, lecture, video, *, domain_keys, viewer_id, watermark, access_seconds):
+    """Ask for a player address for one viewer and record the grant. `domain_keys`: the VSTREAM settings naming the
+    site the address is tied to, the first one set wins."""
+    cfg = getattr(settings, 'VSTREAM', {}) or {}
+    client = factory.get_client()
+    domain = next((d for d in (str(cfg.get(k) or '').strip() for k in domain_keys) if d), '')
+    demo = vc.demo_mode()
+    domain = domain or ('localhost' if demo else '')
+    if client is None or not domain:
+        return Response({'code': 'not_configured', 'detail': 'مشغّل الفيديو لسه مش متظبط على السيرفر.'}, status=503)
+    library = getattr(client, 'library_uuid', None)
+    if library and video.library_uuid != library and str(cfg.get('LIBRARY_UUID') or '') == library:
+        raise NotFound   # a video of another library cannot be played with this server's key
+    length = video.duration_seconds or lecture.duration_seconds
+    try:
+        ttl = signing.effective_ttl(int(length) + TTL_MARGIN_SECONDS if length else signing.DEFAULT_TTL_SECONDS,
+                                    access_seconds)
+    except signing.AccessEnded:
+        raise NotFound from None
+    issued = timezone.now()
+    try:
+        ticket = client.create_playback_token(video.uuid, viewer_id=viewer_id, allowed_domain=domain,
+                                              ttl_seconds=ttl, watermark_text=watermark)
+    except vc.VStreamError as exc:
+        return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'},
+                        status=503 if exc.transient else 502)
+    embed = ticket.get('embed_url') if isinstance(ticket, dict) else None
+    if demo and isinstance(embed, str) and embed.startswith(DEMO_PLAYER_PATH):
+        embed = request.build_absolute_uri(embed)
+    elif not isinstance(embed, str) or not embed.startswith('https://'):
+        # their answer's field names are not documented: say which names came, never the values
+        logger.warning('vstream playback: no embed_url in the answer (fields: %s)',
+                       sorted(ticket) if isinstance(ticket, dict) else type(ticket).__name__)
+        return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'}, status=502)
+    expires = issued + datetime.timedelta(seconds=ttl)
+    user = request.user
+    VStreamPlaybackGrant.objects.create(user=user, lecture=lecture, user_ref=user.pk, lecture_ref=lecture.pk,
+                                        video_uuid=video.uuid, issued_at=issued, expires_at=expires)
+    return _answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed})
+
+
 class PlaybackView(_CourseContentMixin, APIView):
     """GET /api/courses/<course_pk>/lectures/<pk>/vstream/ -> {status: 'READY', embed_url, token_expires_at}, or
     {status} alone while the video is not ready. 404 when the feature is off, as for every other VStream route."""
@@ -45,47 +103,26 @@ class PlaybackView(_CourseContentMixin, APIView):
         course = self.course()
         self.require_in_course('lecture', pk)
         lecture = get_object_or_404(Lecture.objects.select_related('vstream_video'), pk=pk)
-        video = lecture.vstream_video
-        if lecture.video_source != 'VSTREAM' or video is None:
-            raise NotFound
+        video = _video_of(lecture)
         if video.status != 'READY':
-            return self._answer({'status': video.status})
-        cfg = getattr(settings, 'VSTREAM', {}) or {}
-        client, domain = factory.get_client(), str(cfg.get('ALLOWED_DOMAIN') or '').strip()
-        if client is None or not domain:
-            return Response({'code': 'not_configured', 'detail': 'مشغّل الفيديو لسه مش متظبط على السيرفر.'}, status=503)
-        library = getattr(client, 'library_uuid', None)
-        if library and video.library_uuid != library and str(cfg.get('LIBRARY_UUID') or '') == library:
-            raise NotFound   # a video of another library cannot be played with this server's key
+            return _answer({'status': video.status})
         user = request.user
-        length = video.duration_seconds or lecture.duration_seconds
         watermark = ' '.join(p for p in (user.full_name.strip(), user.phone_number) if p)
-        try:
-            ttl = signing.effective_ttl(int(length) + TTL_MARGIN_SECONDS if length else signing.DEFAULT_TTL_SECONDS,
-                                        _access_seconds_left(user, course))
-        except signing.AccessEnded:
-            raise NotFound from None
-        issued = timezone.now()
-        try:
-            ticket = client.create_playback_token(
-                video.uuid, viewer_id=f'lms-u{user.pk}', allowed_domain=domain, ttl_seconds=ttl,
-                watermark_text='' if is_content_staff(user) else watermark)
-        except VStreamError as exc:
-            return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'},
-                            status=503 if exc.transient else 502)
-        embed = ticket.get('embed_url') if isinstance(ticket, dict) else None
-        if not isinstance(embed, str) or not embed.startswith('https://'):
-            # their answer's field names are not documented: say which names came, never the values
-            logger.warning('vstream playback: no embed_url in the answer (fields: %s)',
-                           sorted(ticket) if isinstance(ticket, dict) else type(ticket).__name__)
-            return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'}, status=502)
-        expires = issued + datetime.timedelta(seconds=ttl)
-        VStreamPlaybackGrant.objects.create(user=user, lecture=lecture, user_ref=user.pk, lecture_ref=lecture.pk,
-                                            video_uuid=video.uuid, issued_at=issued, expires_at=expires)
-        return self._answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed})
+        return _issue(request, lecture, video, domain_keys=('ALLOWED_DOMAIN',), viewer_id=f'lms-u{user.pk}',
+                      watermark='' if is_content_staff(user) else watermark,
+                      access_seconds=_access_seconds_left(user, course))
 
-    @staticmethod
-    def _answer(body):
-        response = Response(body)
-        response['Cache-Control'] = 'no-store, private'
-        return response
+
+class StaffPlaybackView(APIView):
+    """GET /api/vstream/lectures/<pk>/playback/: the lecture studio's preview. The studio's own read rule (dashboard
+    access + courses.view_lecture). No name or phone goes to VStream, and the viewer is never counted as a student."""
+    permission_classes = [requires_feature('vstream_video'), requires_feature('lecture_studio'), LectureStudioPermission]
+    throttle_classes = [PlaybackRenewThrottle]
+
+    def get(self, request, pk):
+        lecture = get_object_or_404(Lecture.objects.select_related('vstream_video'), pk=pk)
+        video = _video_of(lecture)
+        if video.status != 'READY':
+            return _answer({'status': video.status})
+        return _issue(request, lecture, video, domain_keys=('STAFF_DOMAIN', 'ALLOWED_DOMAIN'),
+                      viewer_id=f'lms-staff{request.user.pk}', watermark='', access_seconds=None)

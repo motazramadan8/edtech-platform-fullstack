@@ -133,6 +133,34 @@ class ErrorReportingSlot(unittest.TestCase):
             'set $csp_errors "";', "connect-src 'self' $csp_errors; script-src 'self' $csp_errors"))
 
 
+class VStreamSlots(unittest.TestCase):
+    """$csp_player / $csp_upload: empty in the templates, each in its one directive."""
+
+    def errors_for(self, conf, old, new):
+        real = csp.template_text
+        text = real(conf)
+        self.assertIn(old, text, f"{conf}: the test's anchor {old!r} is gone; update the test")
+        try:
+            csp.template_text = lambda c: text.replace(old, new) if c == conf else real(c)
+            csp.errors.clear()
+            csp.check_sites()
+            return list(csp.errors)
+        finally:
+            csp.template_text = real
+            csp.errors.clear()
+
+    def test_an_origin_in_a_template_fails(self):
+        for conf, var in (("frontend.conf", "$csp_player"), ("dashboard.conf", "$csp_player"),
+                          ("dashboard.conf", "$csp_upload")):
+            found = self.errors_for(conf, f'set {var} "";', f'set {var} "https://video.example.com";')
+            self.assertTrue(any(f"set {var}" in e for e in found), (conf, var, found))
+
+    def test_a_slot_in_another_directive_fails(self):
+        for conf, var in (("frontend.conf", "$csp_player"), ("dashboard.conf", "$csp_upload")):
+            found = self.errors_for(conf, "script-src 'self'", f"script-src 'self' {var}")
+            self.assertTrue(any(var in e and "only" in e for e in found), (conf, var, found))
+
+
 class RequiredDirectives(unittest.TestCase):
     """No 'unsafe-inline' script; object-src 'none', base-uri 'self'/'none' and frame-ancestors in every server-level
     policy. Each case feeds the checker a modified copy of a real template."""

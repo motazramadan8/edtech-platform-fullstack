@@ -28,6 +28,8 @@ Feature ON but config incomplete: the endpoints answer 503 `{code: 'not_configur
 | `VSTREAM_SIGNING_SECRET` | signing secret (playback tokens) |
 | `VSTREAM_WEBHOOK_SECRET` | `whsec_*` of the library (webhook verification) |
 | `VSTREAM_API_BASE` | optional API base override |
+| `VSTREAM_ALLOWED_DOMAIN` | the student web host playback tokens are tied to |
+| `VSTREAM_STAFF_DOMAIN` | optional: the dashboard host, for the studio preview |
 
 `vstream.factory.get_client()` returns `None` unless the first five are all set (and the Real client, from PR-V2's `vstream/client.py`, when they are; until V2 merges it returns `None` always). `VSTREAM_MODE=demo` selects the Demo client, honoured only with DEBUG on and no `DEPLOY_CLIENT_SLUG`; empty by default. Secrets are never logged or
 serialised; the client object hides them from `repr`.
@@ -103,8 +105,6 @@ edit that lecture.
   (both 0 = off).
 - Local demo only: `/api/vstream/demo-tus/<uuid>/` stands in for VStream's upload server and keeps no bytes.
 
-Keep the feature OFF for clients until V5: students cannot play a VStream lecture yet.
-
 ## Student playback (V5)
 
 `GET /api/courses/<course>/lectures/<id>/vstream/`: the same checks as opening the lecture, then `{status: 'READY',
@@ -132,7 +132,23 @@ page stops the upload; choosing the same file again in that browser within a day
 in `localStorage` and dropped with the last byte, when the video is removed, or after a day). After the last byte the screen says "processing", also after a reload. While the browser is offline it waits; a request that stands still for 60 s is dropped. The studio payload has `vstream` only while the feature is on: the
 latest upload and `playing`, the uuid the lecture plays now ("remove" removes that one).
 
-**Before the feature is turned on for a client:** the dashboard's Content-Security-Policy (`deploy/nginx/dashboard.conf`,
-`connect-src`) must allow VStream's upload host (`https://ingest.v-stream.net` in VStream's own examples; confirm it in the
-sandbox), and that host must allow the dashboard's origin (CORS) and expose `Upload-Offset`. Today the browser would block
-the upload. Student playback and the studio preview are PR-V5.
+**Before the feature is turned on for a client:** fill the Content-Security-Policy slots of that server
+(`$csp_player` on both sites, `$csp_upload` on the dashboard; CONTENT_SECURITY_POLICY.md "Turning on VStream"). They
+are empty in the templates, so until then the browser blocks the player and the upload. The upload host must also allow
+the dashboard's origin (CORS) and expose `Upload-Offset`.
+
+### Studio preview (staff)
+
+A ready VStream lecture previews in the studio (both layouts). The studio payload says `preview: {kind: 'vstream'}`
+(only while the feature is on) and the player asks `GET /api/vstream/lectures/<id>/playback/`: the studio's read rule
+(dashboard access + `courses.view_lecture`), viewer `lms-staff<id>`, no name or phone, not counted as a student, and
+recorded in `VStreamPlaybackGrant`. The token is tied to `VSTREAM_STAFF_DOMAIN` when set, else to
+`VSTREAM_ALLOWED_DOMAIN`. **Unconfirmed:** whether a token for the student host plays inside the dashboard host; if it
+does not, set `VSTREAM_STAFF_DOMAIN` to the dashboard host (and allow that domain in the VStream library).
+
+### Local demo player
+
+With `VSTREAM_MODE=demo` (DEBUG only, never a deployed stack) and `vstream_video` signed, both players get
+`/api/vstream/demo-player/<uuid>/`: a local stand-in page that speaks the same postMessage protocol, with no video and
+no network. `VSTREAM_ALLOWED_DOMAIN` is not needed. `seed_demo`, run with both on, adds the lecture "Demo lecture:
+VStream player" to the free course (hidden again by a run with either off).

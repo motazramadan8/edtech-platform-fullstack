@@ -182,7 +182,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const questionsOn = useFeature("interactive_questions");
   const {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
-    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview,
+    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview, vstreamTicket,
     refetchCheckpoints,
   } = useStudioSession(lectureId, chaptersOn, questionsOn);
   const [selection, setSelection] = useState<Selection>(chaptersOn ? { kind: "chapters" } : null);
@@ -332,7 +332,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
             {lecture.preview ? (
               <>
                 {/* one set of controls: the bar under the video (same play / pause / seek, same guard) */}
-                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview} controls={false}
+                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview} vstreamTicket={vstreamTicket} controls={false}
                   overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
                 {/* the selected question, previewed over the video at its time (editing only; nothing is asked or stored) */}
                 {card && <QuestionCard checkpoint={card} />}

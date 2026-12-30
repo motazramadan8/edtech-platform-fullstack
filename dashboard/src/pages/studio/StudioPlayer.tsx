@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pause, Play } from "lucide-react";
-import type { StudioPreview } from "@/services/studioApi";
+import type { StudioPreview, VStreamTicket } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { fmtTime } from "./time";
 import { createPreviewRenewal, type PreviewRenewal } from "./previewRenewal";
+import { vstreamPreview } from "./vstreamPreview";
 
 export interface StudioControl { seek(to: number): void; play(): void; pause(): void }
 export interface StudioTime { current: number; duration: number; playing: boolean }
@@ -33,7 +34,7 @@ function loadYouTube(): Promise<YTNamespace> {
  * The studio's preview player: encrypted HLS (hls.js, loaded only in this chunk) or the uploaded file while it is
  * processing, a YouTube embed through the IFrame API, otherwise a plain embed. Reports time; takes seek/play/pause.
  */
-export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew, controls = true }: {
+export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew, vstreamTicket, controls = true }: {
   preview: StudioPreview;
   onTime: (time: StudioTime) => void;
   onControl: (control: StudioControl) => void;
@@ -46,6 +47,8 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
    * in the same <video> before it expires and once when a media request is refused, keeping position and play state.
    */
   renew?: () => Promise<StudioPreview>;
+  /** the address of a VStream preview (kind "vstream"), asked again before it expires */
+  vstreamTicket?: () => Promise<VStreamTicket>;
   /** false: no built-in controls bar (the redesigned studio draws one under the video, with the same guard) */
   controls?: boolean;
 }) {
@@ -59,6 +62,8 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
   useEffect(() => { callbacks.current = { onTime, onControl }; }, [onTime, onControl]);
   const renewRef = useRef(renew);
   useEffect(() => { renewRef.current = renew; }, [renew]);
+  const ticketRef = useRef(vstreamTicket);
+  useEffect(() => { ticketRef.current = vstreamTicket; }, [vstreamTicket]);
   const kind = preview?.kind ?? null;
   const src = preview?.src ?? "";
 
@@ -159,6 +164,13 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         v.removeAttribute("src"); v.load();
       };
     }
+    if (kind === "vstream" && hostRef.current) {
+      const player = vstreamPreview(hostRef.current, t("studio.preview"),
+        () => ticketRef.current?.() ?? Promise.reject(new Error("no ticket")), report, () => setError(true));
+      controlRef.current = player;
+      callbacks.current.onControl(player);
+      return () => { cancelled = true; player.destroy(); };
+    }
     if (kind === "youtube" && hostRef.current) {
       const el = document.createElement("div");
       hostRef.current.replaceChildren(el);
@@ -194,7 +206,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
 
   return (
     <div dir="ltr" style={{ position: "relative", width: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 12, overflow: "hidden" }}>
-      {kind === "youtube" ? (
+      {kind === "youtube" || kind === "vstream" ? (
         <div ref={hostRef} style={{ position: "absolute", inset: 0 }} className="studio-embed" />
       ) : kind === "vimeo" ? (
         <iframe title={t("studio.preview")} src={`https://player.vimeo.com/video/${encodeURIComponent(src)}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }} allow="autoplay; fullscreen" />
@@ -202,7 +214,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         <video ref={videoRef} playsInline preload="metadata" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
           onClick={() => !blocked && (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
       )}
-      {kind === "youtube" && <div style={{ position: "absolute", inset: 0 }} onClick={() => !blocked && (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />}
+      {(kind === "youtube" || kind === "vstream") && <div style={{ position: "absolute", inset: 0 }} onClick={() => !blocked && (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />}
 
       {error && (
         <div role="alert" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.75)", color: "var(--text-100)", fontSize: 13, padding: 16, textAlign: "center" }}>
