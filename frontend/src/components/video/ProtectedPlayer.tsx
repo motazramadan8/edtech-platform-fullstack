@@ -10,7 +10,8 @@ import {
   INITIAL_STATE, html5Engine, vimeoEngine, youtubeEngine, type Engine, type EngineState,
 } from './engines'
 import type { LectureVideo } from '@/types/api'
-import { PlaybackRenewalContext, createSourceRenewal } from './sourceRenewal'
+import { PlaybackRenewalContext, VStreamTicketContext, createSourceRenewal } from './sourceRenewal'
+import { vstreamEngine } from './vstreamEngine'
 import { externalSource, isHlsUrl } from './externalHls'
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
@@ -24,7 +25,7 @@ function fmt(seconds: number) {
   return `${h ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`
 }
 
-type Kind = 'html5' | 'youtube' | 'vimeo'
+type Kind = 'html5' | 'youtube' | 'vimeo' | 'vstream'
 
 /** Chapter starts and in-video questions drawn on the progress bar. */
 export interface PlayerMarker { at: number; kind: 'chapter' | 'question'; done?: boolean; label?: string }
@@ -46,6 +47,7 @@ export interface PlayerInteractive {
 }
 
 function engineKind(video: LectureVideo): Kind | null {
+  if (video.source === 'VSTREAM') return 'vstream'
   if (video.source === 'UPLOAD') return video.hls || video.url ? 'html5' : null
   if (video.source === 'EXTERNAL') {
     if (video.provider === 'YOUTUBE' && video.external_id) return 'youtube'
@@ -91,6 +93,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const kind = engineKind(video)
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
+  const fetchTicket = useContext(VStreamTicketContext)
   // an external HLS playlist (a provider's stream) plays through hls.js. Renewal is wired for the day the server
   // signs external URLs (a provider integration); today get_video returns the stored URL, so the first renewal gets
   // the same URL back and renewal stops (one /playback/ call, nothing reloaded).
@@ -137,10 +140,12 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       engine = youtubeEngine(hostRef.current, video.external_id, emit)
     } else if (kind === 'vimeo' && hostRef.current) {
       engine = vimeoEngine(hostRef.current, video.external_id, emit)
+    } else if (kind === 'vstream' && hostRef.current && fetchTicket) {
+      engine = vstreamEngine(hostRef.current, fetchTicket, emit)
     }
     engineRef.current = engine
     return () => { stopRenewal(); engine?.destroy(); engineRef.current = null }
-  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh])
+  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh, fetchTicket])
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {
@@ -272,7 +277,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {(state.error || tampered) && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-sm text-white">
           <ShieldAlert className="h-8 w-8 text-gold" />
-          <p>{tampered ? t('player.tampered') : state.error === 'retired' ? t('player.sourceRetired') : t('player.error')}</p>
+          <p>{tampered ? t('player.tampered') : state.error === 'retired' ? t('player.sourceRetired') : state.error === 'preparing' ? t('player.preparing') : t('player.error')}</p>
           {(tampered || state.error !== 'retired') && (
             <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20 cursor-pointer" onClick={() => window.location.reload()}>
               {t('player.reload')}

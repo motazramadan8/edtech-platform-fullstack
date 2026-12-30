@@ -1,3 +1,4 @@
+import type { VStreamTicket } from "@/components/video/vstreamEngine";
 import { baseApi } from "./baseApi";
 import { isRefusal } from "@/lib/submitRetry";
 import { resultsApi } from "./resultsApi";
@@ -112,6 +113,10 @@ export const coursesApi = baseApi.injectEndpoints({
         `/api/courses/${courseId}/lectures/${lectureId}/playback/`,
       keepUnusedDataFor: 0,
     }),
+    getVStreamTicket: builder.query<VStreamTicket, { courseId: number; lectureId: number }>({
+      query: ({ courseId, lectureId }) => `/api/courses/${courseId}/lectures/${lectureId}/vstream/`,
+      keepUnusedDataFor: 0,
+    }),
     getAssessmentDirect: builder.query<
       Assessment,
       { courseId: number; assessmentId: number }
@@ -176,6 +181,7 @@ export const {
   useGetDocumentQuery,
   useGetLectureQuery,
   useLazyGetLecturePlaybackQuery,
+  useLazyGetVStreamTicketQuery,
   useSetLectureDoneMutation, useSendWatchBeatMutation,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,

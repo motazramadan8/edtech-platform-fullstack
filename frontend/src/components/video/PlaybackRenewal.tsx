@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react'
-import { useLazyGetLecturePlaybackQuery } from '@/services/coursesApi'
-import { PlaybackRenewalContext } from './sourceRenewal'
+import { useLazyGetLecturePlaybackQuery, useLazyGetVStreamTicketQuery } from '@/services/coursesApi'
+import { PlaybackRenewalContext, VStreamTicketContext } from './sourceRenewal'
 import { isHlsUrl } from './externalHls'
 
 /**
@@ -20,5 +20,13 @@ export function PlaybackRenewal({ courseId, lectureId, children }: { courseId: n
     if (video.source === 'EXTERNAL' && isHlsUrl(video.url)) return { hls: video.url, url: null }
     return null
   }, [courseId, lectureId])
-  return <PlaybackRenewalContext.Provider value={fetchSource}>{children}</PlaybackRenewalContext.Provider>
+  const [ticket] = useLazyGetVStreamTicketQuery()
+  const latestTicket = useRef(ticket)
+  useEffect(() => { latestTicket.current = ticket }, [ticket])
+  const fetchTicket = useCallback(() => latestTicket.current({ courseId, lectureId }, false).unwrap(), [courseId, lectureId])
+  return (
+    <PlaybackRenewalContext.Provider value={fetchSource}>
+      <VStreamTicketContext.Provider value={fetchTicket}>{children}</VStreamTicketContext.Provider>
+    </PlaybackRenewalContext.Provider>
+  )
 }

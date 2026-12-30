@@ -552,7 +552,8 @@
     "tampered": "Playback stopped because the watermark was removed or hidden. Reload the page to continue.",
     "unmute": "Unmute",
     "volume": "Volume",
-    "sourceRetired": "This video is no longer available here. Your teacher will replace it soon."
+    "sourceRetired": "This video is no longer available here. Your teacher will replace it soon.",
+    "preparing": "The video is still being prepared. Try again in a few minutes."
   },
   "protection": {
     "adblockBody": "Ad and content blockers interfere with the lecture player and our content-protection checks, so the platform is paused while one is active.",
