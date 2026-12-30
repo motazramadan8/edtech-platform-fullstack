@@ -57,13 +57,16 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
   const [phase, setPhase] = useState<Phase>('shown')
   const [moves, setMoves] = useState(0)
   const [onBar, setOnBar] = useState(false)
+  const [around, setAround] = useState(false)   // the layers have their shape for a mouse on the bar
   const [hovered, setHovered] = useState(false)
   const place = useRef('')
-  const lastOnStrip = useRef<Place & { at: number } | null>(null)
+  const lastOnStrip = useRef<Place & { at: number; cameFromBar: boolean } | null>(null)
   const hoverEnds = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(hoverEnds.current), [])
+  const crossingEnds = useRef<number | undefined>(undefined)
+  useEffect(() => () => { window.clearTimeout(hoverEnds.current); window.clearTimeout(crossingEnds.current) }, [])
   const running = playing && asks
 
+  const settle = (on: boolean) => { window.clearTimeout(crossingEnds.current); setOnBar(on); setAround(on) }
   const show = () => { setPhase('shown'); setMoves((n) => n + 1) }
   useEffect(() => {
     if (!running) return
@@ -71,16 +74,16 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
     const rest = onBar ? undefined : window.setTimeout(() => setPhase('hidden'), BAR_REST_MS + BAR_ANSWER_MS)
     return () => { window.clearTimeout(ask); window.clearTimeout(rest) }
   }, [running, moves, onBar])
-  useEffect(() => () => { setOnBar(false); setPhase('shown') }, [running])   // nothing is known of a mouse that moved while it was paused
+  useEffect(() => () => { window.clearTimeout(crossingEnds.current); setOnBar(false); setAround(false); setPhase('shown') }, [running])   // nothing is known of a mouse that moved while it was paused
 
   const at = (e: Place) => `${e.clientX},${e.clientY}`
-  const where = onBar ? 'bar' : 'picture'
+  const where = around ? 'bar' : 'picture'
   return {
     shown: !running || phase !== 'hidden',
     /** the box around the frame */
     box: {
       onMouseEnter: () => { if (running) show() },
-      onMouseLeave: () => { setOnBar(false); if (running) setPhase('hidden') },
+      onMouseLeave: () => { settle(false); if (running) setPhase('hidden') },
     },
     /** Our own button in the bar. A mouse that goes from it into their frame is never reported as gone (so no CSS
      *  `:hover`, which would stay): the look ends by itself. */
@@ -88,7 +91,7 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
     button: {
       onMouseMove: () => {
         if (!asks) return
-        if (running) { setOnBar(true); show() }
+        if (running) { settle(true); show() }
         setHovered(true)
         window.clearTimeout(hoverEnds.current)
         hoverEnds.current = window.setTimeout(() => setHovered(false), HOVER_MS)
@@ -101,24 +104,28 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
       onMouseMove: (e: OnStrip) => {
         const now = Date.now()
         const last = lastOnStrip.current
+        const going = last && now - last.at < CROSSING_MS ? last : null
         // the first event of a crossing has no place before it here: the browser knows the step
-        const step = last && now - last.at < CROSSING_MS
-          ? { x: e.clientX - last.clientX, y: e.clientY - last.clientY } : { x: e.movementX || 0, y: e.movementY || 0 }
-        lastOnStrip.current = { clientX: e.clientX, clientY: e.clientY, at: now }
-        const [left, towards] = toTheBar(e, step, e.currentTarget.getBoundingClientRect(), onBar)
-        if (!onBar && towards > 0 && left <= towards * STEPS_AHEAD) setOnBar(true)
-        if (onBar && towards < 0 && STRIP - left <= -towards * STEPS_AHEAD) setOnBar(false)
+        const step = going ? { x: e.clientX - going.clientX, y: e.clientY - going.clientY } : { x: e.movementX || 0, y: e.movementY || 0 }
+        const cameFromBar = going ? going.cameFromBar : onBar
+        lastOnStrip.current = { clientX: e.clientX, clientY: e.clientY, at: now, cameFromBar }
+        const [left, towards] = toTheBar(e, step, e.currentTarget.getBoundingClientRect(), around)
+        // every step decides anew, so a mouse that slows down on the strip and rests there has not crossed it
+        const on = cameFromBar ? !(towards < 0 && STRIP - left <= -towards * STEPS_AHEAD) : towards > 0 && left <= towards * STEPS_AHEAD
+        setOnBar(on)
+        window.clearTimeout(crossingEnds.current)
+        crossingEnds.current = window.setTimeout(() => setAround(on), CROSSING_MS)   // never under a moving mouse
         show()
       },
     },
     /** the layer over the picture; null while the mouse is theirs */
     watch: !running || phase === 'shown' ? null : {
-      style: phase === 'hidden' && !onBar ? undefined : { clipPath: BAR_SHAPES.watch[where] },
+      style: phase === 'hidden' && !around ? undefined : { clipPath: BAR_SHAPES.watch[where] },
       // a layer that appears under the mouse is told where this page last saw it: that is no move
       onMouseOver: (e: Place) => { place.current = at(e) },
       onMouseMove: (e: OnLayer) => {
         if (at(e) === place.current) return
-        setOnBar(e.currentTarget.getBoundingClientRect().bottom - e.clientY <= BAR)
+        settle(e.currentTarget.getBoundingClientRect().bottom - e.clientY <= BAR)
         show()
       },
     },

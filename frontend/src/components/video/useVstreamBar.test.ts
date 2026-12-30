@@ -67,6 +67,7 @@ describe('useVstreamBar', () => {
     const { bar } = playing()
     expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip.picture })
     toTheBar(bar)
+    wait(150)                                         // the strip never changes under a moving mouse
     expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip.bar })
     wait(60_000)
     expect(bar().shown).toBe(true)
@@ -98,6 +99,7 @@ describe('useVstreamBar', () => {
   })
 
   it.each([
+    ['slowing down on the strip', [[300, 452, 0, 14], [300, 462], [300, 467], [300, 468]]],
     ['coming to rest on the strip', [[300, 452, 0, 8], [300, 458, 0, 6], [300, 461, 0, 3], [300, 462, 0, 1]]],
     ['one event without a known step', [[300, 470, 0, 0]]],
     ['turning back on it', [[300, 455], [300, 475], [300, 460]]],
