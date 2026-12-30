@@ -21,6 +21,13 @@ const RENEW_AT = 0.8
 const MIN_RENEW_MS = 30_000
 const SILENT_MS = 20_000 // no word from the player for this long after loading it: an error, not an endless wait
 
+/** The client's brand colour on this page and theme, as their `color` parameter takes it: six hex digits. */
+export function brandColor(el: Element): string | null {
+  const css = getComputedStyle(el)
+  const value = (css.getPropertyValue('--ui-primary-ink') || css.getPropertyValue('--brand-primary')).trim()
+  return /^#[0-9a-f]{6}$/i.test(value) ? value.slice(1) : null
+}
+
 export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket, emit: Emit): Engine {
   let frame: HTMLIFrameElement | null = null
   let origin = ''
@@ -31,6 +38,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   let loading = false
   let silent: number | undefined
   let retried = false
+  let color: string | null = null
 
   const send = (command: 'play' | 'pause' | 'seek', time?: number) =>
     frame?.contentWindow?.postMessage({ source: 'vstream-host', command, ...(time === undefined ? {} : { time }) }, origin)
@@ -47,6 +55,8 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
         return
       }
       const url = new URL(ticket.embed_url)
+      color = brandColor(host)
+      if (color) url.searchParams.set('color', color) // never their purple
       if (current > 1) url.searchParams.set('t', String(Math.floor(current)))
       origin = url.origin
       if (!frame) {
@@ -93,8 +103,14 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     else if (d.event === 'pause' || d.event === 'ended') patch.playing = playing = false
     else if (d.event === 'timeupdate' && playing) retried = false
     emit(patch)
+    if (d.event === 'pause') recolor()
   }
 
+  // The theme changed: their player takes its colour from the address only, so it is loaded again at the same second,
+  // but never while it plays (then at the next pause).
+  const recolor = () => { if (frame && !playing && brandColor(host) !== color) void load() }
+  const theme = new MutationObserver(recolor)
+  theme.observe(document.documentElement, { attributes: true })
   window.addEventListener('message', onMessage)
   void load()
 
@@ -107,6 +123,6 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     setMuted: () => {},
     setRate: () => {},
     setLevel: () => {},
-    destroy: () => { destroyed = true; window.clearTimeout(timer); window.clearTimeout(silent); window.removeEventListener('message', onMessage); frame?.remove() },
+    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(silent); window.removeEventListener('message', onMessage); frame?.remove() },
   }
 }

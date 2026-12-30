@@ -79,4 +79,22 @@ describe('vstreamEngine', () => {
     expect(fetchTicket).toHaveBeenCalledTimes(2)
     engine.destroy()
   })
+
+  it("carries the client's brand colour, and a new theme never interrupts a playing video", async () => {
+    vi.useFakeTimers()
+    const root = document.documentElement
+    root.style.setProperty('--ui-primary-ink', '#194e6b')
+    const fetchTicket = vi.fn(async () => ticket('a'))
+    const { frame, say, engine } = await start(fetchTicket)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&color=194e6b`)
+    say(player({ event: 'play', currentTime: 5 }))
+    root.style.setProperty('--ui-primary-ink', '#6a8c9f')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchTicket).toHaveBeenCalledTimes(1)
+    say(player({ event: 'pause', currentTime: 9 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&color=6a8c9f&t=9`)
+    engine.destroy()
+    root.removeAttribute('style')
+  })
 })
