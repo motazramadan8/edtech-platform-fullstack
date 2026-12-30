@@ -255,6 +255,7 @@ msg=$(load_env 2>&1) || out failed config 4 "$msg"
 load_env > /dev/null
 # Read here as compose reads it (an indented line, `export`, quotes, a comment, a Windows line end), not as deploy.sh does.
 API_URL=""; REST=$(cat -- "$APP_DIR/.env") || out failed config 4 ".env cannot be read"
+REST=${REST#$'\xef\xbb\xbf'}   # a byte order mark, which compose skips
 while [ -n "$REST" ]; do
   next_line
   if [[ $LINE =~ ^[[:blank:]]*(export[[:blank:]]+)?PUBLIC_API_URL[[:blank:]]*[=:](.*)$ ]]; then value_of "${BASH_REMATCH[2]}"; API_URL=$VALUE; fi

@@ -287,6 +287,10 @@ under a longer name|PUBLIC_API_URL=https://api.lms.school.example|school.example
 that is no address|PUBLIC_API_URL=https://api_school!|school.example|4 config
 EOF2
 
+installed; { printf '\357\273\277PUBLIC_API_URL=https://api.school.example\n'; grep -v '^PUBLIC_API_URL=' /opt/app/.env; } > /tmp/dotenv; cat /tmp/dotenv > /opt/app/.env
+run '["\n","\n"]' --library $LIB --site b.example
+is "PUBLIC_API_URL on the first line after a byte order mark: a foreign --site is refused" "$rc $(field reason)" "6 other_domain"
+
 # ── what the caller exported ──
 installed
 OLD=x NEW=x answer=x LINE=x REST=x VALUE=x GOOD=x OURS=x OTHERS=x back=x v=x k=x key=x WANT=x CUR=x first=x mine=x def=x \
