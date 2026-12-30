@@ -60,6 +60,17 @@ describe("studio preview of a VStream lecture", () => {
     Object.defineProperty(box, "requestFullscreen", { configurable: true, value: ask });
     fireEvent.click(screen.getByRole("button", { name: t("studio.fullscreen") }));
     expect(ask).toHaveBeenCalledTimes(1);
+    Reflect.deleteProperty(box, "requestFullscreen");
+    fireEvent.click(screen.getByRole("button", { name: t("studio.fullscreen") }));
+    const says = (data: object) => act(() => {
+      window.dispatchEvent(new MessageEvent("message", { origin: "https://player.example.test", source: frame.contentWindow,
+        data: { source: "vstream-player", version: 1, currentTime: 0, ...data } }));
+    });
+    props.vstreamTicket.mockRejectedValue(new Error("no address"));
+    says({ event: "error" });
+    await screen.findByRole("alert");   // the player failed: the way out is still there
+    fireEvent.click(screen.getByRole("button", { name: t("studio.exitFullscreen") }));
+    expect(box.style.position).toBe("relative");
   });
 
   it("keeps our bar for the other sources", () => {

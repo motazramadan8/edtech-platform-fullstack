@@ -208,6 +208,12 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
+  useEffect(() => {   // the page behind does not scroll under the finger
+    if (full !== "page") return;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = before; };
+  }, [full]);
   const toggleFull = () => {
     if (full === "screen") void document.exitFullscreen().catch(() => {});
     else if (full === "page") setFull("no");
@@ -242,7 +248,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         </div>
       )}
 
-      {kind === "vstream" && !error && (time.duration > 0 || full !== "no") && (
+      {kind === "vstream" && (full !== "no" || (time.duration > 0 && !error)) && (   // the way out is always there
         <button type="button" onClick={toggleFull} title={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
           aria-label={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
           className="absolute right-2 top-2 z-[4] grid size-11 cursor-pointer place-items-center rounded-full bg-black/45 text-white hover:bg-black/70">

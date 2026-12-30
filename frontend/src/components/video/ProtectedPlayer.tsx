@@ -177,6 +177,14 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
     if (blocked && state.playing) engineRef.current?.pause()
   }, [blocked, state.playing])
 
+  const fillsPage = ownControls && pseudoFull
+  useEffect(() => { // the page behind does not scroll under the finger
+    if (!fillsPage) return
+    const before = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = before }
+  }, [fillsPage])
+
   async function toggleFullscreen() {
     const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
     if (!el) return
