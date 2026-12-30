@@ -46,7 +46,7 @@ class PlaybackTests(BaseAPITest):
         self.assertEqual(self.fake.playback_calls, [{
             'video_uuid': UUID, 'viewer_id': f'lms-u{self.student.pk}', 'allowed_domain': 'school.test',
             'ttl_seconds': 1800 + 900,
-            'watermark_text': f'{self.student.full_name} {self.student.phone_number}'.strip()}])
+            'watermark_text': ' · '.join(p for p in (self.student.full_name, self.student.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)}])
         self.assertNotIn(SECRET, r.content.decode())
         grant = VStreamPlaybackGrant.objects.get()
         self.assertEqual((grant.user_ref, grant.lecture_ref, grant.video_uuid), (self.student.pk, self.lecture.pk, UUID))

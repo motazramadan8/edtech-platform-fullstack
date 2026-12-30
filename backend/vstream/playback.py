@@ -59,7 +59,9 @@ class PlaybackView(_CourseContentMixin, APIView):
             raise NotFound   # a video of another library cannot be played with this server's key
         user = request.user
         length = video.duration_seconds or lecture.duration_seconds
-        watermark = ' '.join(p for p in (user.full_name.strip(), user.phone_number) if p)
+        # drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)
+        name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
+        watermark = ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
         try:
             ttl = signing.effective_ttl(int(length) + TTL_MARGIN_SECONDS if length else signing.DEFAULT_TTL_SECONDS,
                                         _access_seconds_left(user, course))
