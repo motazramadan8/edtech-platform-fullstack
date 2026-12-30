@@ -260,7 +260,8 @@ blurred spot covers it. Their frame never says whether its bar is shown:
 went there. A very fast mouse can jump over the strip: on
 its way down, ours fades after 2 s and theirs is seen in its place (the press still opens our full screen); on its way
 up, ours stays until the next move. A play from their own button tells us nothing about the mouse:
-after 2 s ours fades and theirs is seen in its place, until the mouse leaves the bar. A mouse that rests in the menu's corner
+after 2 s ours fades and theirs is seen in its place, until the mouse touches ours or leaves
+the bar; the same for a mouse that jumps straight into the menu's corner (our page gets no event at all, measured on 31 Dec). A mouse that rests in the menu's corner
 counts as on the bar: ours stays shown there. On a touch
 screen wider than 860 px ours stays shown.
 Our layers never lie over their bar with its seek slider (72 px) or its menu's corner, 360 px wide and 340 px high: the

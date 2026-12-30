@@ -194,6 +194,16 @@ describe('useVstreamBar', () => {
     expect(bar().hovered).toBe(false)
   })
 
+  it('a mouse on our spot over their button brings the bar back and keeps it', () => {
+    const { bar } = playing()
+    wait(2200)
+    expect(bar().shown).toBe(false)
+    act(() => bar().cover.onMouseMove())
+    expect(bar().shown).toBe(true)
+    wait(60_000)
+    expect(bar().shown).toBe(true)
+  })
+
   it('without a mouse it is always shown, and nothing takes a touch', () => {
     const { bar } = playing(false)
     act(() => bar().button.onMouseMove())             // a tap is reported as a mouse move too

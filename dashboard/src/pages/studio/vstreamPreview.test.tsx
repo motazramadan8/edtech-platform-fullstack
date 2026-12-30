@@ -63,6 +63,10 @@ describe("studio preview of a VStream lecture", () => {
       fireEvent.mouseMove(screen.getByTestId("bar-watch"), { clientX: 12, clientY: 9 });
       expect(cover()).not.toContain("opacity-0");
       expect(screen.queryByTestId("bar-watch")).toBeNull();
+      act(() => { vi.advanceTimersByTime(2300); });
+      expect(cover()).toContain("opacity-0");
+      fireEvent.mouseMove(screen.getByTestId("fill-cover"));   // it came into the corner unseen
+      expect(cover()).not.toContain("opacity-0");
       says("pause", true);
       act(() => { vi.advanceTimersByTime(9000); });
       expect(cover()).not.toContain("opacity-0");

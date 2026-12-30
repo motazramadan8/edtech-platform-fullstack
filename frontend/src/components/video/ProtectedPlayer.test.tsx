@@ -96,6 +96,24 @@ describe('ProtectedPlayer: VStream', () => {
     return view
   }
 
+  it('hears a mouse on the spot over their button, also when it came into the corner unseen', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    try {
+      const { container, getByTestId } = await ready()
+      vi.useFakeTimers()
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', {
+          origin: 'https://player.test', source: container.querySelector('iframe')!.contentWindow,
+          data: { source: 'vstream-player', version: 1, event: 'play', currentTime: 1, duration: 30, paused: false },
+        }))
+      })
+      act(() => { vi.advanceTimersByTime(2300) })
+      expect(getByTestId('fill-cover').className).toContain('opacity-0')
+      fireEvent.mouseMove(getByTestId('fill-cover'))
+      expect(getByTestId('fill-cover').className).not.toContain('opacity-0')
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
+  })
+
   it('puts the whole box in full screen, with the watermark in it, never their frame', async () => {
     const asked: Element[] = []
     Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { configurable: true, value: async function (this: Element) { asked.push(this) } })

@@ -65,6 +65,7 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
   const running = playing && asks
 
   const show = () => { setPhase('shown'); setMoves((n) => n + 1) }
+  const overBar = () => { if (running) { setOnBar(true); show() } }
   useEffect(() => {
     if (!running) return
     const ask = window.setTimeout(() => setPhase((p) => (p === 'hidden' ? p : 'asking')), BAR_REST_MS)
@@ -91,13 +92,15 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
     button: {
       onMouseMove: () => {
         if (!asks) return
-        if (running) { setOnBar(true); show() }
+        overBar()
         setHovered(true)
         window.clearTimeout(hoverEnds.current)
         hoverEnds.current = window.setTimeout(() => setHovered(false), HOVER_MS)
       },
       onMouseLeave: () => { window.clearTimeout(hoverEnds.current); setHovered(false) },
     },
+    /** our spot over their "fill the screen" button: a mouse on it is on the bar */
+    cover: { onMouseMove: overBar },
     /** the strip; null without a mouse, and while paused, when their own buttons may lie there */
     edge: !running ? null : {
       style: { clipPath: BAR_SHAPES.strip },
