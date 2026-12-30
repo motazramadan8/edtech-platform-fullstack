@@ -131,7 +131,10 @@ describe('vstreamEngine', () => {
     for (const watermarked of [true, false]) {
       const { frame, say, engine } = await start(vi.fn(async () => ({ ...ticket('a'), watermarked })))
       const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
-      say(player({ event: 'ready', currentTime: 0, duration: 30 }))
+      say(player({ event: 'ready', currentTime: 0, duration: 0 })) // as the real player does
+      expect(sent).not.toHaveBeenCalled()
+      say(player({ event: 'resize', currentTime: 0, duration: 30 }))
+      say(player({ event: 'resize', currentTime: 0, duration: 30 }))
       expect(sent.mock.calls.map(([m]) => m)).toEqual([{ source: 'vstream-host', command: 'seek', time: 0 }])
       expect(frame().allow).toContain("fullscreen 'none'")
       engine.destroy()
