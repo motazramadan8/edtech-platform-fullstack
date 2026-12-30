@@ -334,8 +334,8 @@ digest.
 | login shell | `/usr/local/lib/edtech/edtech-ops-dispatch` | even `su edtech-ops` or a session without a command only reaches the dispatcher |
 | `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
 | `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
-| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show`, `… panel-endpoints.sh set`, `… purge-demo.sh dry-run` and `… purge-demo.sh apply` | the privileged actions, see below |
-| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass) and `video-install.sh` (VSTREAM_VIDEO.md), in no sudoers rule | edtech-ops cannot change what it runs, and cannot run the 0700 ones at all |
+| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show`, `… panel-endpoints.sh set`, `… purge-demo.sh dry-run`, `… purge-demo.sh apply`, `… set-stage.sh check` and `… set-stage.sh live` | the privileged actions, see below |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`, `set-stage.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass) and `video-install.sh` (VSTREAM_VIDEO.md), in no sudoers rule | edtech-ops cannot change what it runs, and cannot run the 0700 ones at all |
 | `/etc/edtech/features/` | root 0755, created when missing | the signed flags folder the stack mounts read-only |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
 | `/etc/edtech/release_signers` | root 0644, one `allowed_signers` line `edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>`, **only when `scripts/server/release-signing.pub` is next to the script** (one `ssh-ed25519` key line; checked with `ssh-keygen -l`) | the pinned release key (P10): deploy.sh then requires a release.json signed by it (DEPLOY_SCRIPT.md "Signed releases"). Without the file nothing is pinned (the transition: unsigned deploys with a WARNING). A run without the file never removes a pinned key; a new file (a rotation) replaces it |
@@ -397,6 +397,11 @@ of the client's demo data. The dispatcher `exec`s `sudo -n /usr/local/lib/edtech
 rules allow exactly those two arguments); the request is one JSON line on stdin. See "Demo purge" below. Refused at the
 dispatcher: `purge-demo`, `purge-demo dry-run x`, `purge-demo  apply`, `purge-demo apply; id`, `purge-demo reset` and
 every other spelling.
+
+**`set-stage check`** and **`set-stage live`** (exactly; Go-Live) read this server's stage, and mark it Live after the demo
+purge. The dispatcher `exec`s `sudo -n /usr/local/lib/edtech/set-stage.sh check|live` (the sudoers rules allow exactly
+those two arguments); the request is one JSON line on stdin. See "The server's stage" below. Refused at the dispatcher:
+`set-stage`, `set-stage uat`, `set-stage live x`, `set-stage  live`, `set-stage live; id` and every other spelling.
 
 **The break-glass is never reachable from here.** `features-trust-reset.sh` (a suspected leak of the trusted key,
 signer.md §6.3) is root 0700, named in no sudoers rule and in no dispatcher verb: only the owner in the root shell
@@ -552,12 +557,59 @@ the command failed (`apply_failed`, `plan_failed`, `command_failed`, `command_mi
 verb exits 126. Tests: `scripts/server/tests/purge-demo.sh` (fake `docker` and `backup.sh`, every case above), and
 `backend/core/tests_purge_uat_demo.py` for the command.
 
+## The server's stage (`set-stage`)
+
+`EDTECH_STAGE` in `/etc/edtech/deploy.conf` says whether a server is `uat` or `live`. `purge-demo` deletes only on `uat`. The
+owner writes it with `edtech-ops-setup.sh --stage uat|live`; at Go-Live the control panel uses `set-stage`. It needs
+`set-stage.sh` on the server: re-run `edtech-ops-setup.sh` from the release that ships it first (an older server answers with
+the dispatcher's rejection, exit 126).
+
+- **`set-stage check`** answers the stage as it is. It writes nothing, takes no lock, and answers `ready` while a purge or a
+  deploy holds its lock. After an unfinished deploy (`.deploy/in_progress`) a `uat` server answers `refused`,
+  `deploy_running` (exit 3), because `live` would refuse there too: run the deploy again first.
+  The panel asks every server this **before it deletes anything**: a server with old scripts (126), without a stage, or of
+  another client is then found while its demo data is still there, not after the purge.
+- **`set-stage live`** goes to every server once all of them are purged. `uat` becomes `live`, but only when the demo
+  purge's own dry run finds nothing left: a skipped or unfinished purge answers `demo_data` (exit 6), and an app that cannot say
+  so `demo_check_failed` (exit 7); the server stays `uat`. From then on `purge-demo`
+  refuses `not_uat`. A repeat answers `already`, so a lost answer can be asked for again. There is no way back to `uat` over
+  SSH: that is `edtech-ops-setup.sh --stage uat`, by the server's owner.
+
+`ssh edtech-ops@<server> set-stage check|live`, with ONE JSON line on stdin (at most 1 KiB, keys in this order, nothing else
+is accepted):
+
+```
+{"schema":"edtech-set-stage/1","request_id":"<uuid>","client":"<slug>"}
+```
+
+Result: exactly one line on stdout:
+
+```
+{"step":"set_stage","status":"set","request_id":"<uuid>","stage":"live","reason":null,"exit_code":0}
+```
+
+| `EDTECH_STAGE` now | `check` | `live` |
+| --- | --- | --- |
+| `uat` | `ready`, stage `uat`, exit 0 | `set`, stage `live`, exit 0; with demo data left `refused`, `demo_data`, exit 6 |
+| `live` | `ready`, stage `live`, exit 0 | `already`, stage `live`, exit 0; nothing written |
+| no line, or any other value | `refused`, stage `unset`, reason `not_uat`, exit 6 | the same |
+
+Every other refusal has `stage` null: `refused` with `bad_request` or `wrong_client` (exit 2); `failed` with `config_error`
+(exit 4: no `deploy.conf`, `APP_DIR`, `.env`, `CLIENT_SLUG` or `.deploy` folder, so also a server that was never deployed). Only
+`live`, and only when it has to write: `refused` with `busy` (a purge or another `set-stage` holds `.deploy/purge-demo.lock`)
+or `deploy_running` (deploy.sh's lock, or an unfinished deploy), exit 3; `demo_data`, exit 6;
+`failed` with `demo_check_failed`, exit 7, or `write_failed`, exit 4.
+
+`live` changes only the `EDTECH_STAGE` line and keeps every other byte: a temporary file in the same folder, checked, then
+renamed over `deploy.conf` (root:root 0600). When any step fails the file stays as it was, still `uat`. Tests:
+`scripts/server/tests/set-stage.sh`.
+
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
-**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly five root-owned files as root, with no password:
+**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly six root-owned files as root, with no password:
 `/usr/local/lib/edtech/deploy.sh`, the two installers `report-token-install.sh` and `features-install.sh` (these
 two with no argument at all, and `features-install.sh` also with exactly `rotate`), and `panel-endpoints.sh` (with
-exactly `show` or `set`) and `purge-demo.sh` (with exactly `dry-run` or `apply`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
+exactly `show` or `set`), `purge-demo.sh` (with exactly `dry-run` or `apply`) and `set-stage.sh` (with exactly `check` or `live`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
 setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
 both the dispatcher and the script validate.
 
@@ -603,3 +655,6 @@ over real SSH:
 - `purge-demo dry-run|apply` over SSH: the sudo rules list exactly those two arguments, other spellings are refused at the
   dispatcher (126) and through sudo, a modified copy is refused (digest pin), a request for another client or a malformed
   one is refused (2) before the stack is touched. Every other case: `scripts/server/tests/purge-demo.sh`.
+- `set-stage check|live` over SSH: the sudo rules list exactly those two arguments, other spellings are refused at the
+  dispatcher (126) and through sudo, a modified copy is refused (digest pin); check, live, and live again answer `ready`,
+  `set` and `already`. Every other case: `scripts/server/tests/set-stage.sh`.

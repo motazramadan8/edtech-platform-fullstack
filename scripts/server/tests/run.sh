@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch, report-token-install.sh,
 # features-install.sh, panel-endpoints.sh, purge-demo.sh over SSH; their own cases: tests/panel-endpoints.sh,
-# tests/purge-demo.sh) in
+# tests/purge-demo.sh, tests/set-stage.sh) in
 # throwaway containers.
 #
 #   scripts/server/tests/run.sh            needs Docker (privileged containers); about 35 minutes
@@ -218,7 +218,7 @@ assert changed == '-' or d['changed'] == int(changed), d
 assert floor == '-' or d['floor'] == floor, d
 assert want is None or want in (d['reason'] or ''), d
 assert (d['reason'] is None) == (status == 'ok'), d
-for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install', 'panel_endpoints', 'purge_demo'):
+for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install', 'panel_endpoints', 'purge_demo', 'set_stage'):
     assert d['sha256'][k] is None or len(d['sha256'][k]) == 64, d
 PY
 }
@@ -302,7 +302,7 @@ sleep 1
 expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
 expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
 expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
-expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, features-install.sh (\"\" or rotate), panel-endpoints.sh (show or set) and purge-demo.sh (dry-run or apply), each pinned by sha256" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh set' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh dry-run' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh apply' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 8 ]"
+expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, features-install.sh (\"\" or rotate), panel-endpoints.sh (show or set), purge-demo.sh (dry-run or apply) and set-stage.sh (check or live), each pinned by sha256" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh set' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh dry-run' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh apply' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/set-stage.sh check' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/set-stage.sh live' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 10 ]"
 expect "P-ROT case 1: break-glass features-trust-reset.sh is root:root 0700 and in no sudoers rule; /etc/edtech/features is root 0755" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/features-trust-reset.sh)\" = 'root:root 700' ] && ! sudo -l -U edtech-ops | grep -q trust-reset && ! grep -rq trust-reset /etc/sudoers /etc/sudoers.d/ && [ \"\$(stat -c '%U %a' /etc/edtech/features)\" = 'root 755' ]"
 expect "sudo: features-install.sh rotate --without-paired-file is refused (root shell only)" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh rotate --without-paired-file' < /dev/null > /dev/null 2>&1"
 expect "sudo: the break-glass is refused for edtech-ops" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-trust-reset.sh --pubkey x --fingerprint y' < /dev/null > /dev/null 2>&1"
@@ -311,6 +311,7 @@ expect "sudo: features-install.sh with any argument (--init-floor) is refused" s
 expect "setup: features floor written once at install: version 0, root:root 0600 in a root 0700 folder" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "sudo: panel-endpoints.sh with another argument (or none, or two) is refused" sx "for a in '' x 'show x' 'set --force'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/panel-endpoints.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
 expect "sudo: purge-demo.sh with another argument (or none, or two) is refused" sx "for a in '' x 'dry-run x' 'apply --force' 'show'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/purge-demo.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
+expect "sudo: set-stage.sh with another argument (or none, or two) is refused" sx "for a in '' uat 'live x' 'check live' LIVE; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/set-stage.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
 expect "sudo: report-token-install.sh with any argument is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh x' < /dev/null > /dev/null 2>&1"
 expect "sudo: any other command is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /bin/id' 2>/dev/null"
 expect "sudo: a modified deploy.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/deploy.sh /tmp/d.bak && echo '# tampered' >> /usr/local/lib/edtech/deploy.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0 --dry-run' > /dev/null 2>&1; rc=\$?; cp -a /tmp/d.bak /usr/local/lib/edtech/deploy.sh; exit \$rc"
@@ -334,6 +335,8 @@ for cmd in "report-token" "report-token install x" "report-token  install" "repo
            "panel-endpoints reset" "panel-endpoints restore" "panel-endpoints show set" "sudo -n /usr/local/lib/edtech/panel-endpoints.sh show" \
            "purge-demo" "purge-demo x" "purge-demo dry-run x" "purge-demo  dry-run" "purge-demo apply; id" "purge-demo apply --force" \
            "purge-demo dry-run apply" "purge-demo Apply" "purge-demo reset" "sudo -n /usr/local/lib/edtech/purge-demo.sh apply" \
+           "set-stage" "set-stage uat" "set-stage live x" "set-stage  live" "set-stage live; id" "set-stage Live" "set-stage check live" \
+           "set-stage check " " set-stage check" "set-stage unset" "sudo -n /usr/local/lib/edtech/set-stage.sh live" \
            "video-install" "video-install --status" "sudo -n /usr/local/lib/edtech/video-install.sh --status" \
            "ping x" "ping; id" " ping" "ping " "Ping" "ping --sudo" $'ping\n'; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
@@ -382,6 +385,28 @@ printf '%s\n' '{"schema":"edtech-purge-demo/1","request_id":"00000000-0000-4000-
 printf '%s\n' '{"schema":"edtech-purge-demo/1","request_id":"x","client":"'"$C"'","extra":1}' | ops "purge-demo apply" > "$WORK/pd-bad.out" 2>&1; rc=$?
 [ $rc -eq 2 ] && [ "$(pd_field "$WORK/pd-bad.out" reason)" = bad_request ] && pass "purge-demo apply: a bad request refused (2, bad_request)" || fail "purge-demo bad request (rc=$rc: $(cat "$WORK/pd-bad.out"))"
 expect "sudo: a modified purge-demo.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/purge-demo.sh /tmp/pd.bak && echo '# tampered' >> /usr/local/lib/edtech/purge-demo.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/purge-demo.sh dry-run' < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/pd.bak /usr/local/lib/edtech/purge-demo.sh; exit \$rc"
+say "set-stage over SSH (the server's stage at Go-Live): check, live, already; and a bad request"
+ss_line() { printf '{"schema":"edtech-set-stage/1","request_id":"00000000-0000-4000-8000-000000000043","client":"%s"}\n' "$1"; }
+ss_run() { ss_line "$1" | ops "set-stage $2" > "$WORK/ss.out" 2>&1; rc=$?; ss="$rc $(pd_field "$WORK/ss.out" status) $(pd_field "$WORK/ss.out" stage) $(pd_field "$WORK/ss.out" reason)"; }
+sx "cp -a /etc/edtech/deploy.conf /tmp/ss.conf"
+ss_run "not-$C" live; [ "$ss" = "2 refused None wrong_client" ] && pass "set-stage live: another client's slug refused (2, wrong_client)" || fail "set-stage wrong client ($ss)"
+sx "sed -i '/^EDTECH_STAGE=/d' /etc/edtech/deploy.conf && echo EDTECH_STAGE=uat >> /etc/edtech/deploy.conf"
+ss_run "$C" live; [ "$ss" = "4 failed None config_error" ] && sx "[ ! -e $APP/.deploy ]" && pass "set-stage live before the first deploy (no .deploy folder): config_error, nothing created" || fail "set-stage without .deploy ($ss)"
+sx "mkdir -m 700 $APP/.deploy"
+ss_run "$C" check; [ "$ss" = "0 ready uat None" ] && pass "set-stage check: ready, uat" || fail "set-stage check ($ss)"
+ss_run "$C" live; [ "$ss" = "7 failed None demo_check_failed" ] && sx "grep -qx EDTECH_STAGE=uat /etc/edtech/deploy.conf" && pass "set-stage live while the app cannot say whether demo data is left: demo_check_failed, still uat" || fail "set-stage live without the app ($ss)"
+# no app runs yet: from here purge-demo.sh's own answer is played, first "planned" (demo data left), then "nothing"
+sx "cp -a /usr/local/lib/edtech/purge-demo.sh /tmp/pd.keep"
+pd_says() {
+  printf '#!/bin/bash\necho '"'"'{"step":"purge_demo","mode":"dry-run","status":"%s",'"'"'\n' "$1" > "$WORK/pd-says"
+  docker exec -i "$SRV" sh -c 'cat > /usr/local/lib/edtech/purge-demo.sh' < "$WORK/pd-says"
+}
+pd_says planned; ss_run "$C" live; [ "$ss" = "6 refused None demo_data" ] && pass "set-stage live with demo data left: demo_data" || fail "set-stage live with demo data ($ss)"
+pd_says nothing
+ss_run "$C" live; [ "$ss" = "0 set live None" ] && sx "grep -qx EDTECH_STAGE=live /etc/edtech/deploy.conf" && pass "set-stage live: set" || fail "set-stage live ($ss)"
+ss_run "$C" live; [ "$ss" = "0 already live None" ] && pass "set-stage live again: already" || fail "set-stage live again ($ss)"
+sx "cp -a /tmp/pd.keep /usr/local/lib/edtech/purge-demo.sh && cat /tmp/ss.conf > /etc/edtech/deploy.conf && rm -r /tmp/ss.conf $APP/.deploy"
+expect "sudo: a modified set-stage.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/set-stage.sh /tmp/ss.bak && echo '# tampered' >> /usr/local/lib/edtech/set-stage.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/set-stage.sh check' < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/ss.bak /usr/local/lib/edtech/set-stage.sh; exit \$rc"
 expect "rejected requests are logged to syslog" sx "grep -c 'edtech-ops.*rejected' /var/log/auth.log | grep -qv '^0$'"
 out=$(ssh "${SSH_OPTS[@]}" -tt edtech-ops@127.0.0.1 'deploy v1.0.0 --dry-run' < /dev/null 2>&1)
 if grep -q 'PTY allocation request failed' <<< "$out"; then pass "pty request refused"; else fail "pty request refused ($out)"; fi
@@ -550,6 +575,11 @@ say "re-run v1.0.1: idempotent"
 rc=$(deploy_rc rerun "deploy v1.0.1")
 [ "$rc" = 0 ] && grep -q '"status":"unchanged"' "$WORK/rerun.jsonl" && ! grep -q '"step":"backup"' "$WORK/rerun.jsonl" \
   && pass "re-run of the running version: exit 0, unchanged, no backup, no token needed" || fail "re-run (rc=$rc)"
+
+say "set-stage live over SSH against the running app: its real purge command answers (no demo data here)"
+sx "cp -a /etc/edtech/deploy.conf /tmp/ss.conf && sed -i '/^EDTECH_STAGE=/d' /etc/edtech/deploy.conf && echo EDTECH_STAGE=uat >> /etc/edtech/deploy.conf"
+ss_run "$C" live; [ "$ss" = "0 set live None" ] && sx "grep -qx EDTECH_STAGE=live /etc/edtech/deploy.conf" && pass "set-stage live with the running app: set" || fail "set-stage live with the running app ($ss)"
+sx "cp -a /tmp/ss.conf /etc/edtech/deploy.conf && rm /tmp/ss.conf"
 
 say "deploy v1.0.2: health fails after the switch -> automatic rollback to v1.0.1"
 rc=$(deploy_rc broken "deploy v1.0.2" token)
