@@ -57,10 +57,19 @@ It asks two questions, with hidden input: the **API key**, then the **webhook se
 Enter; Enter alone keeps the value already set. (`--signing` also asks for the optional signing key id and secret.)
 Hosts are `host[:port]` without `https://`. Nothing typed is printed, logged or passed to another program.
 
+Before the questions it shows which client this server is and its API address. A `--site` or `--staff` host outside the
+domain of `PUBLIC_API_URL` is refused (the wrong server is the likely reason); `--other-domain` allows it for a client
+whose sites really are on another domain. Hosts already set are not asked about again.
+
 It writes only the seven `VSTREAM_*` lines above (not `VSTREAM_API_BASE`) of `backend/.env.prod`, then recreates
 `django` and `worker` on the same images and waits until the stack is healthy: the API is away for about a minute, so
 choose a quiet moment. If it does not become healthy, the old lines are put back by themselves. The same values again
 change and restart nothing.
+
+**Cut off half way** (power loss, a killed process): run the same command again, with Enter at both questions. Until the
+stack is healthy the last working env file is kept in `.deploy/video-install.pending` (root 0600); the next run finishes
+the restart, or goes back to that copy when the values do not work. Then it is removed. `--status` says when a run is
+unfinished. Ctrl-C and a lost ssh session do not stop a restart that has begun.
 
 The last line is one JSON line. **`ready: true`** means that the API key, the library, the webhook secret and the
 student site are all set, so the server can talk to VStream; it does not prove that VStream accepts them (the first
@@ -76,14 +85,14 @@ signed feature (step 4) and the Content-Security-Policy slots, which the command
 | 3 | a deploy is running: try again afterwards |
 | 4 | not root, a configuration problem, or a stack that was not healthy before: nothing changed |
 | 5 | the file could not be written: nothing changed |
-| 6 | another library is already set: nothing changed. `--replace-library` changes it on purpose, and then both new secrets must be typed |
+| 6 | nothing changed: a host of another domain than this server's API (`other_domain`, see `--other-domain`), or another library is already set (`library_differs`). `--replace-library` changes it on purpose, and then both new secrets must be typed |
 | 20 | not healthy with the new values: the old ones are back and healthy |
-| 21 | not healthy after going back either: a person looks at `docker compose logs django` |
+| 21 | going back failed too: a person looks at `docker compose logs django`. The last working values stay in `.deploy/video-install.pending`, and running the command again tries again |
 | 130 | Ctrl-C at a question: nothing changed |
 
 **Going back.** To stop using VStream, turn the signed feature off for that client: every VStream route answers 404 and
 the values can stay. To return to earlier values, run the command again with them (`--replace-library` for an earlier
-library); the script keeps no copy of old secrets, so they come from the owner's password store.
+library); the script keeps no copy of old secrets once the stack is healthy, so they come from the owner's password store.
 
 The command needs a release in which the signing pair is optional (the one that ships this script), and
 `edtech-ops-setup.sh` of that release run once on the server to install it.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # video-install.sh (the VStream values, typed by a person) in a throwaway ubuntu:24.04 container, with a fake `docker`
-# that keeps the state of the containers and records every call. About a minute; needs Docker.
+# that keeps the state of the containers and records every call. About five minutes; needs Docker.
 #
 #   scripts/server/tests/video-install.sh
 #
@@ -11,7 +11,10 @@
 # refused without --replace-library and needs its own secrets with it; the same values again restart nothing; a stack
 # that does not become healthy gets the old file back and is recreated again (20), or says so when that fails too
 # (21); a stack unhealthy before, a held lock, an unfinished deploy change nothing; a cut-off run is finished by the
-# next one; --status asks and changes nothing; no secret reaches the terminal, the output, a log, a process argument
+# next one, whatever moment it was killed at (every command that changes something is tried), and goes back to the last
+# working values when the new ones are bad; Ctrl-C, Ctrl-\, Ctrl-Z and a lost session do not disturb a restart; a full
+# disk loses nothing; two runs at once both count; a host of another domain than the server's API is refused without
+# --other-domain; no line break or control character in an argument reaches the file; --status asks and changes nothing; no secret reaches the terminal, the output, a log, a process argument
 # or an environment, nor any file but the env file.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -30,6 +33,7 @@ mkdir -p /etc/edtech /etc/nginx/sites-available /opt/app/.deploy /opt/app/backen
 # has a line of /tmp/bad-lines. /tmp/up-fails: compose up fails. /tmp/worker-image: the worker runs another image.
 cat > /usr/local/bin/docker <<'EOF2'
 #!/bin/bash
+hit() { [ ! -e /tmp/kill-at ] || /usr/bin/env bash /tmp/point.sh "docker $1" || exit 137; }
 { echo "CALL ${PLATFORM_VERSION:-}|$*"; } >> /tmp/docker.log
 { env; printf '%s\n' "$*"; } >> /tmp/seen.log
 unhealthy() { [ -s /tmp/bad-lines ] && grep -qxFf /tmp/bad-lines /tmp/applied; }
@@ -45,26 +49,59 @@ case $1 in
       *) echo "pgdb running healthy sha256:p" ;;
     esac; exit 0 ;;
   compose) case "$*" in
-      *" up -d "*) [ ! -e /tmp/up-fails ] || exit 1; cp /opt/app/backend/.env.prod /tmp/applied; echo up >> /tmp/ups ;;
+      *" up -d "*) hit up; [ ! -e /tmp/full-after-up ] || echo env.prod > /tmp/full
+        [ ! -e /tmp/up-fails ] || exit 1
+        # like docker compose (a Go program): it acts on Ctrl-C even when its parent ignores it
+        [ ! -e /tmp/slow-up ] || python3 /tmp/slow.py || exit 1
+        cp /opt/app/backend/.env.prod /tmp/applied; echo up >> /tmp/ups ;;
       *" ps -a -q") printf 'c-django\nc-worker\nc-frontend\nc-dashboard\nc-pgdb\n' ;;
-      *"healthcheck.py --show"*) echo '{"status": "ok", "version": "v1.5.0"}' ;;
+      *"healthcheck.py --show"*) hit health; echo '{"status": "ok", "version": "v1.5.0"}' ;;
     esac; exit 0 ;;
 esac
 exit 0
 EOF2
 printf '#!/bin/bash\n{ env; printf "%%s\\n" "$*"; } >> /tmp/seen.log\nprintf "%%s\\n" "$*" >> /tmp/syslog\n' > /usr/local/bin/logger
-chmod 755 /usr/local/bin/docker /usr/local/bin/logger
+cat > /tmp/slow.py <<'EOF2'
+import signal, sys, time
+for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP):
+    signal.signal(s, lambda *a: sys.exit(130))
+open('/tmp/up-started', 'w').close()
+time.sleep(2)
+EOF2
+# point.sh <name> : one counted moment; the script is killed (SIGKILL) at the moment number of /tmp/kill-at.
+cat > /tmp/point.sh <<'EOF2'
+n=$(($(cat /tmp/kill-n) + 1)); echo $n > /tmp/kill-n; echo "$n $1" >> /tmp/points
+[ "$n" != "$(cat /tmp/kill-at)" ] && ! { [ -e /tmp/kill-at-up ] && [ "$1" = "docker up" ]; } || { kill -9 "$(cat /tmp/pid)"; [ -e /tmp/kill-go-on ]; }
+EOF2
+# Every command with which the script changes something, counted; and a full disk: a temporary file whose name has the
+# text in /tmp/full cannot be written.
+for c in mktemp mv rm sync chown chmod; do cat > /usr/local/bin/$c <<'EOF2'
+#!/bin/bash
+c=${0##*/}
+[ ! -e /tmp/kill-at ] || /usr/bin/env bash /tmp/point.sh "$c ${!###*/}" || exit 137
+if [ $c = mktemp ] && [ -e /tmp/full ] && [[ $* == *"$(cat /tmp/full)"* ]]; then
+  if [ -e /dev/full ]; then ln -s /dev/full /tmp/full-file; echo /tmp/full-file; else echo /tmp/no-such-folder/file; fi
+  exit 0
+fi
+PATH=/usr/sbin:/usr/bin:/sbin:/bin exec $c "$@"
+EOF2
+done
+chmod() { /bin/chmod "$@"; }; rm() { /bin/rm "$@"; }; mv() { /bin/mv "$@"; }   # this test's own calls are not counted
+chmod 755 /usr/local/bin/*
 
 # drive.py <answers as JSON> <args...> : runs the script on its own terminal and types one answer per question.
 # stdout -> /tmp/out, stderr -> /tmp/err, what the terminal showed -> /tmp/tty; exits with the script's code.
+# DRIVE_KEYS: typed once while `up` runs ("hangup": the terminal is closed). DRIVE_SUFFIX: other file names.
 cat > /tmp/drive.py <<'EOF2'
 import json, os, pty, select, signal, sys, time
 answers = json.loads(sys.argv[1])
+keys, sfx = os.environ.pop('DRIVE_KEYS', ''), os.environ.pop('DRIVE_SUFFIX', '')
 pid, fd = pty.fork()
 if pid == 0:
     signal.signal(signal.SIGINT, signal.SIG_DFL)   # a background caller may have it ignored
-    os.dup2(os.open('/tmp/out', os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 1)
-    os.dup2(os.open('/tmp/err', os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
+    open('/tmp/pid', 'w').write(str(os.getpid()))
+    os.dup2(os.open('/tmp/out' + sfx, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 1)
+    os.dup2(os.open('/tmp/err' + sfx, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), 2)
     os.execvp('bash', ['bash', *sys.argv[2:]])
 shown, asked, end = b'', 0, time.time() + 60
 while time.time() < end:
@@ -76,13 +113,21 @@ while time.time() < end:
         if not data:
             break
         shown += data
+    if keys and os.path.exists('/tmp/up-started'):
+        if keys == 'hangup':
+            os.close(fd)
+            break
+        for key in keys:
+            os.write(fd, key.encode())
+            time.sleep(0.2)
+        keys = ''
     if shown.count(b'): ') > asked and asked < len(answers):
         time.sleep(0.1)
         os.write(fd, answers[asked].encode())   # "\x03" is Ctrl-C
         asked += 1
 else:
     os.kill(pid, signal.SIGKILL)
-open('/tmp/tty', 'wb').write(shown)
+open('/tmp/tty' + sfx, 'wb').write(shown)
 code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 sys.exit(code if code >= 0 else 128 - code)
 EOF2
@@ -100,12 +145,12 @@ AK=vsk_live_AAAAsecretAAAA.1+/=; WS=whsec_BBBBsecretBBBB; KID=vskid_CCCCsecretCC
 ARGS=(--library $LIB --site school.example,www.school.example --staff dashboard.school.example)
 reset() {
   printf 'APP_DIR=/opt/app\nBACKUP_DIR=/opt/app/backups\nHEALTH_TIMEOUT=4\n' > /etc/edtech/deploy.conf
-  printf 'CLIENT_SLUG=demo\nREGISTRY_HOST=registry.example/edtech\nDB_USER=app\nDB_NAME=app\n' > /opt/app/.env
+  printf 'CLIENT_SLUG=demo\nREGISTRY_HOST=registry.example/edtech\nDB_USER=app\nDB_NAME=app\nPUBLIC_API_URL=https://api.school.example\n' > /opt/app/.env
   # awkward on purpose: spaces, quotes, $$, a CR, a UTF-8 comment, a look-alike key and no newline at the end
   printf '# settings \xd8\xb9\nSECRET_KEY="a b$$c\\n"\nDEBUG=False\r\n\n  ODD = x # y\nXVSTREAM_API_KEY=no\n#VSTREAM_API_KEY=old\nVSTREAM_API_BASE=\nLAST=1' > $ENVF
   chmod 600 $ENVF; cp -p $ENVF /tmp/env.before; cp $ENVF /tmp/applied
   echo v1.5.0 > /opt/app/.deploy/current_version; rm -f /opt/app/.deploy/in_progress /opt/app/.deploy/video-install.pending
-  rm -f /tmp/bad-lines /tmp/up-fails /tmp/worker-image /etc/nginx/sites-available/*
+  rm -f /tmp/bad-lines /tmp/up-fails /tmp/worker-image /tmp/full* /tmp/kill-* /tmp/slow-up /tmp/up-started /opt/app/.deploy/video-install.* /opt/app/backend/.env.prod.* /etc/nginx/sites-available/*
   : > /tmp/ups; : > /tmp/docker.log
 }
 installed() {  # a server that has every value but the signing pair
@@ -128,6 +173,17 @@ for args in "" "--library $LIB" "--site a.example" "--library nope --site a.exam
   run '[]' $args
   is "refused (2, usage), nothing asked or changed: '${args//$LIB/<uuid>}'" "$rc $(field reason) $(same && echo same) $(ups) $(wc -c < /tmp/tty | tr -d ' ')" "2 usage same 0 0"
 done
+for flag in --site --staff --library; do
+  for bad in $'a.example\nDEBUG=True\nVSTREAM_API_BASE=https://evil.example' $'a.example\n' $'\na.example' $'a.example\r' $'a.example\t' $'a.example,\nb.example' $'a.example\e[2J'; do
+    case $flag in --site) set -- --library $LIB --site "$bad" ;; --staff) set -- --library $LIB --site a.example --staff "$bad" ;; *) set -- --site a.example --library "$LIB${bad#a.example}" ;; esac
+    reset; run '[]' "$@"
+    is "a control character in $flag: refused first, nothing changed: $(printf %q "$bad")" "$rc $(field reason) $(same && echo same) $(ups) $(wc -c < /tmp/tty | tr -d ' ')" "2 usage same 0 0"
+  done
+done
+# The last line of defence: without the checks of the arguments, write_env itself refuses the value.
+sed -e 's/^for arg in .*//' -e 's/^hosts_ok() {.*/&\n  return 0/' $S > /tmp/unchecked.sh; cp "$(dirname "$S")/deploy.sh" /tmp/deploy.sh
+reset; python3 /tmp/drive.py '["\n","\n"]' /tmp/unchecked.sh --library $LIB --site $'a.school.example\nDEBUG=True' --other-domain; rc=$?
+is "write_env refuses a value with a line break by itself" "$rc $(field reason) $(same && echo same) $(ups)" "5 write_failed same 0"
 reset; run '[]' --library $LIB --site "a.example, b.example"
 is "a space in the host list: refused" "$rc $(field reason)" "2 usage"
 
@@ -189,12 +245,106 @@ is "Ctrl-C at a question: 130, nothing changed" "$rc $(field reason) $(same && e
 installed; echo "VSTREAM_API_KEY=$AK2" > /tmp/bad-lines
 run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; keep
 is "not healthy with the new values: rolled back (20), the old file byte for byte, recreated twice" "$(summary) $(same && echo same) $(ups) $(cmp -s /tmp/applied /tmp/env.before && echo applied)" "20 rolled_back not_healthy true true 20 1110011 same 2 applied"
-is "after the rollback: owner and mode kept, no marker, and it is said" "$(meta) $(ls /opt/app/.deploy/video-install.pending 2>/dev/null) $(grep -c 'old values are back' /tmp/err)" "$(stat -c '%u:%g' /tmp/env.before) 600  1"
+is "after the rollback: owner and mode kept, no marker, and it is said" "$(meta) $(ls /opt/app/.deploy/video-install.pending 2>/dev/null) $(grep -c 'working values are back' /tmp/err)" "$(stat -c '%u:%g' /tmp/env.before) 600  1"
 installed; touch /tmp/up-fails
 run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; keep
 is "the recreate and the rollback both fail: 21, the old file back, the marker kept" "$(summary) $(same && echo same) $(ls /opt/app/.deploy | grep -c pending)" "21 rollback_failed not_healthy true true 21 1110011 same 1"
 rm -f /tmp/up-fails; run '["\n","\n"]' "${ARGS[@]}"; keep
 is "the next run finishes a cut-off one: restarted with nothing typed, marker gone" "$(summary) $(ups) $(ls /opt/app/.deploy | grep -c pending)" "0 updated null true true 0 1110011 1 0"
+
+# ── the wrong server ──
+installed; run '[]' --library $LIB --site other.example; keep
+is "a --site of another domain than the server's API: refused, nothing asked or changed, the server is named" \
+  "$rc $(field reason) $(same && echo same) $(wc -c < /tmp/tty | tr -d ' ') $(grep -c 'client demo.*api.school.example' /tmp/err)" "6 other_domain same 0 2"
+installed; run '[]' --library $LIB --site school.example,notschool.example
+is "one host of the list on another domain: refused" "$rc $(field reason)" "6 other_domain"
+installed; run '[]' --library $LIB --site school.example --staff dashboard.other.example
+is "a --staff of another domain: refused" "$rc $(field reason)" "6 other_domain"
+installed; run '["\n","\n"]' --library $LIB --site other.example --staff dashboard.other.example --other-domain
+is "--other-domain: accepted" "$rc $(field status)" "0 updated"
+run '["\n","\n"]' --library $LIB --site other.example --staff dashboard.other.example
+is "the same foreign hosts again: already set, no flag needed" "$rc $(field status)" "0 unchanged"
+installed; sed -i.bak 's/^PUBLIC_API_URL=.*//' /opt/app/.env; run '["\n","\n"]' --library $LIB --site other.example
+is "no PUBLIC_API_URL: said, not refused" "$rc $(grep -c 'PUBLIC_API_URL is not set' /tmp/err)" "0 1"
+
+# ── what the caller exported ──
+installed
+OLD=x NEW=x answer=x LINE=x REST=x VALUE=x GOOD=x OURS=x OTHERS=x back=x v=x k=x key=x WANT=x CUR=x first=x mine=x def=x \
+  run "[\"$AK2\n\",\"$WS2\n\"]" "${ARGS[@]}"; keep
+is "variables exported by the caller change nothing (their values are checked at the end)" "$rc $(field status)" "0 updated"
+
+# ── Ctrl-C, Ctrl-\, Ctrl-Z and a lost session while the containers restart ──
+for keys in $'\x03' $'\x03\x03\x03' $'\x1c' $'\x1a' hangup; do
+  installed; touch /tmp/slow-up
+  DRIVE_KEYS=$keys run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; keep
+  is "$(printf %q "$keys") during the restart: good values stay, finished cleanly" \
+    "$rc $(field status) $(ups) $(grep -cxF "VSTREAM_API_KEY=$AK2" /tmp/applied) $(ls /opt/app/.deploy | grep -c pending)" "0 updated 1 1 0"
+done
+
+# ── killed (SIGKILL) at any moment, then run again with Enter, Enter ──
+installed; cp -p $ENVF /tmp/first.env
+settled() {  # the end state is whole: the file is the old or the new one, the containers run it, nothing is left over
+  { cmp -s $ENVF /tmp/first.env || { [ "$1" = good ] && cmp -s $ENVF /tmp/new.env; }; } && cmp -s $ENVF /tmp/applied \
+    && [ "$(ls -A /opt/app/backend)" = .env.prod ] && [ "$(ls -A /opt/app/.deploy | sort | tr '\n' ' ')" = "current_version deploy.lock " ]
+}
+sed "s|^VSTREAM_API_KEY=.*|VSTREAM_API_KEY=$AK2|" /tmp/first.env > /tmp/new.env
+for kind in good bad; do
+  prepare() { installed; sed -i.bak 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=1/' /etc/edtech/deploy.conf; [ $kind = good ] || echo "VSTREAM_API_KEY=$AK2" > /tmp/bad-lines; }
+  prepare; echo 0 > /tmp/kill-n; echo none > /tmp/kill-at; : > /tmp/points
+  run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; total=$(cat /tmp/kill-n); cp /tmp/points /tmp/points.$kind
+  is "$kind key, not killed: $total moments counted" "$rc $([ "$total" -ge 15 ] && echo enough) $(settled $kind && echo whole)" "$([ $kind = good ] && echo 0 || echo 20) enough whole"
+  for at in $(seq 1 "$total"); do
+    prepare; echo 0 > /tmp/kill-n; echo "$at" > /tmp/kill-at
+    run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; killed=$rc; cat /tmp/out /tmp/err /tmp/tty >> /tmp/all.out
+    rm -f /tmp/kill-at
+    run '["\n","\n"]' "${ARGS[@]}"; keep
+    is "$kind key, killed before $(sed -n "${at}p" /tmp/points.$kind | sed 's/\.[A-Za-z0-9]\{6\}$/.*/'): the next run settles it" \
+      "$killed $([ $rc = 0 ] || [ "$kind $rc" = 'bad 20' ] && echo done) $(settled $kind && echo whole)" "137 done whole"
+  done
+done
+at=$(grep -m 1 'docker up' /tmp/points.bad | cut -d' ' -f1)
+prepare; echo 0 > /tmp/kill-n; echo "$at" > /tmp/kill-at; touch /tmp/kill-go-on
+run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; rm -f /tmp/kill-at; sleep 1
+is "killed during up, docker goes on: the bad key runs, the working values are kept (0600)" \
+  "$rc $(grep -cxF "VSTREAM_API_KEY=$AK2" /tmp/applied) $(cmp -s /opt/app/.deploy/video-install.pending /tmp/first.env && echo kept) $(stat -c %a /opt/app/.deploy/video-install.pending)" "137 1 kept 600"
+run '[]' --status
+is "--status says that a run is unfinished" "$rc $(grep -c 'cut off or failed' /tmp/err)" "0 1"
+printf 'EXTRA=1\n' >> $ENVF
+run '["\n","\n"]' "${ARGS[@]}"; keep
+is "a line added by hand in between stays; the seven go back" "$(field status) $rc $(cmp -s <(sort $ENVF) <({ cat /tmp/first.env; echo EXTRA=1; } | sort) && echo exact) $(cmp -s $ENVF /tmp/applied && echo applied)" "rolled_back 20 exact applied"
+
+for typed in "[\"$AK2\n\",\"\n\"]" "[\"\n\",\"$WS2\n\"]"; do
+  [ "$typed" != "[\"$AK2\n\",\"\n\"]" ] || { prepare; echo "VSTREAM_WEBHOOK_SECRET=$WS2" >> /tmp/bad-lines; }
+  # the first run is killed at its up, the second (another bad value, no first health check) at its own
+  echo 0 > /tmp/kill-n; echo none > /tmp/kill-at; : > /tmp/points; touch /tmp/kill-at-up
+  run "$typed" "${ARGS[@]}"; rm -f /tmp/kill-at /tmp/kill-at-up
+done
+run '["\n","\n"]' "${ARGS[@]}"; keep
+is "two runs killed one after the other: still back to the first working file" "$rc $(settled bad && echo whole)" "20 whole"
+
+# ── a full disk ──
+installed; echo video-install.new > /tmp/full; run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; keep
+is "no room for the copy of the working values: 5, nothing changed" "$rc $(same && echo same) $(ups) $(ls /opt/app/.deploy | grep -c video)" "5 same 0 0"
+installed; echo env.prod > /tmp/full; run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; keep
+is "no room for the env file: 5, nothing changed, no marker" "$rc $(same && echo same) $(ups) $(ls /opt/app/.deploy | grep -c video)" "5 same 0 0"
+installed; touch /tmp/full-after-up; echo "VSTREAM_API_KEY=$AK2" > /tmp/bad-lines
+run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; keep
+is "no room when going back: 21, the working values are kept" "$rc $(cmp -s /opt/app/.deploy/video-install.pending /tmp/env.before && echo kept)" "21 kept"
+rm -f /tmp/full*; run '["\n","\n"]' "${ARGS[@]}"; keep
+is "room again: the next run goes back to them" "$rc $(same && echo same) $(cmp -s $ENVF /tmp/applied && echo applied)" "20 same applied"
+installed; echo 0 > /tmp/kill-n; grep -m 1 'docker up' /tmp/points.good | cut -d' ' -f1 > /tmp/kill-at
+run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; rm -f /tmp/kill-at; echo env.prod > /tmp/full
+run "[\"\n\",\"$WS2\n\"]" "${ARGS[@]}"; keep
+is "a failed write after a cut-off run: 5, the marker stays" "$rc $(ls /opt/app/.deploy | grep -c pending)" "5 1"
+rm -f /tmp/full*; run '["\n","\n"]' "${ARGS[@]}"; keep
+is "so the next run still restarts, and the containers get the pending key" "$rc $(field restarted) $(grep -cxF "VSTREAM_API_KEY=$AK2" /tmp/applied)" "0 true 1"
+
+# ── two runs at once ──
+installed; touch /tmp/slow-up
+DRIVE_SUFFIX=.a python3 /tmp/drive.py "[\"$AK2\n\",\"\n\"]" $S "${ARGS[@]}" & one=$!
+DRIVE_SUFFIX=.b python3 /tmp/drive.py "[\"\n\",\"$WS2\n\"]" $S "${ARGS[@]}"; two=$?; wait $one; one=$?
+is "two runs at once: one after the other, both values in the file and in the containers" \
+  "$one $two $(grep -cxF -e "VSTREAM_API_KEY=$AK2" -e "VSTREAM_WEBHOOK_SECRET=$WS2" /tmp/applied) $(cmp -s $ENVF /tmp/applied && echo applied) $(ls -A /opt/app/.deploy | grep -c video)" "0 0 2 applied 0"
 
 # ── refused before any change ──
 installed; grep '^VSTREAM_API_KEY=' $ENVF > /tmp/bad-lines
