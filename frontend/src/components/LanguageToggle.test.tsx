@@ -162,7 +162,7 @@ describe('a language switch on the lecture page', () => {
       await waitFor(() => expect(container.querySelector('video')).not.toBeNull())
       revoked = true
       const lecture = () => Object.values(store.getState().api.queries).find((q) => q?.endpointName === 'getLecture')
-      await act(async () => { await store.dispatch(coursesApi.endpoints.getLecture.initiate(lecture()!.originalArgs as { courseId: number; lectureId: number }, { forceRefetch: true, subscribe: false })) })
+      await act(async () => { await store.dispatch(coursesApi.endpoints.getLecture.initiate({ courseId: 3, lectureId: 7 }, { forceRefetch: true, subscribe: false })) })
       expect(lecture()!.status).toBe('rejected')
       failing = status
       await press()
