@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { baseApi } from '@/services/baseApi'
+import { coursesApi } from '@/services/coursesApi'
 import { store } from '@/store'
 import { UiVersionContext } from '@/lib/uiVersion'
 import LecturePage from '@/pages/dashboard/LecturePage'
@@ -150,5 +151,42 @@ describe('a language switch on the lecture page', () => {
     await act(async () => { release() })
     await waitFor(() => expect(asked.filter((a) => a === 'en /api/courses/3/lectures/7/').length).toBeGreaterThan(1))
     await waitFor(() => expect(container.querySelector('video')).toBeNull())
+  })
+
+  it.each([['v1', 500], ['v2', 500], ['v1', 0], ['v2', 0]] as const)(
+    '%s: a refusal that is already shown is not taken back by a repeat that fails (%i)', async (version, status) => {
+      vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+      server(sources.UPLOAD, ['lecture_chapters'])
+      await i18n.changeLanguage('en')
+      const container = page(version)
+      await waitFor(() => expect(container.querySelector('video')).not.toBeNull())
+      revoked = true
+      const lecture = () => Object.values(store.getState().api.queries).find((q) => q?.endpointName === 'getLecture')
+      await act(async () => { await store.dispatch(coursesApi.endpoints.getLecture.initiate(lecture()!.originalArgs as { courseId: number; lectureId: number }, { forceRefetch: true, subscribe: false })) })
+      expect(lecture()!.status).toBe('rejected')
+      failing = status
+      await press()
+      await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+      expect(lecture()!.status).toBe('rejected')
+    })
+
+  it('two quick switches: the second one asks too, and its refusal counts, also as an HTML page', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    server(sources.UPLOAD, ['lecture_chapters'])
+    await i18n.changeLanguage('ar')
+    const container = page('v1')
+    await waitFor(() => expect(container.querySelector('video')).not.toBeNull())
+    const answer = globalThis.fetch as unknown as (r: Request) => Promise<Response>
+    let repeats = 0
+    vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
+      if (!new URL(request.url).pathname.endsWith('/lectures/7/')) return answer(request)
+      repeats += 1
+      return repeats === 1 ? new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } })
+        : new Response('<html>no</html>', { status: 403, headers: { 'content-type': 'text/html' } })
+    }))
+    await press()
+    await press()
+    await waitFor(() => expect(container.querySelector('video')).toBeNull())
+    expect(repeats).toBeGreaterThan(1)
   })
 })
