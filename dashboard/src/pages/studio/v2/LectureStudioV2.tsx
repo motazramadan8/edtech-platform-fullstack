@@ -182,7 +182,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const questionsOn = useFeature("interactive_questions");
   const {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
-    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview,
+    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview, vstreamTicket,
     refetchCheckpoints,
   } = useStudioSession(lectureId, chaptersOn, questionsOn);
   const [selection, setSelection] = useState<Selection>(chaptersOn ? { kind: "chapters" } : null);
@@ -230,7 +230,8 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const canAddQuestion = canEdit && questionsOn && !studentView && duration > 0;
   const activeTab = tab ?? (contentOn ? "content" : canEdit ? "video" : null);
   const selected = selection?.kind === "question" && questionsOn ? checkpoints.find((c) => c.id === selection.id) : undefined;
-  const transport = !!lecture.preview && lecture.preview.kind !== "vimeo";
+  const transport = !!lecture.preview && lecture.preview.kind !== "vimeo";   // the preview reports its time
+  const ownBar = transport && lecture.preview?.kind !== "vstream";   // VStream shows its own controls, and only those
   // the selected question's card stands over the video at its time (selecting one pauses there); a Vimeo embed
   // reports no time, so there it shows while the question is selected
   const atQuestion = (cp: StudioCheckpoint) => !transport || Math.abs(time.current - cp.at_seconds) <= CARD_WINDOW;
@@ -332,7 +333,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
             {lecture.preview ? (
               <>
                 {/* one set of controls: the bar under the video (same play / pause / seek, same guard) */}
-                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview} controls={false}
+                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview} vstreamTicket={vstreamTicket} controls={false}
                   overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
                 {/* the selected question, previewed over the video at its time (editing only; nothing is asked or stored) */}
                 {card && <QuestionCard checkpoint={card} />}
@@ -343,7 +344,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
               </div>
             )}
           </div>
-          {transport && (
+          {ownBar && (
             <div dir="ltr" className="flex items-center gap-3 rounded-2xl border border-ui-line bg-ui-card px-3 py-2 text-[13.5px] text-ui-ink-soft">
               <button type="button" aria-label={t("studio.v2.back5")} disabled={!!asked} onClick={() => seek(Math.max(0, time.current - SKIP))}
                 className="grid size-9 place-items-center rounded-full hover:bg-ui-sunken disabled:opacity-40"><RotateCcw size={19} /></button>
@@ -389,7 +390,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
             aria-label={t("studio.timeline")}>
             <TimelineV2 duration={duration} current={time.current} chapters={chaptersOn ? chapters : []} checkpoints={questionsOn ? checkpoints : []}
               showChapters={chaptersOn} showQuestions={questionsOn} selectedId={selected?.id ?? null}
-              onSeek={seek} onSelectCheckpoint={studentView ? undefined : selectQuestion} />
+              onSeek={lecture.preview?.kind === "vstream" ? undefined : seek} onSelectCheckpoint={studentView ? undefined : selectQuestion} />
           </section>
         )}
       </div>

@@ -22,7 +22,11 @@ export interface VStreamUpload {
 export type StudioPreview =
   | { kind: "hls" | "file" | "url"; src: string }
   | { kind: "youtube" | "vimeo"; src: string }
+  /** `src` names the video only: the player asks for its address (VStreamTicket) */
+  | { kind: "vstream"; src: string }
   | null;
+
+export interface VStreamTicket { status: string; embed_url?: string; token_expires_at?: string }
 
 export interface StudioLecture extends StudioStatus {
   id: number;
@@ -97,6 +101,11 @@ export const studioApi = baseApi
         query: (id) => L(id),
         keepUnusedDataFor: 0,
       }),
+      // a fresh player address each time (it expires)
+      studioVStreamTicket: build.query<VStreamTicket, number>({
+        query: (id) => `vstream/lectures/${id}/playback/`,
+        keepUnusedDataFor: 0,
+      }),
       updateStudioLecture: build.mutation<StudioLecture, { id: number; title?: string; description?: string }>({
         query: ({ id, ...body }) => ({ url: L(id), method: "PATCH", body }),
         invalidatesTags: (_r, _e, { id }) => [{ type: "Studio", id }, "Library"],
@@ -161,7 +170,7 @@ export const studioApi = baseApi
   });
 
 export const {
-  useCreateStudioLectureMutation, useGetStudioLectureQuery, useLazyRenewStudioPreviewQuery, useUpdateStudioLectureMutation, useGetUploadTicketMutation,
+  useCreateStudioLectureMutation, useGetStudioLectureQuery, useLazyRenewStudioPreviewQuery, useLazyStudioVStreamTicketQuery, useUpdateStudioLectureMutation, useGetUploadTicketMutation,
   useGetStudioStatusQuery, useRecordDurationMutation, useGetStudioChaptersQuery, useSaveStudioChaptersMutation,
   useGetStudioCheckpointsQuery, useCreateStudioCheckpointMutation, useUpdateStudioCheckpointMutation,
   useDeleteStudioCheckpointMutation, useGetStudentInteractiveResultsQuery, usePublishStudioLectureMutation,

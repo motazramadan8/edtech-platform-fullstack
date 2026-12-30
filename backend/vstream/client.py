@@ -451,6 +451,10 @@ class DemoVStreamClient(FakeVStreamClient):
     def _cache_key(video_uuid):
         return f'vstream:demo-video:{video_uuid}'
 
+    def create_playback_token(self, video_uuid, *, viewer_id, watermark_text, allowed_domain, ttl_seconds):
+        """The local stand-in player (vstream/views.py DemoPlayerView); the caller makes the path absolute."""
+        return {'embed_url': f'/api/vstream/demo-player/{video_uuid}/'}
+
     def create_upload_session(self, *, title, original_filename, size_bytes, checksum_sha256=None):
         """The factory makes a new Demo client per call, so an upload lives in the cache, under a random uuid."""
         from django.core.cache import cache

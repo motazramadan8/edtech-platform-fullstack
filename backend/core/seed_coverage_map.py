@@ -261,6 +261,8 @@ PROBES: tuple[Probe, ...] = (
 # API-only reads. One line of reason each.
 EXEMPT: dict[str, str] = {
     'course-lecture-vstream': 'a signed player address for one student and lecture, not page data',
+    'vstream-staff-playback': 'a signed player address for the studio preview, not page data',
+    'vstream-demo-player': 'the local demo stand-in player page (DEBUG only), not data',
     'vstream-upload-status': 'progress of one VStream upload, polled by the lecture studio while it runs',
     'vstream-video': 'one VStream video status (detail of the listed videos, staff studio)',
     'course-locks': "a course's exam-lock rules (staff builder panel; no seeded locks: off by default for every course)",

@@ -381,6 +381,10 @@ class Command(BaseCommand):
         self.report()
 
     def build(self):
+        from core.feature_entitlements import is_feature_enabled
+        from vstream.client import demo_mode
+        # asked before any transaction: a first flags check inside one cannot record the file version on SQLite
+        self.vstream_playable = demo_mode() and is_feature_enabled('vstream_video')
         self.rng = random.Random(self.seed)  # content: draws only when a row is created
         with transaction.atomic():
             self.seed_staff()
@@ -1552,7 +1556,25 @@ class Command(BaseCommand):
                 storage_bytes=300_000_000 + d * 5_000_000, bandwidth_bytes_day=800_000_000 + (d % 7) * 150_000_000,
                 views_day=20 + d % 9 * 4, play_seconds_total=40_000 + d * 1_500, videos_count=4,
                 raw_json={'demo': True}, fetched_at=self.now if last else self.now - timedelta(days=29 - d)))
+        self.seed_vstream_lecture(videos['READY'])
         self.stats['vstream'] = VStreamVideo.objects.filter(library_uuid=library).count()
+
+    def seed_vstream_lecture(self, video):
+        """A lecture of the free course that plays the READY demo video, so the student page shows the stand-in player.
+        Only where it can play: VSTREAM_MODE=demo and the feature signed. Otherwise an earlier one is hidden."""
+        from courses.models import ContentPlacement, Lecture
+        title = 'Demo lecture: VStream player'
+        lecture = self.tracked(Lecture, title=title)
+        playable = self.vstream_playable
+        if lecture is None:
+            if not playable:
+                return
+            lecture = self.track(Lecture.objects.create(
+                title=title, description='محاضرة تجريبية على مشغّل VStream المحلي.', video_source='VSTREAM',
+                vstream_video=video, duration=13, duration_seconds=video.duration_seconds, created_by=self.author))
+            course = next(c for c in self.courses if not c.price)
+            ContentPlacement.objects.create(course=course, lecture=lecture, order=0, created_by=self.author)
+        Lecture.objects.filter(pk=lecture.pk).update(video_source='VSTREAM', vstream_video=video, is_active=playable)
 
     @staticmethod
     def remove_vstream():
@@ -1560,6 +1582,9 @@ class Command(BaseCommand):
         refuse delete() on purpose, so this uses the raw SQL delete; real libraries never have this uuid."""
         from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
         library = '00000000-0000-4000-8000-00000000de30'
+        from courses.models import Lecture
+        # a raw delete skips SET_NULL: unlink the lectures that point at a demo video first
+        Lecture.objects.filter(vstream_video__library_uuid=library).update(vstream_video=None, video_source='NONE')
         for model in (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent):
             model.objects.filter(library_uuid=library)._raw_delete(model.objects.db)
 

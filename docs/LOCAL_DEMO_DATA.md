@@ -40,6 +40,9 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   out from the demo recordings, packs, three extra-minute requests, a generated tone as the audio) and talks to
   nothing. `seed_coverage` turns it on for its own run. With the feature OFF and the switch unset nothing speaking is
   reachable (the SPEAKING question is invisible, as in production).
+- **VStream** (`docs/VSTREAM_VIDEO.md`): four videos, 30 days of usage and webhook events. With `VSTREAM_MODE=demo`
+  (DEBUG only) and `vstream_video` signed (with `lecture_studio`), also a lecture in the free course that plays in a
+  local stand-in player.
 - **Not seeded:** HLS renditions and uploaded videos (the lectures use the external player, so no page is empty);
   the paused mode stays off (the coverage check asserts it).
 
