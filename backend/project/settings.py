@@ -316,7 +316,8 @@ VSTREAM = {
     'API_BASE': config('VSTREAM_API_BASE', default=''),
     # Student playback: the student web host a playback token is tied to.
     'ALLOWED_DOMAIN': config('VSTREAM_ALLOWED_DOMAIN', default=''),
-    # Studio preview: the dashboard host, when a token for the student host does not play there. Empty = the above.
+    # Studio preview: the dashboard's host, with its port when that is not 80/443 (their player only lets the token's
+    # site frame it). Empty = the preview answers 503.
     'STAFF_DOMAIN': config('VSTREAM_STAFF_DOMAIN', default=''),
     # Storage warning in the studio (design: quota is not in the VStream panel yet): both OFF (0) by default. With a quota in
     # bytes and a percentage (e.g. 80) the upload status route reports `storage_warning` once the latest usage snapshot

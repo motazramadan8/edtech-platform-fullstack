@@ -51,7 +51,7 @@ the other placeholders (`example.com`). The repo never names a client.
 | `$csp_api` | the API origin, `https://api.<domain>` (same as `PUBLIC_API_URL` and the web images' `io.edtech.api-origin` label) |
 | `$csp_errors` | the browser error-reporting origin. **Empty** unless the client's `clients/<slug>/build.json` has an `errorReportingDsn`; then that DSN's origin only (scheme, host, port: `https://errors.<domain>`, no key, no path). Used in `connect-src` only. The templates keep it `""`; `scripts/check-nginx-csp.py` fails if a template sets a value or uses it in another directive ([ERROR_MONITORING.md](ERROR_MONITORING.md)) |
 | `$csp_media` | extra media origins, space-separated. **Empty** with `MEDIA_BACKEND=local` (media come through the API host). With `MEDIA_BACKEND=s3`: the https origin of the private bucket or CloudFront (`AWS_CLOUDFRONT_DOMAIN`) and of the public bucket. Cloudflare R2 (S3-compatible, also `MEDIA_BACKEND=s3`) fits the same slot: its public/custom domain or `https://<account>.r2.cloudflarestorage.com`, one origin per entry, no path. An external lecture whose URL is an HLS playlist (`.m3u8`, a video provider's stream) plays through hls.js (also on desktop Safari, which used to play it natively), which requests the playlist, keys and segments with XHR/fetch (`connect-src`) and plays them through `blob:` (`media-src`): add the provider's CDN origin(s) here, the same slot covers both. The provider must also allow CORS from the student site's origin (`Access-Control-Allow-Origin`) and serve https only (an `http:` playlist is blocked as mixed content) |
-| `$csp_player` | the VStream player's https origin (student and staff sites, `frame-src`). **Empty** unless this client has the signed feature `vstream_video` ([VSTREAM_VIDEO.md](VSTREAM_VIDEO.md)). VStream's own examples use `https://app.v-stream.net`; take the origin of the player address the first real test returns. The player's own scripts and media load inside its frame, under VStream's policy |
+| `$csp_player` | the VStream player's https origin (student and staff sites, `frame-src`). **Empty** unless this client has the signed feature `vstream_video` ([VSTREAM_VIDEO.md](VSTREAM_VIDEO.md)). The real player is served from `https://app.v-stream.net`. The player's own scripts and media load inside its frame, under VStream's policy |
 | `$csp_upload` | VStream's upload (TUS) https origin (staff site only, `connect-src`). **Empty** unless `vstream_video` is on. VStream's own examples use `https://ingest.v-stream.net`; confirm it with the first real upload |
 
 ### Student site (`frontend.conf`)
@@ -143,7 +143,7 @@ The slots are filled by hand in the live site files, like `$csp_media`; nothing 
 `server-sites.sh` sets them. A site file made before these slots existed needs the `set` lines and the variables in
 `frame-src` / `connect-src` from the current template. In the TLS server block:
 
-- student site: `set $csp_player "https://<player host>";`
+- student site: `set $csp_player "https://app.v-stream.net";`
 - staff site: the same `$csp_player`, and `set $csp_upload "https://<upload host>";`
 
 One https origin each, no path or wildcard (check as for `$csp_errors`, below), then the reload check. Turning the

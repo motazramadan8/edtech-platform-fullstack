@@ -36,6 +36,7 @@ def _access_seconds_left(user, course):
     return int((max(ends) - timezone.now()).total_seconds())
 
 
+STAFF_TTL_SECONDS = signing.DEFAULT_TTL_SECONDS   # the studio preview: short; the dashboard renews it in place
 DEMO_PLAYER_PATH = '/api/vstream/demo-player/'   # the local demo's stand-in player (vstream/views.py), never VStream
 
 
@@ -124,5 +125,6 @@ class StaffPlaybackView(APIView):
         video = _video_of(lecture)
         if video.status != 'READY':
             return _answer({'status': video.status})
-        return _issue(request, lecture, video, domain_keys=('STAFF_DOMAIN', 'ALLOWED_DOMAIN'),
-                      viewer_id=f'lms-staff{request.user.pk}', watermark='', access_seconds=None)
+        # their player lets only the token's site frame it, so the student domain would not do here
+        return _issue(request, lecture, video, domain_keys=('STAFF_DOMAIN',),
+                      viewer_id=f'lms-staff{request.user.pk}', watermark='', access_seconds=STAFF_TTL_SECONDS)

@@ -13,18 +13,20 @@
 <p id="time"></p>
 <div id="bar"><i id="fill"></i></div>
 <script>
-  // Speaks the player's side of the protocol in frontend/src/components/video/vstreamEngine.ts. No data but the position.
+  // Speaks the player's side of VStream's frame protocol (dashboard/src/pages/studio/vstreamPreview.ts). Demo data only.
   var duration = __DURATION__, timer = null;
   var time = Math.min(duration, Math.max(0, Number(new URLSearchParams(location.search).get('t')) || 0));
   function draw() {
     document.getElementById('time').textContent = Math.floor(time) + ' / ' + duration + ' s';
     document.getElementById('fill').style.width = (time / duration) * 100 + '%';
   }
-  function post(type) {
+  var videoUuid = location.pathname.split('/').filter(Boolean).pop();
+  function post(event) {
     draw();
-    parent.postMessage({ source: 'vstream-player', version: 1, type: type, currentTime: time, duration: duration }, '*');
+    parent.postMessage({ source: 'vstream-player', version: 1, videoUuid: videoUuid, event: event, currentTime: time,
+      duration: duration, percent: (time / duration) * 100, paused: !timer, muted: false }, '*');
   }
-  function stop(type) { clearInterval(timer); timer = null; post(type); }
+  function stop(event) { clearInterval(timer); timer = null; post(event); }
   function play() {
     if (timer) return;
     if (time >= duration) time = 0;
@@ -39,7 +41,7 @@
     if (e.source !== parent || !d || d.source !== 'vstream-host') return;
     if (d.command === 'play') play();
     else if (d.command === 'pause') stop('pause');
-    else if (d.command === 'seek' && isFinite(d.time)) { time = Math.min(duration, Math.max(0, d.time)); post('timeupdate'); }
+    else if (d.command === 'seek' && isFinite(d.time)) { time = Math.min(duration, Math.max(0, d.time)); post('seeked'); }
   });
   post('ready');
 </script>

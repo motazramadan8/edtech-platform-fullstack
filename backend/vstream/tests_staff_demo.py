@@ -12,7 +12,7 @@ from vstream import client as vc
 from vstream.models import VStreamPlaybackGrant, VStreamVideo
 
 CFG = {**settings.VSTREAM, 'API_KEY': 'vsk_test_secret', 'LIBRARY_UUID': 'lib-test', 'ALLOWED_DOMAIN': 'school.test',
-       'STAFF_DOMAIN': ''}
+       'STAFF_DOMAIN': 'dashboard.school.test:8443'}
 ON = ('vstream_video', 'lecture_studio')
 
 
@@ -43,11 +43,15 @@ class StaffPreviewTests(BaseAPITest):
         self.assertEqual(r['Cache-Control'], 'no-store, private')
         call = self.fake.playback_calls[0]
         self.assertEqual((call['viewer_id'], call['watermark_text'], call['allowed_domain']),
-                         (f'lms-staff{self.staff.pk}', '', 'school.test'))
+                         (f'lms-staff{self.staff.pk}', '', 'dashboard.school.test:8443'))
+        self.assertEqual(call['ttl_seconds'], 600)   # short, although the video is longer
         self.assertEqual(VStreamPlaybackGrant.objects.get().user_ref, self.staff.pk)
-        with features(*ON), override_settings(VSTREAM={**CFG, 'STAFF_DOMAIN': 'dashboard.school.test'}):
-            self.auth(self.staff).get(self.url)
-        self.assertEqual(self.fake.playback_calls[1]['allowed_domain'], 'dashboard.school.test')
+
+    def test_without_the_staff_domain_there_is_no_preview(self):
+        with features(*ON), override_settings(VSTREAM={**CFG, 'STAFF_DOMAIN': ''}):
+            r = self.auth(self.staff).get(self.url)
+        self.assertEqual((r.status_code, r.data['code']), (503, 'not_configured'))
+        self.assertFalse(VStreamPlaybackGrant.objects.exists())
 
     def test_students_and_an_off_feature_get_nothing(self):
         with features(*ON):
@@ -65,7 +69,7 @@ class StaffPreviewTests(BaseAPITest):
             self.assertIsNone(self.auth(self.staff).get(url).data['preview'])
 
 
-@override_settings(VSTREAM={**CFG, 'ALLOWED_DOMAIN': ''}, VSTREAM_MODE='demo', DEBUG=True)
+@override_settings(VSTREAM={**CFG, 'ALLOWED_DOMAIN': '', 'STAFF_DOMAIN': ''}, VSTREAM_MODE='demo', DEBUG=True)
 class DemoPlayerTests(BaseAPITest):
     def setUp(self):
         super().setUp()
@@ -82,6 +86,7 @@ class DemoPlayerTests(BaseAPITest):
         self.assertEqual(page.status_code, 200)
         self.assertNotIn('X-Frame-Options', page)
         self.assertIn("source: 'vstream-player'", page.content.decode())
+        self.assertIn('event: event', page.content.decode())   # the real player's field name
         self.assertIn('duration = 600', page.content.decode())
 
     def test_no_page_outside_a_local_demo(self):

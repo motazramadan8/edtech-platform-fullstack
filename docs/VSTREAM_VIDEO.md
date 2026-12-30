@@ -29,7 +29,7 @@ Feature ON but config incomplete: the endpoints answer 503 `{code: 'not_configur
 | `VSTREAM_WEBHOOK_SECRET` | `whsec_*` of the library (webhook verification) |
 | `VSTREAM_API_BASE` | optional API base override |
 | `VSTREAM_ALLOWED_DOMAIN` | the student web host playback tokens are tied to |
-| `VSTREAM_STAFF_DOMAIN` | optional: the dashboard host, for the studio preview |
+| `VSTREAM_STAFF_DOMAIN` | the dashboard host (with its port when not 80/443), for the studio preview |
 
 `vstream.factory.get_client()` returns `None` unless the first five are all set (and the Real client, from PR-V2's `vstream/client.py`, when they are; until V2 merges it returns `None` always). `VSTREAM_MODE=demo` selects the Demo client, honoured only with DEBUG on and no `DEPLOY_CLIENT_SLUG`; empty by default. Secrets are never logged or
 serialised; the client object hides them from `repr`.
@@ -142,13 +142,22 @@ the dashboard's origin (CORS) and expose `Upload-Offset`.
 A ready VStream lecture previews in the studio (both layouts). The studio payload says `preview: {kind: 'vstream'}`
 (only while the feature is on) and the player asks `GET /api/vstream/lectures/<id>/playback/`: the studio's read rule
 (dashboard access + `courses.view_lecture`), viewer `lms-staff<id>`, no name or phone, not counted as a student, and
-recorded in `VStreamPlaybackGrant`. The token is tied to `VSTREAM_STAFF_DOMAIN` when set, else to
-`VSTREAM_ALLOWED_DOMAIN`. **Unconfirmed:** whether a token for the student host plays inside the dashboard host; if it
-does not, set `VSTREAM_STAFF_DOMAIN` to the dashboard host (and allow that domain in the VStream library).
+recorded in `VStreamPlaybackGrant`. The token lasts 10 minutes and the preview renews it in place.
+
+Their player answers `frame-ancestors 'self' https://<allowed_domain> http://<allowed_domain>`, so the token must name
+the app that shows the frame, with its port when that is not 80 or 443. The studio preview therefore uses
+`VSTREAM_STAFF_DOMAIN` (the dashboard), never `VSTREAM_ALLOWED_DOMAIN` (the student app); not set = 503
+`not_configured`.
+
+**Frame protocol** (seen from the real player): messages are `{source: 'vstream-player', version: 1, videoUuid, event,
+currentTime, duration, percent, paused, muted, errorCode?}`; `event` is one of `ready play pause timeupdate seeked
+ended error resize`. Commands: `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`. The address takes
+`controls=0` and `t=<seconds>`. A blocked frame fires `load` too: the player counts as running only once it sends a
+message, and none in 20 s is an error.
 
 ### Local demo player
 
 With `VSTREAM_MODE=demo` (DEBUG only, never a deployed stack) and `vstream_video` signed, both players get
 `/api/vstream/demo-player/<uuid>/`: a local stand-in page that speaks the same postMessage protocol, with no video and
-no network. `VSTREAM_ALLOWED_DOMAIN` is not needed. `seed_demo`, run with both on, adds the lecture "Demo lecture:
+no network. Neither domain setting is needed. `seed_demo`, run with both on, adds the lecture "Demo lecture:
 VStream player" to the free course (hidden again by a run with either off).
