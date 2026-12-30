@@ -44,13 +44,32 @@ describe('ProtectedPlayer watermark layer', () => {
 })
 
 describe('ProtectedPlayer: VStream', () => {
-  it('leaves the watermark to VStream and shows no control its player cannot follow', () => {
-    const { container, queryByLabelText, queryAllByLabelText } = render(
-      <VStreamTicketContext.Provider value={async () => ({ status: 'PROCESSING' })}>
-        <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" />
-      </VStreamTicketContext.Provider>)
+  const noTicket = async () => ({ status: 'PROCESSING' })
+  const vstream = (overlay: string | null = null) => (
+    <VStreamTicketContext.Provider value={noTicket}>
+      <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" interactive={{ overlay }} />
+    </VStreamTicketContext.Provider>)
+
+  it('leaves the watermark and every control to VStream', () => {
+    const { container } = render(vstream())
     expect(container.textContent).not.toContain('01000000001')
-    for (const name of ['player.mute', 'player.volume', 'player.settings']) expect(queryByLabelText(name)).toBeNull()
-    expect(queryAllByLabelText('player.play').length).toBeGreaterThan(0)
+    expect(container.querySelectorAll('button[aria-label^="player."], input')).toHaveLength(0)
+  })
+
+  it('leaves full screen when a question comes up, so it is seen', () => {
+    const exit = vi.fn(async () => {})
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit })
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.body })
+    const { rerender, getByText } = render(vstream())
+    expect(exit).not.toHaveBeenCalled()
+    rerender(vstream('the question'))
+    expect(getByText('the question')).toBeTruthy()
+    expect(exit).toHaveBeenCalledTimes(1)
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
+  })
+
+  it('other sources keep our controls', () => {
+    const { container } = render(<ProtectedPlayer video={video} watermark="x" />)
+    expect(container.querySelector('[aria-label="player.settings"]')).not.toBeNull()
   })
 })

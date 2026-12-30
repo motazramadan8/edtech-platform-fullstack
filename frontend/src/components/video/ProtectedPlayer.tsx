@@ -156,6 +156,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
 
   const engine = () => engineRef.current
   const blocked = interactive?.overlay != null
+  // VStream lectures: only its own controls, never two bars. Its frame then has the clicks and the keys; the rules of
+  // the in-video questions still hold (playback past an open question is sent back, `onTime`).
+  const ownControls = kind === 'vstream'
   const togglePlay = () => (blocked ? undefined : state.playing ? engine()?.pause() : engine()?.play())
   const seekTo = (to: number) => engine()?.seek(interactive?.guard ? interactive.guard(state.current, to) : to)
   const seekBy = (d: number) => seekTo(state.current + d)
@@ -172,6 +175,10 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   useEffect(() => {
     if (blocked && state.playing) engineRef.current?.pause()
   }, [blocked, state.playing])
+  // its full screen is the frame alone, which would hide the question
+  useEffect(() => {
+    if (blocked && ownControls && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+  }, [blocked, ownControls])
 
   async function toggleFullscreen() {
     const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
@@ -190,7 +197,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   }
 
   function onKey(e: React.KeyboardEvent) {
-    if (blocked) return // keys belong to the question form
+    if (blocked || ownControls) return // keys belong to the question form
     const k = e.key.toLowerCase()
     if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay() }
     else if (k === 'arrowright') { e.preventDefault(); seekBy(5) }
@@ -256,7 +263,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       )}
 
       {/* click shield over embeds (no access to YouTube/Vimeo UI) and play/pause on click */}
-      {kind !== 'html5' && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
+      {kind !== 'html5' && !ownControls && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
 
       {/* a VStream lecture carries VStream's own watermark (name, phone, date from the signed token), not ours too */}
       {kind === 'vstream' ? null : raisedWatermark
@@ -287,7 +294,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
         </div>
       )}
 
-      {!state.playing && state.ready && !tampered && !state.error && !blocked && (
+      {!ownControls && !state.playing && state.ready && !tampered && !state.error && !blocked && (
         <button
           type="button"
           onClick={togglePlay}
@@ -299,7 +306,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       )}
 
       {/* control bar */}
-      <div
+      {!ownControls && <div
         className={`absolute inset-x-0 bottom-0 z-40 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-2 pt-8 text-white transition-opacity duration-300 ${
           showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
@@ -342,8 +349,6 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
           <button type="button" onClick={() => seekBy(10)} aria-label={t('player.forward10')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
             <RotateCw className="h-4 w-4" />
           </button>
-          {/* VStream's player takes play, pause and seek only: no control that would do nothing */}
-          {kind !== 'vstream' && <>
           <button type="button" onClick={() => engine()?.setMuted(!state.muted)} aria-label={state.muted ? t('player.unmute') : t('player.mute')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
             {state.muted || state.volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
@@ -357,11 +362,10 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             aria-label={t('player.volume')}
             className="hidden w-20 accent-gold sm:block cursor-pointer"
           />
-          </>}
           <span className="ms-1 tabular-nums text-xs text-white/85">{fmt(state.current)} / {fmt(state.duration)}</span>
 
           <div className="relative ms-auto">
-            {kind !== 'vstream' && <button
+            <button
               type="button"
               onClick={() => setMenu(menu ? null : 'main')}
               aria-label={t('player.settings')}
@@ -370,7 +374,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             >
               <Settings className="h-4 w-4" />
               <span className="hidden text-xs sm:inline">{qualityLabel}</span>
-            </button>}
+            </button>
             {menu && (
               <div className="absolute bottom-full right-0 mb-2 min-w-48 overflow-hidden rounded-xl border border-white/10 bg-black/90 py-1 text-sm shadow-2xl backdrop-blur">
                 {menu === 'main' && (
@@ -411,7 +415,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             {fullscreen || pseudoFull ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
           </button>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }
