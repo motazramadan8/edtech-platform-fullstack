@@ -438,12 +438,28 @@ class AttachRetryTests(_Upload):
             one.start(mock.Mock())
             one.start(mock.Mock())                              # Redis came back
             self.assertEqual(asked.call_count, 2)
-            with OFF:
+            with OFF, self.assertNumQueries(0):                 # the task asks the feature, not the main process
                 one.start(mock.Mock())
-            self.assertEqual(asked.call_count, 2)
+            self.assertEqual(asked.call_count, 3)
             asked.side_effect = OSError('no broker')
             with self.assertLogs('vstream.worker', 'ERROR'):
                 one.start(mock.Mock())                          # the worker still starts
+
+    def test_a_task_that_finds_no_database_comes_back(self):
+        from celery.exceptions import Retry
+        from django.db import OperationalError
+        v = self.fail_once()
+        for task, args in ((tasks.resume_attach_retries, []), (tasks.retry_attach, [v.pk])):
+            for before, wait in ((0, 30), (3, 240), (50, 600)):
+                with mock.patch('vstream.tasks.connection.cursor', side_effect=OperationalError('starting up')), \
+                        mock.patch.object(task, 'apply_async') as again, self.assertLogs('vstream.tasks', 'WARNING'):
+                    task.push_request(args=args, kwargs={}, retries=before, called_directly=False, is_eager=False, id='t')
+                    try:
+                        with self.assertRaises(Retry) as raised:
+                            task.run(*args)
+                    finally:
+                        task.pop_request()
+                self.assertEqual(raised.exception.when, wait)
 
     def test_an_overdue_try_is_not_promised(self):
         v = self.fail_once()
