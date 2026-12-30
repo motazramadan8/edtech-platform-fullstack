@@ -1003,6 +1003,37 @@ describe.each(["v1", "v2"] as const)("question photo (%s)", (version) => {
     expect(submitCalls[0]).toMatchObject({ answers: { 1: { selected_choice_ids: [11] } } });
   });
 
+  it("an untimed exam: a question switched off meanwhile moves nothing under the student; only links are new", async () => {
+    const q = (id: number, image: string) => ({ ...question(image), id, order: id, text: `Q${id}`,
+      choices: [{ id: id * 10 + 1, text: `A${id}`, order: 1 }, { id: id * 10 + 2, text: `B${id}`, order: 2 }] });
+    const pick = (name: string) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}$`) }));
+    const next = () => fireEvent.click(screen.getByRole("button", { name: /quiz\.next/ }));
+    rules = { questions: [1, 2, 3].map((id) => q(id, `http://m.test/${id}?old`)) };
+    refetchAssessment.mockImplementation(() => ({ unwrap: async () => {
+      // Q1 is switched off, the rest come back in another order, and a time limit was added
+      rules = { questions: [3, 2].map((id) => q(id, `http://m.test/${id}?new`)), time_limit: 5 };
+      return rules;
+    } }));
+    render(quiz(version));
+    start();
+    pick("A1");
+    next();
+    pick("B2");
+    await fail();
+    expect(screen.getByText("Q2")).toBeInTheDocument();
+    expect(screen.queryByText("Q3")).toBeNull();
+    expect(src()).toBe("http://m.test/2?new");
+    expect(screen.queryByText("05:00")).toBeNull();
+    next();
+    expect(screen.getByText("Q3")).toBeInTheDocument();
+    expect(src()).toBe("http://m.test/3?new"); // taken with the same answer: no second ask
+    pick("A3");
+    fireEvent.click(submitButton());
+    expect(refetchAssessment).toHaveBeenCalledTimes(1);
+    expect(submitCalls[0]).toMatchObject({ answers: {
+      1: { selected_choice_ids: [11] }, 2: { selected_choice_ids: [22] }, 3: { selected_choice_ids: [31] } } });
+  });
+
   it("a photo that still fails leaves a note and the question can be answered", async () => {
     rules = { questions: [question("http://m.test/p?old")] };
     refetchAssessment.mockReturnValue({ unwrap: () => Promise.reject(new Error("offline")) });
