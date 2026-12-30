@@ -4,6 +4,7 @@ for which video and until when (VStreamPlaybackGrant, kept like every VStream ro
 the same way, under the studio's permission rule (StaffPlaybackView)."""
 import datetime
 import logging
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.shortcuts import get_object_or_404
@@ -53,12 +54,32 @@ def _answer(body):
     return response
 
 
-def _issue(request, lecture, video, *, domain_keys, viewer_id, watermark, access_seconds):
-    """Ask for a player address for one viewer and record the grant. `domain_keys`: the VSTREAM settings naming the
-    site the address is tied to, the first one set wins."""
+def _without_default_port(host, *ports):
+    head, sep, port = host.lower().rpartition(':')
+    return head if sep and port in (ports or ('80', '443')) else host.lower()
+
+
+def _site_for(request, value):
+    """The site a token is tied to, out of a setting holding `host[:port]` entries separated by commas (a site served
+    on two names, e.g. with and without www): the entry the asking page's Origin names, else the first. Their player
+    lets only that one site frame it. An Origin that is not listed is never used. '' when the setting is empty."""
+    sites = [s for s in (part.strip() for part in str(value or '').split(',')) if s]
+    if not sites:
+        return ''
+    try:
+        origin = urlsplit(request.META.get('HTTP_ORIGIN', ''))
+    except ValueError:   # a malformed header names no site
+        return sites[0]
+    asking = _without_default_port(origin.netloc, {'http': '80', 'https': '443'}.get(origin.scheme))
+    return next((s for s in sites if _without_default_port(s) == asking), sites[0])
+
+
+def _issue(request, lecture, video, *, domain_key, viewer_id, watermark, access_seconds):
+    """Ask for a player address for one viewer and record the grant. `domain_key`: the VSTREAM setting naming the
+    site(s) the address may be tied to (_site_for)."""
     cfg = getattr(settings, 'VSTREAM', {}) or {}
     client = factory.get_client()
-    domain = next((d for d in (str(cfg.get(k) or '').strip() for k in domain_keys) if d), '')
+    domain = _site_for(request, cfg.get(domain_key))
     demo = vc.demo_mode()
     domain = domain or ('localhost' if demo else '')
     if client is None or not domain:
@@ -111,7 +132,7 @@ class PlaybackView(_CourseContentMixin, APIView):
         # drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)
         name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
         watermark = ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
-        return _issue(request, lecture, video, domain_keys=('ALLOWED_DOMAIN',), viewer_id=f'lms-u{user.pk}',
+        return _issue(request, lecture, video, domain_key='ALLOWED_DOMAIN', viewer_id=f'lms-u{user.pk}',
                       watermark='' if is_content_staff(user) else watermark,
                       access_seconds=_access_seconds_left(user, course))
 
@@ -128,5 +149,5 @@ class StaffPlaybackView(APIView):
         if video.status != 'READY':
             return _answer({'status': video.status})
         # their player lets only the token's site frame it, so the student domain would not do here
-        return _issue(request, lecture, video, domain_keys=('STAFF_DOMAIN',),
+        return _issue(request, lecture, video, domain_key='STAFF_DOMAIN',
                       viewer_id=f'lms-staff{request.user.pk}', watermark='', access_seconds=STAFF_TTL_SECONDS)

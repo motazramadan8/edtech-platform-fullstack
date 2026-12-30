@@ -149,6 +149,11 @@ the app that shows the frame, with its port when that is not 80 or 443. The stud
 `VSTREAM_STAFF_DOMAIN` (the dashboard), never `VSTREAM_ALLOWED_DOMAIN` (the student app); not set = 503
 `not_configured`.
 
+**Two names for one site** (e.g. `example.com` and `www.example.com`, which the nginx template serves both):
+`VSTREAM_ALLOWED_DOMAIN` and `VSTREAM_STAFF_DOMAIN` take a comma list of `host[:port]`, such as
+`example.com,www.example.com`. The token names the entry equal to the host of the page's `Origin` (any case, default
+ports dropped); with no match or no `Origin`, the first. An `Origin` that is not listed is never used.
+
 **Frame protocol** (seen from the real player): messages are `{source: 'vstream-player', version: 1, videoUuid, event,
 currentTime, duration, percent, paused, muted, errorCode?}`; `event` is one of `ready play pause timeupdate seeked
 ended error resize`. Commands: `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`. The address takes

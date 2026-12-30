@@ -47,6 +47,30 @@ class StaffPreviewTests(BaseAPITest):
         self.assertEqual(call['ttl_seconds'], 600)   # short, although the video is longer
         self.assertEqual(VStreamPlaybackGrant.objects.get().user_ref, self.staff.pk)
 
+    def site(self, setting, origin=None):
+        with features(*ON), override_settings(VSTREAM={**CFG, 'STAFF_DOMAIN': setting}):
+            r = self.auth(self.staff).get(self.url, **({'HTTP_ORIGIN': origin} if origin else {}))
+        self.assertEqual(r.status_code, 200, r.content)
+        return self.fake.playback_calls[-1]['allowed_domain']
+
+    def test_the_origin_picks_one_of_the_listed_sites_else_the_first(self):
+        both = ' dash.school.test ,, www.dash.school.test, localhost:5174 ,'
+        for origin, site in (('https://www.dash.school.test', 'www.dash.school.test'),
+                             ('HTTPS://WWW.Dash.School.Test:443', 'www.dash.school.test'),
+                             ('http://www.dash.school.test:80', 'www.dash.school.test'),
+                             ('http://localhost:5174', 'localhost:5174'),
+                             ('https://www.dash.school.test:8443', 'dash.school.test'),
+                             ('https://evil.test', 'dash.school.test'),
+                             ('https://school.test', 'dash.school.test'),   # the student list is not the staff one
+                             ('null', 'dash.school.test'), ('https://[bad', 'dash.school.test'),
+                             (None, 'dash.school.test')):
+            self.assertEqual(self.site(both, origin), site, origin)
+        self.assertEqual(self.site('dashboard.school.test:8443', 'https://evil.test'), 'dashboard.school.test:8443')
+
+    def test_a_list_of_empty_parts_is_no_setting(self):
+        with features(*ON), override_settings(VSTREAM={**CFG, 'STAFF_DOMAIN': ' , ,'}):
+            self.assertEqual(self.auth(self.staff).get(self.url).status_code, 503)
+
     def test_without_the_staff_domain_there_is_no_preview(self):
         with features(*ON), override_settings(VSTREAM={**CFG, 'STAFF_DOMAIN': ''}):
             r = self.auth(self.staff).get(self.url)

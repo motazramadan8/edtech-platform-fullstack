@@ -51,6 +51,15 @@ class PlaybackTests(BaseAPITest):
         grant = VStreamPlaybackGrant.objects.get()
         self.assertEqual((grant.user_ref, grant.lecture_ref, grant.video_uuid), (self.student.pk, self.lecture.pk, UUID))
 
+    def test_a_student_on_www_gets_a_token_for_www(self):
+        Enrollment.objects.create(user=self.student, course=self.course)
+        with features('vstream_video', 'lecture_studio'), \
+                override_settings(VSTREAM={**CFG, 'ALLOWED_DOMAIN': 'school.test, www.school.test'}):
+            for origin in ('https://www.school.test', 'https://other.test', ''):
+                self.assertEqual(self.auth(self.student).get(self.url, HTTP_ORIGIN=origin).status_code, 200)
+        self.assertEqual([c['allowed_domain'] for c in self.fake.playback_calls],
+                         ['www.school.test', 'school.test', 'school.test'])
+
     @flags(course_access_duration=True)
     def test_access_that_ends_sooner_shortens_the_token(self):
         Enrollment.objects.create(user=self.student, course=self.course,

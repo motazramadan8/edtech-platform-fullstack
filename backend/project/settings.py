@@ -314,10 +314,11 @@ VSTREAM = {
     'SIGNING_SECRET': config('VSTREAM_SIGNING_SECRET', default=''),
     'WEBHOOK_SECRET': config('VSTREAM_WEBHOOK_SECRET', default=''),
     'API_BASE': config('VSTREAM_API_BASE', default=''),
-    # Student playback: the student web host a playback token is tied to.
+    # Student playback: the student web host a playback token is tied to. A comma list of host[:port] when the site
+    # answers on more than one name: the page's Origin picks its entry, else the first is used.
     'ALLOWED_DOMAIN': config('VSTREAM_ALLOWED_DOMAIN', default=''),
     # Studio preview: the dashboard's host, with its port when that is not 80/443 (their player only lets the token's
-    # site frame it). Empty = the preview answers 503.
+    # site frame it). The same comma list as above. Empty = the preview answers 503.
     'STAFF_DOMAIN': config('VSTREAM_STAFF_DOMAIN', default=''),
     # Storage warning in the studio (design: quota is not in the VStream panel yet): both OFF (0) by default. With a quota in
     # bytes and a percentage (e.g. 80) the upload status route reports `storage_warning` once the latest usage snapshot
