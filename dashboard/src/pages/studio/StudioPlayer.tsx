@@ -248,12 +248,17 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         </div>
       )}
 
-      {kind === "vstream" && (full !== "no" || (time.duration > 0 && !error)) && (   // the way out is always there
-        <button type="button" onClick={toggleFull} title={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
-          aria-label={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
-          className="absolute right-2 top-2 z-[4] grid size-11 cursor-pointer place-items-center rounded-full bg-black/45 text-white hover:bg-black/70">
-          {full === "no" ? <Maximize size={20} /> : <Minimize size={20} />}
-        </button>
+      {/* the way out is always there. Up to 860 px their player shows its own button whatever the library says (their
+          CSS): ours lies exactly over it; wider, theirs is hidden and ours goes to the top (as for students) */}
+      {kind === "vstream" && (full !== "no" || (!error && !blocked)) && (
+        <div className="@container pointer-events-none absolute inset-0 z-[4]">
+          <button type="button" onClick={toggleFull} title={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
+            aria-label={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
+            className={`pointer-events-auto absolute grid size-11 cursor-pointer place-items-center rounded-full bg-black/70 text-white hover:bg-black ${
+              blocked ? "right-2 top-2" : "bottom-1.5 right-1 @min-[861px]:bottom-auto @min-[861px]:right-2 @min-[861px]:top-2"}`}>
+            {full === "no" ? <Maximize size={20} /> : <Minimize size={20} />}
+          </button>
+        </div>
       )}
 
       {blocked && (

@@ -50,9 +50,12 @@ describe('ProtectedPlayer: VStream', () => {
       <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" interactive={{ overlay }} />
     </VStreamTicketContext.Provider>)
 
-  it('leaves every control to VStream', () => {
-    const { container } = render(vstream())
-    expect(container.querySelectorAll('button[aria-label^="player."], input')).toHaveLength(0)
+  it('leaves every control to VStream but full screen, which steps aside for a question', () => {
+    const { container, rerender } = render(vstream())
+    const controls = () => [...container.querySelectorAll('button[aria-label^="player."], input')].map((el) => el.getAttribute('aria-label'))
+    expect(controls()).toEqual(['player.fullscreen'])
+    rerender(vstream('the question'))
+    expect(controls()).toEqual([])
   })
 
   /** their player spoke: the lecture is ready, and our full-screen button is there */

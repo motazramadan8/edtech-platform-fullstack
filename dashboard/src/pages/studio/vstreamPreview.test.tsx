@@ -32,9 +32,12 @@ describe("studio preview of a VStream lecture", () => {
     const frame = await waitFor(() => { const f = document.querySelector("iframe"); expect(f).not.toBeNull(); return f!; });
     expect(frame.style.pointerEvents).toBe("auto");
     expect(frame.hasAttribute("tabindex")).toBe(false);
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([t("studio.fullscreen")]);
     expect(screen.queryByRole("slider")).toBeNull();
-    expect(frame.parentElement!.parentElement!.children).toHaveLength(1);   // nothing lies over their frame
+    // over their frame lies our full-screen button, and nothing else that takes a click
+    const over = [...frame.parentElement!.parentElement!.children].slice(1);
+    expect(over).toHaveLength(1);
+    expect(over[0].className).toContain("pointer-events-none");
   });
 
   it("puts the whole box in full screen with the question in it; where that is not possible, it fills the page", async () => {
@@ -56,6 +59,8 @@ describe("studio preview of a VStream lecture", () => {
     expect(box.contains(screen.getByText("question"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: t("studio.exitFullscreen") }));
     expect(box.style.position).toBe("relative");
+    expect(screen.queryByRole("button")).toBeNull();   // not over a question
+    rerender(<StudioPlayer {...props} />);
     const ask = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(box, "requestFullscreen", { configurable: true, value: ask });
     fireEvent.click(screen.getByRole("button", { name: t("studio.fullscreen") }));

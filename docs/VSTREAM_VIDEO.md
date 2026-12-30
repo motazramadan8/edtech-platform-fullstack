@@ -169,7 +169,8 @@ message, and none in 20 s is an error.
 
 **Library settings each client's library needs** (`PUT /libraries/<uuid>`, `player_settings_source: "custom"` with the
 whole `player_settings`; the address cannot switch them): `features` `screenshot`, `screenshotEditor`, `pip`,
-`airplay`, `download` and `fullscreen` off. The first five give away the picture or show it without the watermark;
+`airplay`, `download` and `fullscreen` off, and `fullscreen` out of `controls`. In a frame up to 860 px wide their own
+CSS shows the full-screen button all the same (seen 30 Dec 2026), so there our button lies exactly over it. The first five give away the picture or show it without the watermark;
 their own full screen is Apple's player on an iPhone (no watermark), and elsewhere a dead button beside ours.
 
 ### Local demo player
