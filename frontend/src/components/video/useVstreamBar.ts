@@ -7,19 +7,26 @@ export const BAR_ANSWER_MS = 200
 
 type Phase = 'shown' | 'asking' | 'hidden'
 type Place = { clientX: number; clientY: number }
-type OnStrip = Place & { currentTarget: Element }
+type OnStrip = Place & { currentTarget: Element; movementX: number; movementY: number }
 
-/** what the layer leaves free at the bottom right: the bar's settings menu, its largest pages included */
+/** what the two layers leave free: the bar with its whole seek slider, and at the right the corner of its settings menu,
+ * the largest pages included. The clip paths of the layers hold these numbers too. */
+const BAR = 72
 const CORNER = { width: 360, height: 340 }
-/** the strip's width; the clip paths of the two layers hold these numbers too */
 const STRIP = 40
+/** a mouse that will be off the strip after this many steps like its last one counts as gone to the bar */
+const STEPS_AHEAD = 4
 /** a mouse not heard of on the strip for this long has left it: their frame gets its moves, and nothing says so here */
 const CROSSING_MS = 150
 
-/** Does a mouse that went from `a` to `b` on the strip go towards the bar and its menu? */
-function towardsBar(a: Place, b: Place, box: DOMRect): boolean {
-  const besideTheCorner = box.right - b.clientX <= CORNER.width + STRIP && box.bottom - b.clientY <= CORNER.height
-  return besideTheCorner ? b.clientX >= a.clientX : b.clientY >= a.clientY
+/** Is a mouse at this place of the strip, whose last step was `x`, `y`, about to reach the bar or its menu? */
+function goesToTheBar(e: Place, step: { x: number; y: number }, box: DOMRect): boolean {
+  const right = box.right - e.clientX
+  const bottom = box.bottom - e.clientY
+  const besideTheCorner = right > CORNER.width && right <= CORNER.width + STRIP && bottom <= CORNER.height
+  const [left, towards] = besideTheCorner ? [right - CORNER.width, step.x]
+    : [bottom - (right <= CORNER.width + STRIP ? CORNER.height : BAR), step.y]
+  return towards > 0 && left <= towards * STEPS_AHEAD
 }
 
 /**
@@ -27,8 +34,8 @@ function towardsBar(a: Place, b: Place, box: DOMRect): boolean {
  * So a clear layer (`watch`) asks from time to time: 2 s after the last known move it lies over the picture, never over
  * the bar and its settings menu. A mouse that moves meets it at once: it goes away, and the next move is theirs again.
  * No move: the mouse rests, their bar goes, and what we draw in it goes too, until the first move on the layer.
- * A mouse on the bar or in its menu would look the same as one at rest. So a narrow strip around them (`edge`) is always
- * there, and tells which way the mouse crossed it: towards the bar, nothing goes until it comes back or leaves.
+ * A mouse on the bar or in its menu would look the same as one at rest. So while the video plays a narrow strip around
+ * them (`edge`) tells whether the mouse went there: then nothing goes until it comes back or leaves.
  * Without a mouse (`asks` false: a touch screen) nothing is asked and it counts as shown.
  */
 export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hover: hover)').matches ?? false) {
@@ -57,15 +64,17 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
     },
     /** our own button in the bar */
     button: { onMouseMove: () => { onBar.current = true } },
-    /** the strip around the bar and the menu's corner; null without a mouse */
-    edge: !asks ? null : {
+    /** the strip around the bar and the menu's corner; null while paused, when their own buttons may lie there */
+    edge: !running ? null : {
       onMouseMove: (e: OnStrip) => {
         const now = Date.now()
         const last = lastOnStrip.current
-        const from = last && now - last.at < CROSSING_MS ? last : e
+        // the first event of a crossing has no place before it here: the browser knows the step
+        const step = last && now - last.at < CROSSING_MS
+          ? { x: e.clientX - last.clientX, y: e.clientY - last.clientY } : { x: e.movementX || 0, y: e.movementY || 0 }
         lastOnStrip.current = { clientX: e.clientX, clientY: e.clientY, at: now }
-        onBar.current = towardsBar(from, e, e.currentTarget.getBoundingClientRect())
-        if (running) show()
+        onBar.current = goesToTheBar(e, step, e.currentTarget.getBoundingClientRect())
+        show()
       },
     },
     /** the layer over the picture; null while the mouse is theirs */

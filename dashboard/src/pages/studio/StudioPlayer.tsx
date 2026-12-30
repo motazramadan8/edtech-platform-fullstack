@@ -257,12 +257,12 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
           full screen lies without a picture over their button that does nothing (up to 860 px), or takes the place of
           their "fill the screen" button beside the settings (wider); between 621 and 860 px a blurred spot covers that one */}
       {kind === "vstream" && !barCovered && bar.watch && (
-        <div data-testid="bar-watch" className="absolute inset-0 z-[1] [clip-path:polygon(0_0,100%_0,100%_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_64px),0_calc(100%_-_64px))]"
+        <div data-testid="bar-watch" className="absolute inset-0 z-[1] [clip-path:polygon(0_0,100%_0,100%_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_72px),0_calc(100%_-_72px))]"
           onMouseOver={bar.watch.onMouseOver} onMouseMove={bar.watch.onMouseMove}
           onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
       )}
       {kind === "vstream" && !barCovered && bar.edge && (
-        <div data-testid="bar-edge" className="absolute inset-0 z-[1] [clip-path:polygon(0_calc(100%_-_64px),calc(100%_-_360px)_calc(100%_-_64px),calc(100%_-_360px)_calc(100%_-_340px),100%_calc(100%_-_340px),100%_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_104px),0_calc(100%_-_104px))]"
+        <div data-testid="bar-edge" className="absolute inset-0 z-[1] [clip-path:polygon(0_calc(100%_-_72px),calc(100%_-_360px)_calc(100%_-_72px),calc(100%_-_360px)_calc(100%_-_340px),100%_calc(100%_-_340px),100%_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_112px),0_calc(100%_-_112px))]"
           onMouseMove={bar.edge.onMouseMove} onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
       )}
       {kind === "vstream" && !barCovered && (

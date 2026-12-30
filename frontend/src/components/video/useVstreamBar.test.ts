@@ -47,14 +47,15 @@ describe('useVstreamBar', () => {
     }
   })
 
+  const currentTarget = { getBoundingClientRect: () => ({ right: 1000, bottom: 560 }) } as unknown as Element
+  type Edge = NonNullable<ReturnType<typeof useVstreamBar>['edge']>
+  const on = (edge: Edge, x: number, y: number, movementX = 0, movementY = 0) =>
+    act(() => edge.onMouseMove({ ...at(x, y), movementX, movementY, currentTarget }))
   /** the mouse crosses the strip around the bar of a box of 1000 x 560, from one place to the other */
-  const cross = (edge: NonNullable<ReturnType<typeof useVstreamBar>['edge']>, from: [number, number], to: [number, number]) => act(() => {
-    const currentTarget = { getBoundingClientRect: () => ({ right: 1000, bottom: 560 }) } as unknown as Element
-    for (const place of [from, to]) edge.onMouseMove({ ...at(...place), currentTarget })
-  })
+  const cross = (edge: Edge, from: [number, number], to: [number, number]) => { on(edge, ...from); on(edge, ...to) }
 
   it.each([
-    ['down to the bar', [300, 460], [310, 490]],
+    ['down to the bar', [300, 455], [310, 480]],
     ['from the side to the menu', [605, 400], [635, 395]],
     ['from above to the menu', [800, 185], [790, 215]],
   ] as [string, [number, number], [number, number]][])('stays while the mouse is on the bar or in its menu, and goes once it is back: %s', (_, out, into) => {
@@ -74,19 +75,37 @@ describe('useVstreamBar', () => {
 
   it('a new crossing is not measured against the last one: nothing says that the mouse left the strip', () => {
     const { bar } = playing()
-    cross(bar().edge!, [300, 490], [290, 470])        // back to the picture
+    cross(bar().edge!, [300, 480], [290, 460])        // back to the picture
     wait(1000)
-    cross(bar().edge!, [300, 465], [300, 465])        // one event of a fast move down to the bar
+    on(bar().edge!, 300, 465, 2, 60)                  // one event of a fast move down to the bar
     wait(60_000)
     expect(bar().shown).toBe(true)
   })
 
   it('a mouse that turns round on the strip counts by its last step', () => {
     const { bar } = playing()
-    cross(bar().edge!, [300, 490], [300, 465])        // up
-    cross(bar().edge!, [300, 470], [300, 485])        // and down again at once
+    cross(bar().edge!, [300, 480], [300, 460])        // up
+    cross(bar().edge!, [300, 465], [300, 480])        // and down again at once
     wait(60_000)
     expect(bar().shown).toBe(true)
+  })
+
+  it.each([
+    ['coming to rest on the strip', () => [[300, 452, 0, 8], [300, 458, 0, 6], [300, 461, 0, 3], [300, 462, 0, 1]]],
+    ['leaving the bar upwards with one event on the strip', () => [[300, 470, 0, -60]]],
+    ['one event without a known step', () => [[300, 470, 0, 0]]],
+  ])('goes when the mouse rests off the bar: %s', (_, moves) => {
+    const { bar } = playing()
+    for (const [x, y, dx, dy] of moves()) on(bar().edge!, x, y, dx, dy)
+    wait(BAR_REST_MS + BAR_ANSWER_MS)
+    expect(bar().shown).toBe(false)
+  })
+
+  it('the strip is not there while paused: their own buttons may lie under it', () => {
+    const { bar, rerender } = playing()
+    expect(bar().edge).not.toBeNull()
+    rerender({ on: false })
+    expect(bar().edge).toBeNull()
   })
 
   it('our own button is part of the bar', () => {
@@ -98,7 +117,7 @@ describe('useVstreamBar', () => {
 
   it('a mouse met over the picture is not on the bar, even when it jumped over the strip', () => {
     const { bar } = playing()
-    cross(bar().edge!, [300, 460], [300, 490])
+    cross(bar().edge!, [300, 455], [300, 480])
     wait(BAR_REST_MS)
     act(() => bar().watch!.onMouseMove(at(10)))
     wait(BAR_REST_MS + BAR_ANSWER_MS)

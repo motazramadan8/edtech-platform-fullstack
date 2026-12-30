@@ -309,14 +309,14 @@ export function ProtectedPlayer({ video: latest, watermark, interactive, raisedW
       {ownControls && !barCovered && bar.watch && (
         <div
           data-testid="bar-watch"
-          className="absolute inset-0 z-[5] [clip-path:polygon(0_0,100%_0,100%_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_64px),0_calc(100%_-_64px))]"
+          className="absolute inset-0 z-[5] [clip-path:polygon(0_0,100%_0,100%_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_340px),calc(100%_-_360px)_calc(100%_-_72px),0_calc(100%_-_72px))]"
           onMouseOver={bar.watch.onMouseOver}
           onMouseMove={bar.watch.onMouseMove}
           onClick={togglePlay}
         />
       )}
       {ownControls && !barCovered && bar.edge && (
-        <div data-testid="bar-edge" className="absolute inset-0 z-[5] [clip-path:polygon(0_calc(100%_-_64px),calc(100%_-_360px)_calc(100%_-_64px),calc(100%_-_360px)_calc(100%_-_340px),100%_calc(100%_-_340px),100%_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_104px),0_calc(100%_-_104px))]" onMouseMove={bar.edge.onMouseMove} onClick={togglePlay} />
+        <div data-testid="bar-edge" className="absolute inset-0 z-[5] [clip-path:polygon(0_calc(100%_-_72px),calc(100%_-_360px)_calc(100%_-_72px),calc(100%_-_360px)_calc(100%_-_340px),100%_calc(100%_-_340px),100%_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_112px),0_calc(100%_-_112px))]" onMouseMove={bar.edge.onMouseMove} onClick={togglePlay} />
       )}
       {ownControls && !barCovered && (
         <div className="@container pointer-events-none absolute inset-0 z-[5]">
