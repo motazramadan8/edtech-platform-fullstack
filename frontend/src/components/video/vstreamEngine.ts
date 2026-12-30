@@ -12,7 +12,8 @@
  */
 import type { Engine, EngineState } from './engines'
 
-export interface VStreamTicket { status: string; embed_url?: string; token_expires_at?: string }
+/** `watermarked`: VStream confirmed that its player draws this viewer's name and phone. */
+export interface VStreamTicket { status: string; embed_url?: string; token_expires_at?: string; watermarked?: boolean }
 export type FetchVStreamTicket = () => Promise<VStreamTicket>
 
 type Emit = (patch: Partial<EngineState>) => void
@@ -56,7 +57,6 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       origin = url.origin
       if (!frame) {
         frame = document.createElement('iframe')
-        frame.allow = 'autoplay; fullscreen; encrypted-media'
         frame.title = title
         frame.referrerPolicy = 'strict-origin-when-cross-origin'
         frame.setAttribute('tabindex', '-1')
@@ -64,6 +64,9 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
         frame.style.pointerEvents = 'none' // our controls only, as for the other embeds
         host.appendChild(frame)
       }
+      // not confirmed: ours is drawn over the frame, and the frame alone in full screen would leave it behind
+      frame.allow = ticket.watermarked ? 'autoplay; fullscreen; encrypted-media' : 'autoplay; encrypted-media'
+      emit({ watermarked: ticket.watermarked === true })
       frame.src = url.toString()
       window.clearTimeout(silent)
       silent = window.setTimeout(() => emit({ error: 'playback' }), SILENT_MS)

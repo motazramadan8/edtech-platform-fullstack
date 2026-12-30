@@ -76,6 +76,21 @@ class PlaybackTests(BaseAPITest):
             self.assertEqual([self.get().status_code for _ in range(5)], [200, 200, 200, 429, 429])
         self.assertEqual(len(self.fake.playback_calls), 3)
 
+    def test_the_page_draws_its_own_watermark_unless_vstream_confirms_the_exact_text(self):
+        Enrollment.objects.create(user=self.student, course=self.course)
+        self.assertIs(self.get().data['watermarked'], True)
+        real = self.fake.create_playback_token
+        for claims in ({}, {'wmk': ''}, {'wmk': 'someone else'}, None, 'x'):
+            with mock.patch.object(self.fake, 'create_playback_token',
+                                   lambda *a, c=claims, **k: {**real(*a, **k), 'claims': c}):
+                self.assertIs(self.get().data['watermarked'], False, claims)
+
+    def test_staff_watching_as_a_student_are_watermarked_too(self):
+        staff = Factory.staff(superuser=True)
+        r = self.get(staff)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn(staff.phone_number, self.fake.playback_calls[0]['watermark_text'])
+
     def test_nobody_else_gets_one(self):
         self.assertEqual(self.get().status_code, 403)   # not enrolled, like the lecture itself
         with features('vstream_video', 'lecture_studio'):

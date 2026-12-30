@@ -12,7 +12,6 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
-from accounts.access import is_content_staff
 from core.feature_entitlements import requires_feature
 from core.feature_flags import is_enabled
 from courses.models import Lecture
@@ -37,6 +36,14 @@ def _access_seconds_left(user, course):
     if not ends or None in ends:
         return None
     return int((max(ends) - timezone.now()).total_seconds())
+
+
+
+def _watermark_accepted(ticket, text):
+    """True only when VStream's answer carries exactly this viewer's text in the token its player draws from (claim
+    `wmk`). Anything else and the page draws our own watermark: a video never plays without one."""
+    claims = ticket.get('claims')
+    return bool(text) and isinstance(claims, dict) and claims.get('wmk') == text
 
 
 class TicketThrottle(UserRateThrottle):
@@ -80,7 +87,7 @@ class PlaybackView(_CourseContentMixin, APIView):
         try:
             ticket = client.create_playback_token(
                 video.uuid, viewer_id=f'lms-u{user.pk}', allowed_domain=domain, ttl_seconds=ttl,
-                watermark_text='' if is_content_staff(user) else watermark)
+                watermark_text=watermark)
         except VStreamError as exc:
             return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'},
                             status=503 if exc.transient else 502)
@@ -93,7 +100,8 @@ class PlaybackView(_CourseContentMixin, APIView):
         expires = issued + datetime.timedelta(seconds=ttl)
         VStreamPlaybackGrant.objects.create(user=user, lecture=lecture, user_ref=user.pk, lecture_ref=lecture.pk,
                                             video_uuid=video.uuid, issued_at=issued, expires_at=expires)
-        return self._answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed})
+        return self._answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed,
+                             'watermarked': _watermark_accepted(ticket, watermark)})
 
     @staticmethod
     def _answer(body):
