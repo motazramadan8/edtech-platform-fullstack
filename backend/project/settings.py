@@ -198,6 +198,8 @@ REST_FRAMEWORK = {
         'media_sign': config('THROTTLE_MEDIA', default='300/min'),
         # VStream webhook deliveries (signature-gated; the limit only caps a flood, VStream bursts are far below).
         'vstream_webhook': config('THROTTLE_VSTREAM_WEBHOOK', default='600/min'),
+        # Player addresses per viewer: each one is a call to VStream, whose key allows 600 a minute for ALL viewers.
+        'vstream_ticket': config('THROTTLE_VSTREAM_TICKET', default='20/min'),
         # In-video question answers per student (interactive.throttling.CheckpointAnswerThrottle).
         'checkpoint_answer': config('THROTTLE_CHECKPOINT_ANSWER', default='30/min'),
     },
@@ -317,6 +319,8 @@ VSTREAM = {
     'SIGNING_SECRET': config('VSTREAM_SIGNING_SECRET', default=''),
     'WEBHOOK_SECRET': config('VSTREAM_WEBHOOK_SECRET', default=''),
     'API_BASE': config('VSTREAM_API_BASE', default=''),
+    # Student playback: the student web host a playback token is tied to.
+    'ALLOWED_DOMAIN': config('VSTREAM_ALLOWED_DOMAIN', default=''),
     # Storage warning in the studio (design: quota is not in the VStream panel yet): both OFF (0) by default. With a quota in
     # bytes and a percentage (e.g. 80) the upload status route reports `storage_warning` once the latest usage snapshot
     # reaches it. A warning only: it never blocks an upload.

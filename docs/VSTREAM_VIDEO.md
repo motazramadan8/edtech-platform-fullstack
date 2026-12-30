@@ -62,7 +62,9 @@ Any cleanup needs the Supervisor and the owner.
 401, nothing stored (a log line and a cache counter with the reason only). Valid signature: the event is stored by
 `event_id` and answered 200 `{ok, result}`: `applied`, `duplicate` (same id again: no effect), `ignored` (unknown video,
 `security.event`, unknown event) or `rejected` (a signed event of ANOTHER library, or no id: nothing changes; 2xx so
-VStream does not retry it). Throttle scope `vstream_webhook` (`THROTTLE_VSTREAM_WEBHOOK`, default 600/min).
+VStream does not retry it). Throttle scope `vstream_webhook` (`THROTTLE_VSTREAM_WEBHOOK`, default 600/min). Player addresses: `vstream_ticket`
+(`THROTTLE_VSTREAM_TICKET`, default 20/min per viewer), because the key's 600 calls a minute serve everybody. After a 429
+the whole server waits as long as VStream asked (at most 120 s), through the cache.
 
 State machine (`vstream/services.py`, shared by the webhook and the reconcile task): `UPLOADING -> PROCESSING -> READY | FAILED`.
 `READY` is never downgraded (only `video.deleted` ends it), `DELETED` is final, `FAILED -> READY` is allowed (a reprocess),
@@ -104,6 +106,19 @@ edit that lecture.
 - Local demo only: `/api/vstream/demo-tus/<uuid>/` stands in for VStream's upload server and keeps no bytes.
 
 Keep the feature OFF for clients until V5: students cannot play a VStream lecture yet.
+
+## Student playback (V5)
+
+`GET /api/courses/<course>/lectures/<id>/vstream/`: the same checks as opening the lecture, then `{status: 'READY',
+embed_url, token_expires_at}`, or `{status}` alone while the video is not ready. The address is asked from VStream
+(`POST /libraries/{lib}/playback-tokens`, scope `playback:sign`) for one viewer (`lms-u<id>`) and the site
+`VSTREAM_ALLOWED_DOMAIN` (required, else 503). It lasts at most 15 minutes (never past the end of
+the student's access; the player asks for a new one while it plays) and carries the student's name and phone as the player's moving watermark.
+**Both are sent to VStream.** A lock or a removal made after an address was issued takes effect when it expires. Each
+issue is recorded (`VStreamPlaybackGrant`, no token).
+
+Not covered by VStream's public documents, so **unconfirmed until the first real test**: the field names of the playback
+and upload answers (a warning logs the names received), and the player's frame messages (`vstreamEngine.ts`).
 
 ## Later PRs
 

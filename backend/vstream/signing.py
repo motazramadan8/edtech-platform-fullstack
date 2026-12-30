@@ -24,7 +24,7 @@ WEBHOOK_FUTURE_SKEW_SECONDS = 30    # clocks differ a little; further in the fut
 TOKEN_PREFIX = 'vst'
 DEFAULT_TTL_SECONDS = 600           # Supervisor 24 Dec 15:44: 10 minutes is fine
 MIN_TTL_SECONDS = 60                # the API variant's lower bound (ASSUMPTION A2: the same for local exp - iat)
-MAX_TTL_SECONDS = 600               # hard ceiling for this platform, whatever the caller asks
+MAX_TTL_SECONDS = 15 * 60           # hard ceiling: a lock or a removal takes effect within this; the player renews it
 
 # Webhook outcomes (`WebhookCheck.reason`). `ok` is the only accepting one.
 OK = 'ok'

@@ -219,7 +219,7 @@ export interface Assessment extends AssessmentList {
   availability?: AssessmentAvailability | null
 }
 
-export type VideoSource = 'NONE' | 'UPLOAD' | 'EXTERNAL'
+export type VideoSource = 'NONE' | 'UPLOAD' | 'EXTERNAL' | 'VSTREAM'
 export type VideoProvider = '' | 'YOUTUBE' | 'VIMEO' | 'OTHER'
 
 export interface LectureVideo {

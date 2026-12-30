@@ -10,7 +10,8 @@ import {
   INITIAL_STATE, html5Engine, vimeoEngine, youtubeEngine, type Engine, type EngineState,
 } from './engines'
 import type { LectureVideo } from '@/types/api'
-import { PlaybackRenewalContext, createSourceRenewal } from './sourceRenewal'
+import { PlaybackRenewalContext, VStreamTicketContext, createSourceRenewal } from './sourceRenewal'
+import { vstreamEngine } from './vstreamEngine'
 import { externalSource, isHlsUrl } from './externalHls'
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
@@ -24,7 +25,7 @@ function fmt(seconds: number) {
   return `${h ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`
 }
 
-type Kind = 'html5' | 'youtube' | 'vimeo'
+type Kind = 'html5' | 'youtube' | 'vimeo' | 'vstream'
 
 /** Chapter starts and in-video questions drawn on the progress bar. */
 export interface PlayerMarker { at: number; kind: 'chapter' | 'question'; done?: boolean; label?: string }
@@ -46,6 +47,7 @@ export interface PlayerInteractive {
 }
 
 function engineKind(video: LectureVideo): Kind | null {
+  if (video.source === 'VSTREAM') return 'vstream'
   if (video.source === 'UPLOAD') return video.hls || video.url ? 'html5' : null
   if (video.source === 'EXTERNAL') {
     if (video.provider === 'YOUTUBE' && video.external_id) return 'youtube'
@@ -77,6 +79,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   raisedWatermark?: boolean
 }) {
   const { t } = useTranslation()
+  // read when the frame is made, and set again below: a language switch must never start a player anew
+  const frameTitle = t('player.frameTitle')
+  const frameTitleRef = useRef(frameTitle)
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
@@ -91,6 +96,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const kind = engineKind(video)
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
+  const fetchTicket = useContext(VStreamTicketContext)
   // an external HLS playlist (a provider's stream) plays through hls.js. Renewal is wired for the day the server
   // signs external URLs (a provider integration); today get_video returns the stored URL, so the first renewal gets
   // the same URL back and renewal stops (one /playback/ call, nothing reloaded).
@@ -137,14 +143,22 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       engine = youtubeEngine(hostRef.current, video.external_id, emit)
     } else if (kind === 'vimeo' && hostRef.current) {
       engine = vimeoEngine(hostRef.current, video.external_id, emit)
+    } else if (kind === 'vstream' && hostRef.current && fetchTicket) {
+      engine = vstreamEngine(hostRef.current, fetchTicket, emit, frameTitleRef.current)
     }
     engineRef.current = engine
     return () => { stopRenewal(); engine?.destroy(); engineRef.current = null }
-  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh])
+  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh, fetchTicket])
+  useEffect(() => {
+    frameTitleRef.current = frameTitle
+    const frame = kind === 'vstream' ? hostRef.current?.querySelector('iframe') : null
+    if (frame) frame.title = frameTitle
+  }, [kind, frameTitle])
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement)
+    // a frame that went full screen by itself (VStream's own button) leaves this wrapper as it is, with its height
+    const onChange = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement.tagName !== 'IFRAME')
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
@@ -272,7 +286,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {(state.error || tampered) && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-sm text-white">
           <ShieldAlert className="h-8 w-8 text-gold" />
-          <p>{tampered ? t('player.tampered') : state.error === 'retired' ? t('player.sourceRetired') : t('player.error')}</p>
+          <p>{tampered ? t('player.tampered') : state.error === 'retired' ? t('player.sourceRetired') : state.error === 'preparing' ? t('player.preparing') : t('player.error')}</p>
           {(tampered || state.error !== 'retired') && (
             <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20 cursor-pointer" onClick={() => window.location.reload()}>
               {t('player.reload')}
@@ -336,6 +350,8 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
           <button type="button" onClick={() => seekBy(10)} aria-label={t('player.forward10')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
             <RotateCw className="h-4 w-4" />
           </button>
+          {/* VStream's player takes play, pause and seek only: no control that would do nothing */}
+          {kind !== 'vstream' && <>
           <button type="button" onClick={() => engine()?.setMuted(!state.muted)} aria-label={state.muted ? t('player.unmute') : t('player.mute')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
             {state.muted || state.volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
@@ -349,10 +365,11 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             aria-label={t('player.volume')}
             className="hidden w-20 accent-gold sm:block cursor-pointer"
           />
+          </>}
           <span className="ms-1 tabular-nums text-xs text-white/85">{fmt(state.current)} / {fmt(state.duration)}</span>
 
           <div className="relative ms-auto">
-            <button
+            {kind !== 'vstream' && <button
               type="button"
               onClick={() => setMenu(menu ? null : 'main')}
               aria-label={t('player.settings')}
@@ -361,7 +378,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             >
               <Settings className="h-4 w-4" />
               <span className="hidden text-xs sm:inline">{qualityLabel}</span>
-            </button>
+            </button>}
             {menu && (
               <div className="absolute bottom-full right-0 mb-2 min-w-48 overflow-hidden rounded-xl border border-white/10 bg-black/90 py-1 text-sm shadow-2xl backdrop-blur">
                 {menu === 'main' && (
