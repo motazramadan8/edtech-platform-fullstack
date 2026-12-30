@@ -10,6 +10,7 @@ import type { VStreamTicket } from "@/services/studioApi";
 const RENEW_AT = 0.8;
 const MIN_RENEW_MS = 30_000;
 const RETRY_MS = 60_000;   // a renewal that failed is asked for again, while the present address still holds
+const SETTLED_MS = 800;
 const SILENT_MS = 20_000;   // no message from the player for this long after an address: it did not start
 
 /** The page's own theme scope: the OUTERMOST `.staff-v2`. The video stage inside it is always dark, and would give the
@@ -41,9 +42,10 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   const scope = pageScope(host);
   let frame: HTMLIFrameElement | null = null;
   let origin = "";
-  let current = 0, duration = 0, playing = false, destroyed = false, loading = false, zeroed = false;
+  let current = 0, duration = 0, playing = false, destroyed = false, loading = false, zeroed = false, resuming = false;
   let timer: number | undefined;
   let watchdog: number | undefined;
+  let zero: number | undefined;
   let color: string | null = null;
   let expires = 0;
 
@@ -72,7 +74,9 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
         Object.assign(frame.style, { position: "absolute", inset: "0", width: "100%", height: "100%", border: "0", pointerEvents: "auto" });   // their controls are the only ones
         host.replaceChildren(frame);
       }
-      zeroed = false;
+      resuming = current > 1;   // loaded with a position the player has not reached yet
+      window.clearTimeout(zero);
+      zeroed = current > 0;
       frame.src = url.toString();
       window.clearTimeout(watchdog);
       watchdog = window.setTimeout(fail, SILENT_MS);
@@ -100,12 +104,15 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
     const time = num(d.currentTime);
     // a reloaded player reports 0 until it has moved to `t`: that is not where the preview stands
-    if (time !== undefined && !(d.event === "ready" && time < current)) current = time;
+    if (time !== undefined && !(d.event === "ready" && time < current) && !(resuming && time < 1 && d.event !== "seeked")) {
+      current = time;
+      resuming = false;
+    }
     duration = num(d.duration) ?? duration;
-    // until something moves, their bar shows the length where the time belongs; before the length is known they ignore it
-    if (Number(d.duration) > 0) {
-      if (!zeroed && !playing && current === 0 && d.event !== "play") send("seek", 0);
-      zeroed = true;
+    // until something moves, their bar shows the length where the time belongs: a seek to 0 once they finished loading
+    if (Number(d.duration) > 0 && !zeroed && !playing) {
+      window.clearTimeout(zero);
+      zero = window.setTimeout(() => { zeroed = true; if (!playing && current === 0) send("seek", 0); }, SETTLED_MS);
     }
     if (d.event === "ready" && playing) send("play");
     else if (d.event === "play") playing = true;
@@ -128,6 +135,6 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     play: () => send("play"),
     pause: () => send("pause"),
     seek: (s: number) => { current = Math.max(0, s); send("seek", current); report({ current, duration, playing }); },
-    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(watchdog); window.removeEventListener("message", onMessage); frame?.remove(); },
+    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(watchdog); window.clearTimeout(zero); window.removeEventListener("message", onMessage); frame?.remove(); },
   };
 }

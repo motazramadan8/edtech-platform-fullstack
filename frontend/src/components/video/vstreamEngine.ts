@@ -23,6 +23,7 @@ const RENEW_AT = 0.8
 const MIN_RENEW_MS = 30_000
 const RETRY_MS = 60_000 // a renewal that failed is asked for again, while the present address still holds
 const STALL_MS = 5_000
+const SETTLED_MS = 800
 const SILENT_MS = 20_000 // no word from the player for this long after loading it: an error, not an endless wait
 
 /** The nearest shade that is seen on their dark bar (the played part of the line) and carries their white icons: 3:1 each. */
@@ -55,6 +56,8 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   let stall: number | undefined
   let stalled = 0
   let zeroed = false
+  let zero: number | undefined
+  let resuming = false // loaded with a position (`t`) that the player has not reached yet
 
   const send = (command: 'play' | 'pause' | 'seek', time?: number) =>
     frame?.contentWindow?.postMessage({ source: 'vstream-host', command, ...(time === undefined ? {} : { time }) }, origin)
@@ -102,7 +105,9 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       frame.allow = `autoplay; encrypted-media; picture-in-picture 'none'${ticket.watermarked ? '; fullscreen' : ''}`
       if (!ticket.watermarked && document.fullscreenElement === frame) void document.exitFullscreen().catch(() => {})
       emit({ watermarked: ticket.watermarked === true })
-      zeroed = false
+      resuming = current > 1
+      window.clearTimeout(zero)
+      zeroed = current > 0
       frame.src = url.toString()
       window.clearTimeout(silent)
       silent = window.setTimeout(() => emit({ error: 'playback' }), SILENT_MS)
@@ -136,7 +141,9 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     const time = num(d.currentTime)
     const duration = num(d.duration)
     // a reloaded player reports 0 until it has moved to `t`: that is not where the student is
-    const moved = time !== undefined && !(d.event === 'ready' && time < current)
+    // (a seek to the very start is told by `seeked`, so that one counts)
+    const moved = time !== undefined && !(d.event === 'ready' && time < current) && !(resuming && time < 1 && d.event !== 'seeked')
+    if (moved) resuming = false
     if (moved) {
       if (playing && d.event === 'timeupdate' && time > current) { stalled = 0; watch() }
       current = time
@@ -145,10 +152,12 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     if (moved) patch.current = time
     if (duration) patch.duration = duration
     if (typeof d.muted === 'boolean') patch.muted = d.muted
-    // Until something moves, their bar shows the length where the time belongs. They ignore a seek before the length is
-    // known (it is 0 at `ready`), so it goes with the first message that carries one.
-    if (duration && !zeroed && !playing && current === 0 && d.event !== 'play') send('seek', 0)
-    if (duration) zeroed = true
+    // Until something moves, their bar shows the length where the time belongs. A seek to 0 puts that right, but only
+    // once they have finished loading (they write the length again until then): when they have said nothing for a moment.
+    if (duration && !zeroed && !playing) {
+      window.clearTimeout(zero)
+      zero = window.setTimeout(() => { zeroed = true; if (!playing && current === 0) send('seek', 0) }, SETTLED_MS)
+    }
     if (d.event === 'ready') { if (playing) send('play') }
     else if (d.event === 'play') { patch.playing = playing = true; watch() }
     else if (d.event === 'pause' || d.event === 'ended') { patch.playing = playing = false; stalled = 0; window.clearTimeout(stall) }
@@ -174,6 +183,6 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     setMuted: () => {},
     setRate: () => {},
     setLevel: () => {},
-    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(silent); window.clearTimeout(stall); window.removeEventListener('message', onMessage); frame?.remove() },
+    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(silent); window.clearTimeout(stall); window.clearTimeout(zero); window.removeEventListener('message', onMessage); frame?.remove() },
   }
 }
