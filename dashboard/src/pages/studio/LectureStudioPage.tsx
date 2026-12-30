@@ -122,7 +122,7 @@ function Studio({ lectureId }: { lectureId: number }) {
                 </button></WriteAction>
               ) : undefined}>
                 <Timeline duration={duration} current={time.current} chapters={chaptersOn ? chapters : []} checkpoints={questionsOn ? checkpoints : []}
-                  onSeek={(s) => controlRef.current?.seek(studentView ? guard(time.current, s) : s)}
+                  onSeek={lecture.preview.kind === "vstream" ? undefined : (s) => controlRef.current?.seek(studentView ? guard(time.current, s) : s)}
                   onEditCheckpoint={canEdit && !studentView ? (cp) => setEditing(cp) : undefined} />
               </Panel>
             )}

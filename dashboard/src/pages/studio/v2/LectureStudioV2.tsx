@@ -390,7 +390,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
             aria-label={t("studio.timeline")}>
             <TimelineV2 duration={duration} current={time.current} chapters={chaptersOn ? chapters : []} checkpoints={questionsOn ? checkpoints : []}
               showChapters={chaptersOn} showQuestions={questionsOn} selectedId={selected?.id ?? null}
-              onSeek={seek} onSelectCheckpoint={studentView ? undefined : selectQuestion} />
+              onSeek={lecture.preview?.kind === "vstream" ? undefined : seek} onSelectCheckpoint={studentView ? undefined : selectQuestion} />
           </section>
         )}
       </div>

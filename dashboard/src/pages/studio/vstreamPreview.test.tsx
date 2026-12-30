@@ -62,6 +62,50 @@ describe("studio preview of a VStream lecture", () => {
     cleanup();
   });
 
+  it("carries the brand colour, and a new theme never interrupts a playing preview", async () => {
+    vi.useFakeTimers();
+    const tokens: Record<string, string> = { "--brand-primary": "#aa0000", "--ui-primary-ink": "#194e6b" };
+    const real = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const css = real(el, pseudo);
+      css.getPropertyValue = (name: string) => tokens[name] ?? "";   // jsdom hands no custom property down
+      return css;
+    });
+    try {
+      const ticket = vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1?token=a" });
+      render(
+        <div className="staff-v2" data-staff-theme="light" data-testid="scope">
+          <StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={() => {}} onControl={() => {}} />
+        </div>,
+      );
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const frame = document.querySelector("iframe")!;
+      expect(frame.src).toBe("https://player.example.test/player/v1?token=a&color=194e6b");
+      const say = (event: string, currentTime: number) => act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://player.example.test", source: frame.contentWindow,
+          data: { source: "vstream-player", version: 1, event, currentTime, duration: 900 } }));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const theme = (name: string, colour: string) => act(async () => {
+        tokens["--ui-primary-ink"] = colour;
+        screen.getByTestId("scope").setAttribute("data-staff-theme", name);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await say("play", 5);
+      await theme("dark", "#6a8c9f");
+      expect(ticket).toHaveBeenCalledTimes(1);
+      await say("pause", 9);
+      expect(frame.src).toBe("https://player.example.test/player/v1?token=a&color=6a8c9f&t=9");
+      await say("ready", 0);   // not yet moved to t: the preview still stands at 9
+      // paused: at once; a value that is not plain #rrggbb is never sent
+      await theme("light", "rgb(1, 2, 3)");
+      expect(frame.src).toBe("https://player.example.test/player/v1?token=a&t=9");
+    } finally {
+      styles.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("counts a player as running only once it speaks, not on the frame's load", async () => {
     vi.useFakeTimers();
     try {

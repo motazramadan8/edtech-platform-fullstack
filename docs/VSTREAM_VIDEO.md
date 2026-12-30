@@ -159,8 +159,9 @@ currentTime, duration, percent, paused, muted, errorCode?}`; `event` is one of `
 ended error resize`. Commands: `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`. The address takes
 `t=<seconds>`.
 The studio preview shows only VStream's own controls (the library's player settings decide them): no bar or click shield
-of ours; our timeline, chapters and questions follow the player's messages, and a preview question leaves their full
-screen. A blocked frame fires `load` too: the player counts as running only once it sends a
+of ours; our timeline only marks chapters and questions (no click to seek) and follows the player's messages, and a
+preview question leaves their full screen. The address takes `color=<rrggbb>` (the brand colour of the page and theme,
+as the student player sends it); a theme change loads the player again at the same second, never while it plays. A blocked frame fires `load` too: the player counts as running only once it sends a
 message, and none in 20 s is an error.
 
 ### Local demo player

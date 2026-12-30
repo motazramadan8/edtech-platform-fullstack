@@ -10,6 +10,14 @@ const RENEW_AT = 0.8;
 const MIN_RENEW_MS = 30_000;
 const SILENT_MS = 20_000;   // no message from the player for this long after an address: it did not start
 
+/** The brand colour on this page and theme, as their `color` parameter takes it: six hex digits (as brandColor in the
+ *  student player). */
+function brandColor(el: Element): string | null {
+  const css = getComputedStyle(el);
+  const value = (css.getPropertyValue("--ui-primary-ink") || css.getPropertyValue("--brand-primary")).trim();
+  return /^#[0-9a-f]{6}$/i.test(value) ? value.slice(1) : null;
+}
+
 export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: () => Promise<VStreamTicket>,
   report: (time: { current: number; duration: number; playing: boolean }) => void, fail: () => void) {
   let frame: HTMLIFrameElement | null = null;
@@ -17,6 +25,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   let current = 0, duration = 0, playing = false, destroyed = false, loading = false;
   let timer: number | undefined;
   let watchdog: number | undefined;
+  let color: string | null = null;
 
   const send = (command: "play" | "pause" | "seek", time?: number) =>
     frame?.contentWindow?.postMessage({ source: "vstream-host", command, ...(time === undefined ? {} : { time }) }, origin);
@@ -30,6 +39,8 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       if (destroyed) return;
       if (ticket.status !== "READY" || !ticket.embed_url) { fail(); return; }
       const url = new URL(ticket.embed_url);
+      color = brandColor(host);
+      if (color) url.searchParams.set("color", color);
       if (current > 1) url.searchParams.set("t", String(Math.floor(current)));
       origin = url.origin;
       if (!frame) {
@@ -58,15 +69,24 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     if (!d || d.source !== "vstream-player" || d.version !== 1) return;
     window.clearTimeout(watchdog);
     const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
-    current = num(d.currentTime) ?? current;
+    const time = num(d.currentTime);
+    // a reloaded player reports 0 until it has moved to `t`: that is not where the preview stands
+    if (time !== undefined && !(d.event === "ready" && time < current)) current = time;
     duration = num(d.duration) ?? duration;
     if (d.event === "ready") { if (playing) send("play"); }
     else if (d.event === "play") playing = true;
     else if (d.event === "pause" || d.event === "ended") playing = false;
     else if (d.event === "error") fail();
     report({ current, duration, playing });
+    if (d.event === "pause") recolor();
   }
 
+  // The theme changed: their player takes its colour from the address only, so it is loaded again at the same second,
+  // but never while it plays (then at the next pause).
+  const recolor = () => { if (frame && !playing && brandColor(host) !== color) void load(); };
+  const theme = new MutationObserver(recolor);
+  // the staff tokens are scoped to `.staff-v2` and its data-staff-theme, not to <html>
+  theme.observe(host.closest(".staff-v2") ?? document.documentElement, { attributes: true });
   window.addEventListener("message", onMessage);
   void load();
 
@@ -74,6 +94,6 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     play: () => send("play"),
     pause: () => send("pause"),
     seek: (s: number) => { current = Math.max(0, s); send("seek", current); report({ current, duration, playing }); },
-    destroy: () => { destroyed = true; window.clearTimeout(timer); window.clearTimeout(watchdog); window.removeEventListener("message", onMessage); frame?.remove(); },
+    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(watchdog); window.removeEventListener("message", onMessage); frame?.remove(); },
   };
 }

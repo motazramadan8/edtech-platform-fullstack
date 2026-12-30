@@ -89,11 +89,17 @@ describe("VStream shows its own controls only", () => {
     expect(bar()).toBeNull();
     expect(screen.queryByRole("button", { name: /forward/i })).toBeNull();
     expect(screen.getByTestId("studio-v2-question-track")).toBeInTheDocument();
+    h.seek.mockClear();
+    for (const id of ["studio-v2-ruler", "studio-v2-chapter-track", "studio-v2-question-track"]) fireEvent.click(screen.getByTestId(id));
+    expect(h.seek).not.toHaveBeenCalled();   // markers only: their bar is the one scrubber
   });
 
   it("keeps the bar under an uploaded or linked video", () => {
     open("v2");
     expect(bar()).toBeInTheDocument();
+    h.seek.mockClear();
+    fireEvent.click(screen.getByTestId("studio-v2-chapter-track"));
+    expect(h.seek).toHaveBeenCalled();
   });
 });
 
