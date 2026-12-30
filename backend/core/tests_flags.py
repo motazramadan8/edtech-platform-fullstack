@@ -53,7 +53,7 @@ class ConfigFileTests(SimpleTestCase):
         self.assertEqual(got_settings, {'brand_name': 'Acme', 'payment': {'instapay': 'acme@instapay'}})
 
     def test_contact_details(self):
-        given = {'phone': ' +20 101 234 5678 ', 'whatsapp': '01012345678', 'email': 'office@school.test',
+        given = {'phone': ' +20 101 234 5678 ', 'whatsapp': '+20 101 234 5678', 'email': 'office@school.test',
                  'address': 'الجيزة، مصر', 'address_en': 'Giza, Egypt'}
         got = validate({'settings': {'contact': given}})[1]['contact']
         self.assertEqual(got, {**given, 'phone': '+20 101 234 5678'})
@@ -85,6 +85,8 @@ class ConfigFileTests(SimpleTestCase):
             {'settings': {'contact': {'phone': 1}}},
             {'settings': {'contact': {'phone': 'javascript:alert(1)'}}},
             {'settings': {'contact': {'whatsapp': '123'}}},
+            {'settings': {'contact': {'whatsapp': '01012345678'}}},
+            {'settings': {'contact': {'whatsapp': '0020 101 234 5678'}}},
             {'settings': {'contact': {'email': 'a@b'}}},
             {'settings': {'contact': {'email': 'a@b.test?bcc=c@d.test'}}},
             {'settings': {'contact': {'address': '<b>x</b>'}}},

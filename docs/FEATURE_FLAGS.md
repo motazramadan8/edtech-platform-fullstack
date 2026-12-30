@@ -55,7 +55,8 @@ process with `CLIENT_CONFIG_PATH` unset uses the registry defaults. **Every new 
 
 `settings.contact` (since v1.4.3) is what the student site shows in its footer, on its legal pages and behind its support
 link. It is public. A key that is given wins over the value built into the site (`clients/<slug>/brand.ts`); an empty one
-hides that line; a key that is left out changes nothing. Numbers: digits and spaces with an optional `+`. django and worker
+hides that line; a key that is left out changes nothing. Numbers: digits and spaces with an optional `+`; `whatsapp`
+always in the international form (`+20 101 234 5678`), or its link would not open. django and worker
 read the file when their container starts. **Before going back to a release older than v1.4.3, take `contact` out:** that
 release does not know it and does not start.
 

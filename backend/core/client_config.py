@@ -34,7 +34,8 @@ _PAYMENT_KEYS = ('instapay', 'wallet', 'instructions')
 # What the student site shows as the client's contact details; public (GET /api/client-config/). A key that is given wins
 # over the value built into the site; an empty one hides that line.
 _PHONE = re.compile(r'\+?[0-9][0-9 ]{6,22}[0-9]')
-_CONTACT = {'phone': _PHONE, 'whatsapp': _PHONE, 'email': re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'),
+# wa.me opens the international number only (+20 ..., never 010 ... or 0020 ...)
+_CONTACT = {'phone': _PHONE, 'whatsapp': re.compile(r'\+[1-9][0-9 ]{6,21}[0-9]'), 'email': re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'),
             'address': re.compile(r'[^\n\r<>]{1,200}'), 'address_en': re.compile(r'[^\n\r<>]{1,200}')}
 _TOP_LEVEL = ('flags', 'settings')
 
