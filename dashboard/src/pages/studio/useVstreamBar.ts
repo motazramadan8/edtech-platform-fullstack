@@ -16,6 +16,8 @@ const CORNER = { width: 360, height: 340 };
 const STRIP = 40;
 /** a mouse that will be off the strip after this many steps like its last one counts as gone to the bar */
 const STEPS_AHEAD = 4;
+/** our button looks hovered for this long after the last move on it */
+const HOVER_MS = 1200;
 /** a mouse not heard of on the strip for this long has left it: their frame gets its moves, and nothing says so here */
 const CROSSING_MS = 150;
 
@@ -44,6 +46,9 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.("(hov
   const place = useRef("");
   const onBar = useRef(false);
   const lastOnStrip = useRef<Place & { at: number } | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const hoverEnds = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(hoverEnds.current), []);
   const running = playing && asks;
 
   const show = () => { setPhase("shown"); setMoves((n) => n + 1); };
@@ -62,8 +67,19 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.("(hov
       onMouseEnter: () => { if (running) show(); },
       onMouseLeave: () => { onBar.current = false; if (running) setPhase("hidden"); },
     },
-    /** our own button in the bar */
-    button: { onMouseMove: () => { onBar.current = true; } },
+    /** Our own button in the bar. A mouse that goes from it into their frame is never reported as gone (so no CSS
+     *  `:hover`, which would stay): the look ends by itself. */
+    hovered,
+    button: {
+      onMouseMove: () => {
+        onBar.current = true;
+        if (!asks) return;
+        setHovered(true);
+        window.clearTimeout(hoverEnds.current);
+        hoverEnds.current = window.setTimeout(() => setHovered(false), HOVER_MS);
+      },
+      onMouseLeave: () => { window.clearTimeout(hoverEnds.current); setHovered(false); },
+    },
     /** the strip around the bar and the menu's corner; null while paused, when their own buttons may lie there */
     edge: !running ? null : {
       onMouseMove: (e: OnStrip) => {

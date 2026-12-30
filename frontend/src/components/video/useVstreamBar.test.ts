@@ -108,6 +108,20 @@ describe('useVstreamBar', () => {
     expect(bar().edge).toBeNull()
   })
 
+  it('our button does not look hovered for good: a mouse that went into their frame is never reported as gone', () => {
+    const { bar } = playing()
+    act(() => bar().button.onMouseMove())
+    expect(bar().hovered).toBe(true)
+    wait(1200)
+    expect(bar().hovered).toBe(false)
+    act(() => bar().button.onMouseMove())
+    act(() => bar().button.onMouseLeave())
+    expect(bar().hovered).toBe(false)
+    const touch = playing(false)                      // a tap is reported as a mouse move too
+    act(() => touch.bar().button.onMouseMove())
+    expect(touch.bar().hovered).toBe(false)
+  })
+
   it('our own button is part of the bar', () => {
     const { bar } = playing()
     act(() => bar().button.onMouseMove())

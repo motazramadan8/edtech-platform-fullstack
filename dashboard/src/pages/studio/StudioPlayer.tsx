@@ -281,7 +281,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
               : <>
                   {/* hides their button; without an edge, so that ours stands on the bar as the settings do */}
                   <span aria-hidden="true" className={`pointer-events-none absolute -inset-x-[3px] top-[5px] hidden h-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_55%,transparent)] @min-[861px]:block ${bar.shown ? "" : "opacity-0"}`} />
-                  <span data-testid="full-icon" className={`relative grid h-6 w-6 place-items-center rounded opacity-0 transition-opacity duration-300 group-hover/full:bg-[var(--ui-primary-ink,var(--brand-primary))] group-hover/full:opacity-100 group-focus-visible/full:bg-[var(--ui-primary-ink,var(--brand-primary))] group-focus-visible/full:opacity-100 @min-[381px]:h-7 @min-[381px]:w-7 @min-[1280px]:h-8 @min-[1280px]:w-8 ${bar.shown ? "@min-[861px]:opacity-100" : ""}`}>
+                  <span data-testid="full-icon" className={`relative grid h-6 w-6 place-items-center rounded transition-opacity duration-300 group-focus-visible/full:bg-[var(--ui-primary-ink,var(--brand-primary))] group-focus-visible/full:opacity-100 @min-[381px]:h-7 @min-[381px]:w-7 @min-[1280px]:h-8 @min-[1280px]:w-8 ${bar.hovered ? "bg-[var(--ui-primary-ink,var(--brand-primary))] opacity-100" : bar.shown ? "opacity-0 @min-[861px]:opacity-100" : "opacity-0"}`}>
                     {full === "no" ? <Maximize2 size={16} strokeWidth={2.75} /> : <Minimize2 size={16} strokeWidth={2.75} />}
                   </span>
                 </>}
