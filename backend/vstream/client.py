@@ -9,6 +9,7 @@ Paths follow the OpenAPI as summarised in the design (base `https://api.v-stream
 header). Request/response field names are the design's reading of the OAS and guide: confirm each in the sandbox
 (design section 18). Single-object calls return the `data` object; `list_videos` returns `{'items': [...], 'meta': {}}`.
 """
+import functools
 import json
 import logging
 import time
@@ -135,10 +136,8 @@ class RealVStreamClient(VStreamClient):
         self._blocked_until = 0.0
         self._gate = gate   # a wait shared by every request and process of this server (factory.SharedWait)
         if http is None:   # `http` is injectable: tests pass a mocked transport and never open a socket
-            import certifi
             import urllib3
-            # the pinned certificate list, not the system's: a Python without one refuses every https host
-            http = urllib3.PoolManager(retries=False, cert_reqs='CERT_REQUIRED', ca_certs=certifi.where())
+            http = _pool()
             self._timeout = urllib3.Timeout(connect=CONNECT_TIMEOUT, read=timeout)
         else:
             self._timeout = (CONNECT_TIMEOUT, timeout)
@@ -155,7 +154,16 @@ class RealVStreamClient(VStreamClient):
     def _vid(self, video_uuid, suffix=''):
         return self._lib(f'/videos/{quote(str(video_uuid), safe="")}{suffix}')
 
-    def _call(self, op, method, path, *, query=None, body=None):
+    def _call(self, op, method, path, *, query=None, body=None, again=0):
+        """`again`: how often to repeat a call that got no answer. Only for calls that are safe to repeat."""
+        for left in range(again, -1, -1):
+            try:
+                return self._once(op, method, path, query=query, body=body)
+            except Unavailable as exc:   # Timeout too; an answer with a status is never asked for again here
+                if not left or exc.status:
+                    raise
+
+    def _once(self, op, method, path, *, query=None, body=None):
         now = self._clock()
         shared = self._gate.left() if self._gate else 0
         if shared > 0:
@@ -248,7 +256,7 @@ class RealVStreamClient(VStreamClient):
     def create_playback_token(self, video_uuid, *, viewer_id, watermark_text, allowed_domain, ttl_seconds):
         body = {'video_uuid': str(video_uuid), 'viewer_id': viewer_id, 'watermark_text': watermark_text[:190],
                 'allowed_domain': allowed_domain, 'ttl_seconds': int(ttl_seconds)}
-        return self._data(self._call('create_playback_token', 'POST', self._lib('/playback-tokens'), body=body))
+        return self._data(self._call('create_playback_token', 'POST', self._lib('/playback-tokens'), body=body, again=1))
 
     def signing_credentials(self):
         return self._data(self._call('signing_credentials', 'GET', self._lib('/signing-credentials')))
@@ -258,6 +266,16 @@ class RealVStreamClient(VStreamClient):
 
     def send_test_webhook(self):
         return self._data(self._call('send_test_webhook', 'POST', self._lib('/webhooks/test'), body={}))
+
+
+@functools.lru_cache(maxsize=1)
+def _pool():
+    """One pool per process: a client lives for one request, and a new TLS connection each time cost a student opening a
+    lecture several round trips. The pinned certificate list, not the system's: a Python without one refuses every
+    https host."""
+    import certifi
+    import urllib3
+    return urllib3.PoolManager(retries=False, cert_reqs='CERT_REQUIRED', ca_certs=certifi.where(), maxsize=8)
 
 
 def _retry_after(resp):

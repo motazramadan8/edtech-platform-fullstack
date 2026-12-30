@@ -304,6 +304,19 @@ class RealClientTests(NoSocketMixin, SimpleTestCase):
             second.get_status('v')
         self.assertEqual(len(self.http.requests), 1)
 
+    def test_a_ticket_that_got_no_answer_is_asked_for_once_more(self):
+        kw = dict(viewer_id='u', watermark_text='w', allowed_domain='x.test', ttl_seconds=60)
+        ok = _Resp(200, {'data': {'embed_url': 'https://p/'}})
+        self.assertEqual(self.make(TimeoutError(), ok).create_playback_token('v', **kw), {'embed_url': 'https://p/'})
+        with self.assertRaises(vc.Timeout):
+            self.make(TimeoutError(), TimeoutError(), ok).create_playback_token('v', **kw)
+        self.assertEqual(len(self.http.requests), 2)
+        with self.assertRaises(vc.Unavailable):          # an answer is an answer
+            self.make(_Resp(500), ok).create_playback_token('v', **kw)
+        self.assertEqual(len(self.http.requests), 1)
+        with self.assertRaises(vc.Timeout):              # other calls are never repeated
+            self.make(TimeoutError(), ok).reprocess_video('v')
+
     def test_error_mapping(self):
         cases = [(401, vc.KeyRejected), (403, vc.KeyRejected), (404, vc.NotFound), (422, vc.Rejected), (400, vc.Rejected),
                  (429, vc.RateLimited), (500, vc.Unavailable), (503, vc.Unavailable), (302, vc.VStreamError)]

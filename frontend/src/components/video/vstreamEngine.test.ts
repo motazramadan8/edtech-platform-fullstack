@@ -81,6 +81,49 @@ describe('vstreamEngine', () => {
     engine.destroy()
   })
 
+  it('gets a player that stands still going again: the same second, then a new load, once each', async () => {
+    vi.useFakeTimers()
+    const fetchTicket = vi.fn(async () => ticket('a'))
+    const { frame, say, engine, emit } = await start(fetchTicket)
+    const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
+    const commands = () => sent.mock.calls.map(([m]) => (m as { command: string }).command)
+    say(player({ event: 'timeupdate', currentTime: 12 }))
+    say(player({ event: 'pause', currentTime: 12 })) // a question came up
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(commands()).toEqual([]) // paused is not stuck
+    engine.play()
+    say(player({ event: 'play', currentTime: 12 }))
+    await vi.advanceTimersByTimeAsync(4_900)
+    expect(commands()).toEqual(['play'])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(commands()).toEqual(['play', 'seek', 'play'])
+    expect(fetchTicket).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(2)
+    expect(frame().src).toContain('t=12')
+    say(player({ event: 'ready', currentTime: 0 }))
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(2) // never a loop
+    expect(emit).not.toHaveBeenCalledWith({ error: 'playback' })
+    say(player({ event: 'timeupdate', currentTime: 13 })) // it moved: the next stall is helped again
+    const again = vi.spyOn(frame().contentWindow!, 'postMessage') // the new load has a new window
+    await vi.advanceTimersByTimeAsync(5_100)
+    expect(again.mock.calls.map(([m]) => (m as { command: string }).command)).toEqual(['seek', 'play'])
+    engine.destroy()
+  })
+
+  it('leaves a video alone that plays', async () => {
+    vi.useFakeTimers()
+    const { frame, say, engine } = await start(async () => ticket('a'))
+    const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
+    say(player({ event: 'play', currentTime: 0 }))
+    for (let s = 1; s < 30; s++) { say(player({ event: 'timeupdate', currentTime: s })); await vi.advanceTimersByTimeAsync(1_000) }
+    say(player({ event: 'ended', currentTime: 30 }))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sent).not.toHaveBeenCalled()
+    engine.destroy()
+  })
+
   it('says so while the video is not ready', async () => {
     vi.useFakeTimers()
     const { emit, host } = await start(async () => ({ status: 'PROCESSING' }))
