@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
    every fullscreen path uses. Without `raisedWatermark` the player is exactly the current one; with it (ui_v2) the
    layer's z-index is above the controls bar and the error overlay, and the wrapper isolates its stacking. */
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }))
+const lang = vi.hoisted(() => ({ prefix: '' }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => lang.prefix + k }) }))
 // jsdom has no media pipeline: the engine's destroy() calls load()
 Object.defineProperty(HTMLMediaElement.prototype, 'load', { configurable: true, value: () => {} })
 
@@ -84,5 +85,36 @@ describe('ProtectedPlayer: VStream', () => {
       expect(container.querySelector('iframe')!.allow.includes('fullscreen')).toBe(!ours)
       unmount()
     }
+  })
+})
+
+describe('ProtectedPlayer: a language switch', () => {
+  afterEach(() => { lang.prefix = ''; vi.restoreAllMocks() })
+
+  it('never starts the player anew', async () => {
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load') // what destroying the engine calls
+    const { rerender, unmount } = render(<ProtectedPlayer video={video} watermark="x" />)
+    const before = load.mock.calls.length
+    lang.prefix = 'en:'
+    rerender(<ProtectedPlayer video={video} watermark="x" />)
+    expect(load).toHaveBeenCalledTimes(before)
+    unmount()
+    expect(load.mock.calls.length).toBeGreaterThan(before)
+  })
+
+  it('keeps the VStream frame and names it in the new language', async () => {
+    const ask = vi.fn(async () => ({ status: 'READY', embed_url: 'https://player.test/p?token=a' }))
+    const view = () => (
+      <VStreamTicketContext.Provider value={ask}>
+        <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="x" />
+      </VStreamTicketContext.Provider>)
+    const { container, rerender } = render(view())
+    await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull())
+    const frame = container.querySelector('iframe')!
+    lang.prefix = 'en:'
+    rerender(view())
+    expect(container.querySelector('iframe')).toBe(frame)
+    expect(frame.title).toBe('en:player.frameTitle')
+    expect(ask).toHaveBeenCalledTimes(1)
   })
 })

@@ -4,6 +4,7 @@ from unittest import mock
 from django.conf import settings
 from django.core.management import call_command
 from django.test import override_settings
+from django.utils import timezone
 
 from core.testing import BaseAPITest, Factory
 from courses.models import Lecture
@@ -36,14 +37,17 @@ class StaffPreviewTests(BaseAPITest):
         self.url = f'/api/vstream/lectures/{self.lecture.pk}/playback/'
         self.staff = Factory.staff(superuser=True)
 
-    def test_staff_get_a_token_with_no_name_or_phone(self):
+    def test_staff_get_a_short_token_with_their_own_watermark(self):
         with features(*ON):
             r = self.auth(self.staff).get(self.url)
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r['Cache-Control'], 'no-store, private')
         call = self.fake.playback_calls[0]
-        self.assertEqual((call['viewer_id'], call['watermark_text'], call['allowed_domain']),
-                         (f'lms-staff{self.staff.pk}', '', 'dashboard.school.test:8443'))
+        self.assertEqual((call['viewer_id'], call['allowed_domain']),
+                         (f'lms-staff{self.staff.pk}', 'dashboard.school.test:8443'))
+        for part in (self.staff.full_name, self.staff.phone_number, timezone.localdate().strftime('%d/%m/%Y')):
+            self.assertIn(part, call['watermark_text'])
+        self.assertIs(r.data['watermarked'], True)
         self.assertEqual(call['ttl_seconds'], 600)   # short, although the video is longer
         self.assertEqual(VStreamPlaybackGrant.objects.get().user_ref, self.staff.pk)
 
