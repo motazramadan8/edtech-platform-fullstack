@@ -83,8 +83,9 @@ fi
 
 # ── live: only without demo data. purge-demo.sh's own dry run answers (it changes nothing), so a purge that was skipped
 #    or did not finish cannot go Live, also when the caller forgot it. It takes the two locks below itself: hence before.
+#    Its installed path, not "next to $0": sudo runs a script pinned by sha256 as /dev/fd/N.
 left=$(printf '{"schema":"edtech-purge-demo/1","request_id":"%s","client":"%s"}\n' "$REQ" "$CLIENT" \
-  | EDTECH_DEPLOY_CONF=$CONF bash "$(dirname "$0")/purge-demo.sh" dry-run 2> /dev/null | tail -n 1)
+  | EDTECH_DEPLOY_CONF=$CONF bash /usr/local/lib/edtech/purge-demo.sh dry-run 2> /dev/null | tail -n 1)
 case $left in
   '{"step":"purge_demo","mode":"dry-run","status":"nothing",'*) ;;
   *'"status":"refused",'*'"reason":"busy",'*) answer refused "" busy 3 ;;

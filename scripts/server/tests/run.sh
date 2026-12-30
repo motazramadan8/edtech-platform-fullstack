@@ -576,6 +576,11 @@ rc=$(deploy_rc rerun "deploy v1.0.1")
 [ "$rc" = 0 ] && grep -q '"status":"unchanged"' "$WORK/rerun.jsonl" && ! grep -q '"step":"backup"' "$WORK/rerun.jsonl" \
   && pass "re-run of the running version: exit 0, unchanged, no backup, no token needed" || fail "re-run (rc=$rc)"
 
+say "set-stage live over SSH against the running app: its real purge command answers (no demo data here)"
+sx "cp -a /etc/edtech/deploy.conf /tmp/ss.conf && sed -i '/^EDTECH_STAGE=/d' /etc/edtech/deploy.conf && echo EDTECH_STAGE=uat >> /etc/edtech/deploy.conf"
+ss_run "$C" live; [ "$ss" = "0 set live None" ] && sx "grep -qx EDTECH_STAGE=live /etc/edtech/deploy.conf" && pass "set-stage live with the running app: set" || fail "set-stage live with the running app ($ss)"
+sx "cp -a /tmp/ss.conf /etc/edtech/deploy.conf && rm /tmp/ss.conf"
+
 say "deploy v1.0.2: health fails after the switch -> automatic rollback to v1.0.1"
 rc=$(deploy_rc broken "deploy v1.0.2" token)
 [ "$rc" = 20 ] && grep -q '"status":"rolled_back"' "$WORK/broken.jsonl" && pass "failed health: exit 20, rolled back" || fail "failed health (rc=$rc)"

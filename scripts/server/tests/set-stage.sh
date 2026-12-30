@@ -20,7 +20,7 @@ S=/repo/scripts/server/set-stage.sh; CONF=/etc/edtech/deploy.conf; FAILS=0
 is() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1: got [$2], want [$3]"; FAILS=$((FAILS + 1)); fi; }
 yes() { local name=$1; shift; if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; FAILS=$((FAILS + 1)); fi; }
 REQ=00000000-0000-4000-8000-0000000000aa
-mkdir -p /etc/edtech /opt/app
+mkdir -p /etc/edtech /opt/app /usr/local/lib/edtech; ln -s /repo/scripts/server/purge-demo.sh /usr/local/lib/edtech/purge-demo.sh
 # Fake docker: only `purge_uat_demo --json` is ever asked, never with --apply. /tmp/demo: nothing | planned | refused:<reason> |
 # failed | junk | down | missing.
 cat > /usr/bin/docker <<'EOF'
@@ -48,7 +48,8 @@ reset() {  # reset [the EDTECH_STAGE line(s), or nothing]
 }
 req() { printf '{"schema":"edtech-set-stage/1","request_id":"%s","client":"%s"}\n' "$REQ" "${1:-demo-client}"; }
 # run <mode> [client] : OUT = the whole output, RC
-run() { OUT=$(req "${2:-demo-client}" | bash $S "$1" 2>/tmp/err); RC=$?; }
+# as sudo runs a script pinned by sha256: $0 is /dev/fd/N, not the script's own path
+run() { OUT=$(req "${2:-demo-client}" | bash /dev/fd/7 "$1" 2>/tmp/err 7< $S); RC=$?; }
 line() { printf '{"step":"set_stage","status":"%s","request_id":%s,"stage":%s,"reason":%s,"exit_code":%s}' "$1" "${5-\"$REQ\"}" "$2" "$3" "$4"; }
 untouched() { [ "$(stat -c '%i %y' $CONF)" = "$ID" ] && cmp -s /tmp/before $CONF && [ "$(ls -A /etc/edtech)" = deploy.conf ]; }
 # answers <name> <mode> <status> <stage> <reason> <exit> : the exact line, exit code, nothing on stderr, nothing changed
