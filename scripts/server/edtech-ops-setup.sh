@@ -26,6 +26,8 @@
 #                    data purge before Go-Live, docs/EDTECH_OPS.md "Demo purge")
 #   /usr/local/lib/edtech/features-trust-reset.sh root:root 0700  (copied from this folder; the P-ROT break-glass:
 #                    ROOT SHELL ONLY, never in sudoers, never reachable through the dispatcher)
+#   /usr/local/lib/edtech/video-install.sh        root:root 0700  (copied from this folder; a person sets the VStream
+#                    values, docs/VSTREAM_VIDEO.md: ROOT SHELL ONLY, never in sudoers, never through the dispatcher)
 #   /etc/edtech/features                          root:root 0755  the signed flags folder (mounted read-only into
 #                    django and worker); created when missing, never emptied
 #   /var/lib/edtech/features/floor                root:root 0600  written ONCE, by `features-install.sh --init-floor`,
@@ -78,6 +80,7 @@ FEATURES_INSTALL=$LIB/features-install.sh
 PANEL_ENDPOINTS=$LIB/panel-endpoints.sh
 PURGE_DEMO=$LIB/purge-demo.sh
 TRUST_RESET=$LIB/features-trust-reset.sh
+VIDEO_INSTALL=$LIB/video-install.sh
 HOME_DIR=/var/lib/edtech-ops
 SUDOERS=/etc/sudoers.d/60-edtech-ops
 SSHD_DROPIN=/etc/ssh/sshd_config.d/60-edtech-ops.conf
@@ -146,7 +149,8 @@ die() { echo "edtech-ops-setup: $*" >&2; REASON=$*; exit 1; }
 for tool in sshd sudo visudo ssh-keygen flock docker logger base64 getent groupadd; do command -v "$tool" > /dev/null || die "missing $tool"; done
 [ -f "$SRC/deploy.sh" ] && [ -f "$SRC/edtech-ops-dispatch" ] && [ -f "$SRC/report-token-install.sh" ] \
   && [ -f "$SRC/features-install.sh" ] && [ -f "$SRC/features-trust-reset.sh" ] && [ -f "$SRC/panel-endpoints.sh" ] && [ -f "$SRC/purge-demo.sh" ] \
-  || die "deploy.sh, edtech-ops-dispatch, report-token-install.sh, features-install.sh, features-trust-reset.sh, panel-endpoints.sh and purge-demo.sh must be next to this script"
+  && [ -f "$SRC/video-install.sh" ] \
+  || die "deploy.sh, edtech-ops-dispatch, report-token-install.sh, features-install.sh, features-trust-reset.sh, panel-endpoints.sh, purge-demo.sh and video-install.sh must be next to this script"
 
 put() {  # put <dest> <mode> <owner:group> : stdin -> dest, only when the content or mode differs
   local dest=$1 mode=$2 owner=$3 tmp
@@ -169,6 +173,7 @@ put "$FEATURES_INSTALL" 0755 root:root < "$SRC/features-install.sh"
 put "$PANEL_ENDPOINTS" 0755 root:root < "$SRC/panel-endpoints.sh"
 put "$PURGE_DEMO" 0755 root:root < "$SRC/purge-demo.sh"
 put "$TRUST_RESET" 0700 root:root < "$SRC/features-trust-reset.sh"   # break-glass: root only, not in sudoers
+put "$VIDEO_INSTALL" 0700 root:root < "$SRC/video-install.sh"   # typed by a person: root only, not in sudoers
 [ -d /etc/edtech/features ] || { install -d -o root -g root -m 0755 /etc/edtech/features; changed+=("/etc/edtech/features"); }
 # deploy.conf: setup owns APP_DIR and BACKUP_DIR (its arguments) and only fills HEALTH_TIMEOUT; every other line is
 # kept as it is (REPORTING_AGENT belongs to observability-setup.sh). docs/SERVER_CONTRACT.md §4.3 has the rules.
@@ -310,7 +315,8 @@ put "$HOME_DIR/.ssh/authorized_keys" 0644 root:root < <(printf '%s %s\n' "$opts"
 
 # 4. sudoers: exactly deploy.sh, the two installers, panel-endpoints.sh and purge-demo.sh, each pinned by digest, no password, no other command.
 #    features-install.sh: no argument (features install) or exactly `rotate` (features rotate); never
-#    --init-floor or `rotate --without-paired-file` (root shell only). features-trust-reset.sh is never listed.
+#    --init-floor or `rotate --without-paired-file` (root shell only). features-trust-reset.sh and
+#    video-install.sh are never listed.
 #    panel-endpoints.sh: exactly `show` or `set` (the values come on stdin).
 #    purge-demo.sh: exactly `dry-run` or `apply` (the request comes on stdin).
 digest=$(sha256sum "$DEPLOY" | cut -d' ' -f1)

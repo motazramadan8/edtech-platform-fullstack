@@ -18,20 +18,20 @@ Status: PR-V1 (catalog, config, module row) and PR-V3 (tables, webhook, reconcil
 The FEATURE says whether a client may use VStream; the CONFIG says whether this server has library credentials.
 Feature ON but config incomplete: the endpoints answer 503 `{code: 'not_configured'}`. Feature OFF: 404.
 
-## Environment (server `backend/.env`, all EMPTY by default, never in git or chat)
+## Environment (server `backend/.env.prod`, all EMPTY by default, never in git or chat)
 
 | Name | Meaning |
 | --- | --- |
 | `VSTREAM_API_KEY` | library-scoped key (scopes videos:read, videos:write, playback:sign, analytics:read) |
 | `VSTREAM_LIBRARY_UUID` | the client's library |
-| `VSTREAM_SIGNING_KEY_ID` | signing key id (playback tokens) |
-| `VSTREAM_SIGNING_SECRET` | signing secret (playback tokens) |
+| `VSTREAM_SIGNING_KEY_ID` | optional: signing key id. Nothing reads it today (playback tokens are asked for with the API key) |
+| `VSTREAM_SIGNING_SECRET` | optional: signing secret, the same |
 | `VSTREAM_WEBHOOK_SECRET` | `whsec_*` of the library (webhook verification) |
 | `VSTREAM_API_BASE` | optional API base override |
 | `VSTREAM_ALLOWED_DOMAIN` | the student web host playback tokens are tied to |
 | `VSTREAM_STAFF_DOMAIN` | the dashboard host (with its port when not 80/443), for the studio preview |
 
-`vstream.factory.get_client()` returns `None` unless the first five are all set (and the Real client, from PR-V2's `vstream/client.py`, when they are; until V2 merges it returns `None` always). `VSTREAM_MODE=demo` selects the Demo client, honoured only with DEBUG on and no `DEPLOY_CLIENT_SLUG`; empty by default. Secrets are never logged or
+`vstream.factory.get_client()` returns `None` unless the API key, the library and the webhook secret are all set (and the Real client, from PR-V2's `vstream/client.py`, when they are; until V2 merges it returns `None` always). `VSTREAM_MODE=demo` selects the Demo client, honoured only with DEBUG on and no `DEPLOY_CLIENT_SLUG`; empty by default. Secrets are never logged or
 serialised; the client object hides them from `repr`.
 
 ## Provisioning (one library per client)
@@ -39,9 +39,54 @@ serialised; the client object hides them from `repr`.
 1. The owner creates the library and its scoped key in the VStream dashboard (library settings: signed URLs on,
    allowed domain, webhook URL `https://<client-api-host>/api/vstream/webhook/`, events video.ready/failed/uploaded/
    deleted). Basic DRM (`aes128_signed`) by default.
-2. With that key, read `GET /libraries/{lib}/signing-credentials` once: signing key id, signing secret, webhook secret.
-3. The owner types the values into that client's server `.env` (rotation yearly, by the owner).
+2. With that key, read `GET /libraries/{lib}/signing-credentials` once: the webhook secret (the signing key id and
+   secret in the same answer are optional).
+3. The owner sets the values on that client's server with one command, below (rotation yearly, by the owner).
 4. The control plane signs `vstream_video` for that client.
+
+### Setting the values on a server
+
+One command, typed by a person at a terminal of the client's server, as root:
+
+```bash
+sudo bash /usr/local/lib/edtech/video-install.sh \
+  --library <library uuid> --site <domain>,www.<domain> --staff dashboard.<domain>
+```
+
+It asks two questions, with hidden input: the **API key**, then the **webhook secret**. Paste the value and press
+Enter; Enter alone keeps the value already set. (`--signing` also asks for the optional signing key id and secret.)
+Hosts are `host[:port]` without `https://`. Nothing typed is printed, logged or passed to another program.
+
+It writes only the seven `VSTREAM_*` lines above (not `VSTREAM_API_BASE`) of `backend/.env.prod`, then recreates
+`django` and `worker` on the same images and waits until the stack is healthy: the API is away for about a minute, so
+choose a quiet moment. If it does not become healthy, the old lines are put back by themselves. The same values again
+change and restart nothing.
+
+The last line is one JSON line. **`ready: true`** means that the API key, the library, the webhook secret and the
+student site are all set, so the server can talk to VStream; it does not prove that VStream accepts them (the first
+upload does). `warning: "staff_domain_missing"` means the studio preview will not play. Two things stay separate: the
+signed feature (step 4) and the Content-Security-Policy slots, which the command reminds you of when they are empty.
+
+`sudo bash /usr/local/lib/edtech/video-install.sh --status` prints the same line, and asks and changes nothing.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | `updated`, `unchanged`, or `ok` (`--status`) |
+| 2 | a bad argument or answer, or no terminal (over ssh use `ssh -t`): nothing changed |
+| 3 | a deploy is running: try again afterwards |
+| 4 | not root, a configuration problem, or a stack that was not healthy before: nothing changed |
+| 5 | the file could not be written: nothing changed |
+| 6 | another library is already set: nothing changed. `--replace-library` changes it on purpose, and then both new secrets must be typed |
+| 20 | not healthy with the new values: the old ones are back and healthy |
+| 21 | not healthy after going back either: a person looks at `docker compose logs django` |
+| 130 | Ctrl-C at a question: nothing changed |
+
+**Going back.** To stop using VStream, turn the signed feature off for that client: every VStream route answers 404 and
+the values can stay. To return to earlier values, run the command again with them (`--replace-library` for an earlier
+library); the script keeps no copy of old secrets, so they come from the owner's password store.
+
+The command needs a release in which the signing pair is optional (the one that ships this script), and
+`edtech-ops-setup.sh` of that release run once on the server to install it.
 
 ## Tables, webhook, reconcile (PR-V3)
 

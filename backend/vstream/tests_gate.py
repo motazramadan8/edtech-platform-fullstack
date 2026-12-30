@@ -35,6 +35,12 @@ class CatalogAndConfigTests(SimpleTestCase):
             with self.subTest(key), override_settings(VSTREAM={**FULL, key: ''}):
                 self.assertIsNone(client.get_client())
 
+    def test_the_signing_pair_is_optional(self):
+        self.assertEqual(client.REQUIRED, ('API_KEY', 'LIBRARY_UUID', 'WEBHOOK_SECRET'))
+        with override_settings(VSTREAM={**FULL, 'SIGNING_KEY_ID': '', 'SIGNING_SECRET': ''}):
+            self.assertTrue(client.is_configured())
+            self.assertIsNotNone(client.get_client())
+
     def test_full_config_never_prints_a_secret(self):
         with override_settings(VSTREAM=FULL):
             self.assertTrue(client.is_configured())
