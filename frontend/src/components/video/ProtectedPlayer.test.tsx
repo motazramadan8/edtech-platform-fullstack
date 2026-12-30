@@ -44,6 +44,31 @@ describe('ProtectedPlayer watermark layer', () => {
   })
 })
 
+describe('ProtectedPlayer: VStream', () => {
+  it('draws our watermark until VStream confirmed its own, and whenever it does not', async () => {
+    for (const [answer, ours] of [[true, false], [false, true], [undefined, true]] as const) {
+      const { container, unmount } = render(
+        <VStreamTicketContext.Provider value={async () => ({ status: 'READY', embed_url: 'https://player.test/p?token=a', watermarked: answer })}>
+          <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" />
+        </VStreamTicketContext.Provider>)
+      expect(container.textContent).toContain('01000000001') // before the answer
+      await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull())
+      expect(container.textContent!.includes('01000000001')).toBe(ours)
+      expect(container.querySelector('iframe')!.allow.includes('fullscreen')).toBe(!ours)
+      unmount()
+    }
+  })
+
+  it('shows no control its player cannot follow', () => {
+    const { queryByLabelText, queryAllByLabelText } = render(
+      <VStreamTicketContext.Provider value={async () => ({ status: 'PROCESSING' })}>
+        <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" />
+      </VStreamTicketContext.Provider>)
+    for (const name of ['player.mute', 'player.volume', 'player.settings']) expect(queryByLabelText(name)).toBeNull()
+    expect(queryAllByLabelText('player.play').length).toBeGreaterThan(0)
+  })
+})
+
 describe('ProtectedPlayer: a language switch', () => {
   afterEach(() => { lang.prefix = ''; vi.restoreAllMocks() })
 

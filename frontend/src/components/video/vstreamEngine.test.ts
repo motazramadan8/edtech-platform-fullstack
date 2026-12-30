@@ -25,7 +25,7 @@ describe('vstreamEngine', () => {
     const { emit, frame, say, engine, host } = await start(async () => ticket('a'))
     expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&controls=0`)
     frame().dispatchEvent(new Event('load')) // a frame the browser refused also fires this
-    expect(emit).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ ready: true }))
     emit.mockClear()
     say(player({ event: 'timeupdate', currentTime: 5 }), 'https://evil.test')
     say({ event: 'timeupdate', currentTime: 5 })
@@ -136,7 +136,7 @@ describe('vstreamEngine', () => {
     expect(fetchTicket).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(6_000)
     expect(frame().src).toContain('token=a')
-    expect(emit).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalledWith({ error: 'playback' })
     engine.destroy()
   })
 

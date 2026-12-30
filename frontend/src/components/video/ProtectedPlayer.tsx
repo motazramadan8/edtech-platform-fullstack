@@ -267,7 +267,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {/* click shield over embeds (no access to YouTube/Vimeo UI) and play/pause on click */}
       {kind !== 'html5' && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
 
-      {raisedWatermark
+      {/* a VStream lecture carries VStream's own watermark (name, phone, date from the signed token) once
+          its answer confirmed the text; until then, and whenever it does not, ours is drawn */}
+      {kind === 'vstream' && state.watermarked ? null : raisedWatermark
         ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
         : <MovingWatermark text={watermark} onTamper={onTamper} />}
 

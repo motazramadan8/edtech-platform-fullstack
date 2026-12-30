@@ -383,7 +383,8 @@ class FakeVStreamClient(VStreamClient):
         self.playback_calls = [*getattr(self, 'playback_calls', []), {
             'video_uuid': str(video_uuid), 'viewer_id': viewer_id, 'watermark_text': watermark_text,
             'allowed_domain': allowed_domain, 'ttl_seconds': ttl_seconds}]
-        return {'embed_url': f'https://player.example.test/player/{video_uuid}?token=vst.fake', 'token': 'vst.fake'}
+        return {'embed_url': f'https://player.example.test/player/{video_uuid}?token=vst.fake', 'token': 'vst.fake',
+                'claims': {'wmk': watermark_text}}
 
     def analytics(self):
         self._enter('analytics')

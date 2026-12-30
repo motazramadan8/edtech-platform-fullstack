@@ -12,7 +12,6 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
-from accounts.access import is_content_staff
 from core.feature_entitlements import requires_feature
 from core.feature_flags import is_enabled
 from courses.models import Lecture
@@ -47,6 +46,14 @@ def _access_seconds_left(user, course):
     return int((max(ends) - timezone.now()).total_seconds())
 
 
+
+def _watermark_accepted(ticket, text):
+    """True only when VStream's answer carries exactly this viewer's text in the token its player draws from (claim
+    `wmk`). Anything else and the page draws our own watermark: a video never plays without one."""
+    claims = ticket.get('claims')
+    return bool(text) and isinstance(claims, dict) and claims.get('wmk') == text
+
+
 class TicketThrottle(UserRateThrottle):
     """Per viewer. Opening a lecture asks once and the player renews rarely; nobody may use up the server's key."""
     scope = 'vstream_ticket'
@@ -75,7 +82,9 @@ class PlaybackView(_CourseContentMixin, APIView):
         if library and video.library_uuid != library and str(cfg.get('LIBRARY_UUID') or '') == library:
             raise NotFound   # a video of another library cannot be played with this server's key
         user = request.user
-        watermark = ' '.join(p for p in (user.full_name.strip(), user.phone_number) if p)
+        # drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)
+        name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
+        watermark = ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
         try:
             ttl = signing.effective_ttl(signing.MAX_TTL_SECONDS, _access_seconds_left(user, course))
         except signing.AccessEnded:
@@ -84,7 +93,7 @@ class PlaybackView(_CourseContentMixin, APIView):
         try:
             ticket = client.create_playback_token(
                 video.uuid, viewer_id=f'lms-u{user.pk}', allowed_domain=domain, ttl_seconds=ttl,
-                watermark_text='' if is_content_staff(user) else watermark)
+                watermark_text=watermark)
         except VStreamError as exc:
             return _unavailable(exc)
         embed = ticket.get('embed_url') if isinstance(ticket, dict) else None
@@ -96,7 +105,8 @@ class PlaybackView(_CourseContentMixin, APIView):
         expires = issued + datetime.timedelta(seconds=ttl)
         VStreamPlaybackGrant.objects.create(user=user, lecture=lecture, user_ref=user.pk, lecture_ref=lecture.pk,
                                             video_uuid=video.uuid, issued_at=issued, expires_at=expires)
-        return self._answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed})
+        return self._answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed,
+                             'watermarked': _watermark_accepted(ticket, watermark)})
 
     @staticmethod
     def _answer(body):
