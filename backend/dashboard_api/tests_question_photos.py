@@ -5,6 +5,7 @@ from core.testing import BaseAPITest, Factory, image_upload, pdf_upload
 from interactive.models import LectureCheckpoint
 from interactive.services import student_question_payload
 from interactive.studio_views import staff_checkpoint_payload
+from interactive.testing import ALL, features
 
 BANK = '/api/dashboard/library/questions/'
 
@@ -57,3 +58,16 @@ class QuestionPhotoTests(BaseAPITest):
         cp = LectureCheckpoint.objects.get(pk=cp.pk)
         self.assertTrue(staff_checkpoint_payload(cp)['question']['image_url'])
         self.assertTrue(student_question_payload(cp.question, None)['image'])
+
+    def test_studio_answers_with_an_absolute_photo_address(self):
+        """The dashboard is another origin than the API, so a path alone would be a broken picture."""
+        lecture = Factory.lecture(duration_seconds=600)
+        self.client.patch(self.url, {'image': image_upload()}, format='multipart')
+        url = f'/api/dashboard/studio/lectures/{lecture.pk}/checkpoints/'
+        with features(*ALL):
+            made = self.client.post(url, {'at_seconds': 10, 'question': self.q.pk, 'on_wrong': 'retry'}, format='json')
+            self.assertEqual(made.status_code, 201, made.content)
+            edited = self.client.patch(f"{url}{made.data['id']}/", {'at_seconds': 20}, format='json')
+            listed = self.client.get(url)
+        for data in (made.data, edited.data, listed.data[0]):
+            self.assertTrue(data['question']['image_url'].startswith('http://testserver/api/media/f/'), data)

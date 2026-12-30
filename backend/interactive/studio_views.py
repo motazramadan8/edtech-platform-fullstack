@@ -247,13 +247,14 @@ class StudioChaptersView(_Studio):
         return Response(services.chapter_payload(lecture))
 
 
-def staff_checkpoint_payload(cp, attempts=0):
+def staff_checkpoint_payload(cp, attempts=0, *, request=None):
     q = cp.question
     return {'id': cp.id, 'at_seconds': cp.at_seconds, 'on_wrong': cp.on_wrong, 'is_active': cp.is_active,
             'past_end': past_end(cp.at_seconds, services.lecture_duration(cp.lecture)),
             'feedback_correct': cp.feedback_correct, 'feedback_wrong': cp.feedback_wrong, 'attempts': attempts,
             'question': {'id': q.id, 'question_type': normalize_question_type(q.question_type), 'text': q.text,
-                         'image_url': signed_url(q.image, None),
+                         # Absolute: the dashboard is another origin and uses it as an <img src>.
+                         'image_url': signed_url(q.image, request),
                          'max_selections': q.max_selections,
                          'choices': [{'id': c.id, 'text': c.text, 'order': c.order, 'is_correct': c.is_correct}
                                      for c in q.choices.all()]}}
@@ -295,7 +296,7 @@ class StudioCheckpointsView(_Studio):
         for cp_id in LectureCheckpoint.objects.filter(lecture=lecture).values_list('attempts__checkpoint_id', flat=True):
             if cp_id:
                 counts[cp_id] = counts.get(cp_id, 0) + 1
-        return Response([staff_checkpoint_payload(cp, counts.get(cp.id, 0)) for cp in cps])
+        return Response([staff_checkpoint_payload(cp, counts.get(cp.id, 0), request=request) for cp in cps])
 
     def post(self, request, pk):
         lecture = self.lecture(edit=True)
@@ -304,7 +305,7 @@ class StudioCheckpointsView(_Studio):
         services.validate_checkpoint(lecture=lecture, at_seconds=fields['at_seconds'], question=fields['question'],
                                      on_wrong=fields['on_wrong'])
         cp = LectureCheckpoint.objects.create(lecture=lecture, created_by=request.user, **fields)
-        return Response(staff_checkpoint_payload(cp), status=status.HTTP_201_CREATED)
+        return Response(staff_checkpoint_payload(cp, request=request), status=status.HTTP_201_CREATED)
 
 
 class StudioCheckpointDetailView(_Studio):
@@ -341,7 +342,7 @@ class StudioCheckpointDetailView(_Studio):
             setattr(checkpoint, k, v)
         checkpoint.save(update_fields=[*fields, 'updated_at'])   # only what this request changed
         checkpoint.refresh_from_db()
-        return Response(staff_checkpoint_payload(checkpoint, checkpoint.attempts.count()))
+        return Response(staff_checkpoint_payload(checkpoint, checkpoint.attempts.count(), request=request))
 
     @transaction.atomic
     def delete(self, request, pk, cp):
