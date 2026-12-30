@@ -67,7 +67,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       if (!frame) {
         frame = document.createElement("iframe");
         frame.title = title;
-        frame.allow = "autoplay; fullscreen; encrypted-media";
+        frame.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture 'none'";   // as for students
         frame.referrerPolicy = "strict-origin-when-cross-origin";
         Object.assign(frame.style, { position: "absolute", inset: "0", width: "100%", height: "100%", border: "0", pointerEvents: "auto" });   // their controls are the only ones
         host.replaceChildren(frame);
@@ -101,7 +101,10 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     // a reloaded player reports 0 until it has moved to `t`: that is not where the preview stands
     if (time !== undefined && !(d.event === "ready" && time < current)) current = time;
     duration = num(d.duration) ?? duration;
-    if (d.event === "ready") { if (playing) send("play"); }
+    if (d.event === "ready") {
+      if (playing) send("play");
+      else if (current === 0) send("seek", 0);   // until something moves, their bar shows the length where the time belongs
+    }
     else if (d.event === "play") playing = true;
     else if (d.event === "pause" || d.event === "ended") playing = false;
     else if (d.event === "error") fail();

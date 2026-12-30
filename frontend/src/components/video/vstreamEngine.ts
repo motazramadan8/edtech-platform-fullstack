@@ -99,6 +99,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       // no picture-in-picture: its window shows the bare video, without the watermark drawn over it. Not confirmed: ours
       // is drawn over the frame, and the frame alone in full screen would leave it behind.
       frame.allow = `autoplay; encrypted-media; picture-in-picture 'none'${ticket.watermarked ? '; fullscreen' : ''}`
+      if (!ticket.watermarked && document.fullscreenElement === frame) void document.exitFullscreen().catch(() => {})
       emit({ watermarked: ticket.watermarked === true })
       frame.src = url.toString()
       window.clearTimeout(silent)
@@ -142,7 +143,10 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     if (moved) patch.current = time
     if (duration) patch.duration = duration
     if (typeof d.muted === 'boolean') patch.muted = d.muted
-    if (d.event === 'ready') { if (playing) send('play') }
+    if (d.event === 'ready') {
+      if (playing) send('play')
+      else if (current === 0) send('seek', 0) // until something moves, their bar shows the length where the time belongs
+    }
     else if (d.event === 'play') { patch.playing = playing = true; watch() }
     else if (d.event === 'pause' || d.event === 'ended') { patch.playing = playing = false; stalled = 0; window.clearTimeout(stall) }
     else if (d.event === 'timeupdate' && playing) retried = false
