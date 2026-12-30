@@ -18,6 +18,19 @@ import { LanguageToggle } from './LanguageToggle'
 vi.mock('@/components/dashboard/DashboardLayout', () => ({ DashboardLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }))
 vi.mock('@/lib/authSession', async (original) => ({ ...(await original<object>()), hasSession: () => true }))
 
+// The YouTube player is a stand-in that counts: a player rebuilt inside the same box must not pass.
+const youtube = vi.hoisted(() => ({ made: 0, destroyed: 0 }))
+vi.mock('@/components/video/engines', async (original) => ({
+  ...(await original<object>()),
+  youtubeEngine: (host: HTMLElement) => {
+    youtube.made += 1
+    const frame = host.appendChild(document.createElement('iframe'))
+    const nothing = () => {}
+    return { play: nothing, pause: nothing, seek: nothing, setVolume: nothing, setMuted: nothing, setRate: nothing, setLevel: nothing,
+      destroy: () => { youtube.destroyed += 1; frame.remove() } }
+  },
+}))
+
 let asked: string[] = []
 let revoked = false
 let failing: number | null = null   // the status every repeated request gets (0: no network)
@@ -59,6 +72,7 @@ describe('a language switch on the lecture page', () => {
       vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
       const load = vi.mocked(HTMLMediaElement.prototype.load)
       server(sources[source], ['vstream_video', 'lecture_chapters'])
+      Object.assign(youtube, { made: 0, destroyed: 0 })
       await i18n.changeLanguage('ar')
       const { container } = render(
         <Provider store={store}>
@@ -71,7 +85,7 @@ describe('a language switch on the lecture page', () => {
         </Provider>,
       )
       await screen.findByRole('heading', { level: 1, name: 'Lecture ar' })
-      const player = () => container.querySelector(source === 'VSTREAM' ? 'iframe' : source === 'UPLOAD' ? 'video' : '[data-player], .aspect-video')
+      const player = () => container.querySelector(source === 'UPLOAD' ? 'video' : 'iframe')
       await waitFor(() => expect(player()).not.toBeNull())
       const before = player()
       const src = before!.getAttribute('src')
@@ -83,6 +97,7 @@ describe('a language switch on the lecture page', () => {
       expect(load.mock.calls.length).toBe(loads)
       expect(asked.filter((a) => a.endsWith('/vstream/')).length).toBeLessThanOrEqual(1)
       expect(asked).toContain('en /api/auth/me/')
+      expect(youtube).toEqual({ made: source === 'EXTERNAL' ? 1 : 0, destroyed: 0 })
     })
 
   it.each(['v1', 'v2'] as const)('%s: a lecture that is refused by then leaves no player behind', async (version) => {
