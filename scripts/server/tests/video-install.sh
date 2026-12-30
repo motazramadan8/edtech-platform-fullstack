@@ -395,7 +395,7 @@ installed; touch /opt/app/.deploy/in_progress
 run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; keep
 is "an unfinished deploy: 4, nothing changed" "$rc $(field reason) $(same && echo same) $(ups)" "4 unfinished_deploy same 0"
 installed; sed 's/LOCK_WAIT=120/LOCK_WAIT=1/' $S > /tmp/quick.sh; cp "$(dirname "$S")/deploy.sh" /tmp/deploy.sh
-flock /opt/app/.deploy/deploy.lock sleep 20 & sleep 1
+flock -o /opt/app/.deploy/deploy.lock sleep 20 & sleep 1
 python3 /tmp/drive.py "[\"$AK2\n\",\"\n\"]" /tmp/quick.sh "${ARGS[@]}"; rc=$?; keep; kill %1 2> /dev/null; wait 2> /dev/null
 is "a deploy holds the lock: 3, nothing changed" "$rc $(field status) $(same && echo same) $(ups)" "3 busy same 0"
 installed; python3 -c 'import os,sys; os.setsid(); os.execvp("bash", ["bash", *sys.argv[1:]])' $S "${ARGS[@]}" < /dev/null > /tmp/out 2> /tmp/err & wait $!; rc=$?
