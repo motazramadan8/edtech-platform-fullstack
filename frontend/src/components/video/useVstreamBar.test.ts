@@ -17,9 +17,10 @@ describe('useVstreamBar', () => {
     for (const [x, y, movementX = 0, movementY = 0] of moves) act(() => bar().edge!.onMouseMove({ ...at(x, y), movementX, movementY }))
   }
   const toTheBar = (bar: Bar) => strip(bar, [300, 455], [310, 480])
-  function playing(asks = true) {
+  /** `from`: where the mouse came into the box; null: this page never saw it */
+  function playing(asks = true, from: [number, number] | null = [10, 5]) {
     const hook = renderHook(({ on }) => useVstreamBar(on, asks), { initialProps: { on: false } })
-    act(() => hook.result.current.box.onMouseEnter())
+    if (from) act(() => hook.result.current.box.onMouseEnter(at(...from)))
     hook.rerender({ on: true })
     return { ...hook, bar: () => hook.result.current }
   }
@@ -33,7 +34,7 @@ describe('useVstreamBar', () => {
     expect(bar().edge).toBeNull()
   })
 
-  it('goes when the mouse rests, and is back at its first move, wherever that is', () => {
+  it('goes when the mouse rests, and is back at its first move over the picture', () => {
     const { bar } = playing()
     wait(BAR_REST_MS)
     expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch })      // it asks over the picture only
@@ -42,14 +43,10 @@ describe('useVstreamBar', () => {
     expect(bar().shown).toBe(true)
     wait(BAR_ANSWER_MS)
     expect(bar().shown).toBe(false)
-    expect(bar().watch!.style).toBeUndefined()        // over everything
+    expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch })      // hidden or not: never over the bar
     meet(bar, 11, 5)
     expect(bar().shown).toBe(true)
     expect(bar().watch).toBeNull()                    // the next move is theirs
-    rest()
-    meet(bar, 900, 520)                               // the first move is on the bar
-    wait(60_000)
-    expect(bar().shown).toBe(true)
   })
 
   it('never goes while the mouse moves over the picture', () => {
@@ -73,10 +70,19 @@ describe('useVstreamBar', () => {
     expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch })
   })
 
-  it.each([['on the bar', 300, 520], ['in the corner of its menu', 700, 300]])('a hidden bar comes back at a move %s, and stays', (_, x, y) => {
-    const { bar } = playing()
-    rest()
-    meet(bar, x, y)
+  it('never covers the bar or its menu when it knows nothing: the play came from their own button', () => {
+    const { bar } = playing(true, null)               // no event of ours, ever
+    for (let t = 0; t < 10_000; t += 100) {
+      wait(100)
+      if (bar().watch) expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch })
+      expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip })
+    }
+    expect(bar().watch).not.toBeNull()
+  })
+
+  it.each([['from below onto the bar', 300, 559], ['from the right onto the menu', 999, 300]])('a mouse that comes %s stays there: the bar stays', (_, x, y) => {
+    const { bar } = playing(true, null)
+    act(() => bar().box.onMouseEnter(at(x, y)))
     wait(60_000)
     expect(bar().shown).toBe(true)
   })
@@ -156,7 +162,7 @@ describe('useVstreamBar', () => {
     expect(bar().shown).toBe(false)
     wait(BAR_REST_MS)
     expect(bar().shown).toBe(false)
-    act(() => bar().box.onMouseEnter())
+    act(() => bar().box.onMouseEnter(at(10, 5)))
     expect(bar().shown).toBe(true)
     const away = renderHook(() => useVstreamBar(true, true))
     rest()

@@ -259,11 +259,11 @@ blurred spot covers it. Their frame never says whether its bar is shown:
 `useVstreamBar` follows the mouse instead, and, while the video plays, a narrow strip around the bar and its menu's corner tells it that the mouse
 went there. A very fast mouse can jump over the strip: on
 its way down, ours fades after 2 s and theirs is seen in its place (the press still opens our full screen); on its way
-up, ours stays until the next move. A mouse that rests in the menu's corner
+up, ours stays until the next move. A play from their own button tells us nothing about the mouse:
+after 2 s ours fades and theirs is seen in its place, until the mouse leaves the bar. A mouse that rests in the menu's corner
 counts as on the bar: ours stays shown there. On a touch
 screen wider than 860 px ours stays shown.
-Their menu can
-be open whenever the bar is there (it closes with it), so our layers always leave the bar with its seek slider (72 px) and the menu's corner free, 360 px wide and 340 px high: the
+Our layers never lie over their bar with its seek slider (72 px) or its menu's corner, 360 px wide and 340 px high: the
 menu's largest pages measure 332 px (speed) and 310 px (quality) from the corner.
 
 Also `watermark_settings.font_size: "sm"`: they write the watermark on one line and cut it at the edge, and in "md" name, phone

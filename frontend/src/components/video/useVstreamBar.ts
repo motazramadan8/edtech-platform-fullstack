@@ -47,7 +47,8 @@ function toTheBar(e: Place, step: { x: number; y: number }, box: DOMRect): [left
  * Is VStream's bar on the screen? Their frame sends no message about it, and a mouse over it sends this page no move.
  * So a clear layer (`watch`) asks from time to time: 2 s after the last known move it lies over the picture. A mouse that
  * moves meets it at once: it goes away, and the next move is theirs again. No move: the mouse rests, their bar goes, and
- * what we draw in it goes too, until the first move on the layer, which then lies over everything.
+ * what we draw in it goes too, until the first move on the layer. The layer never lies over the bar or its menu's corner, whatever
+ * this page believes: it cannot know that the mouse is there when it played from their own button.
  * A mouse on the bar or in its menu would look the same as one at rest. So while the video plays a narrow strip (`edge`)
  * tells whether the mouse went to the bar or its menu's corner: then nothing goes until it comes back or leaves.
  * Without a mouse (`asks` false: a touch screen) nothing is asked and it counts as shown.
@@ -77,7 +78,11 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
     shown: !running || phase !== 'hidden',
     /** the box around the frame */
     box: {
-      onMouseEnter: () => { if (running) show() },
+      onMouseEnter: (e: OnLayer) => {
+        if (!running) return
+        setOnBar(isFree(e, e.currentTarget.getBoundingClientRect()))   // it may come straight onto the bar, from below or from the side
+        show()
+      },
       onMouseLeave: () => { setOnBar(false); if (running) setPhase('hidden') },
     },
     /** Our own button in the bar. A mouse that goes from it into their frame is never reported as gone (so no CSS
@@ -113,12 +118,12 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
     },
     /** the layer over the picture; null while the mouse is theirs */
     watch: !running || phase === 'shown' ? null : {
-      style: phase === 'hidden' && !onBar ? undefined : { clipPath: BAR_SHAPES.watch },
+      style: { clipPath: BAR_SHAPES.watch },
       // a layer that appears under the mouse is told where this page last saw it: that is no move
       onMouseOver: (e: Place) => { place.current = at(e) },
       onMouseMove: (e: OnLayer) => {
         if (at(e) === place.current) return
-        setOnBar(isFree(e, e.currentTarget.getBoundingClientRect()))
+        setOnBar(false)   // it never lies over the bar or its menu
         show()
       },
     },
