@@ -198,6 +198,8 @@ REST_FRAMEWORK = {
         'media_sign': config('THROTTLE_MEDIA', default='300/min'),
         # VStream webhook deliveries (signature-gated; the limit only caps a flood, VStream bursts are far below).
         'vstream_webhook': config('THROTTLE_VSTREAM_WEBHOOK', default='600/min'),
+        # Player addresses per viewer: each one is a call to VStream, whose key allows 600 a minute for ALL viewers.
+        'vstream_ticket': config('THROTTLE_VSTREAM_TICKET', default='20/min'),
         # In-video question answers per student (interactive.throttling.CheckpointAnswerThrottle).
         'checkpoint_answer': config('THROTTLE_CHECKPOINT_ANSWER', default='30/min'),
     },

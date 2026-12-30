@@ -121,7 +121,8 @@ class RealVStreamClient(VStreamClient):
     """HTTP client on urllib3: connect 3 s / read 8 s, no retries, NO redirects (a redirect would carry the key to
     another host: a 3xx is an error), `AccessKey` header, https only (plain http just for localhost, tests)."""
 
-    def __init__(self, base_url, api_key, library_uuid, timeout=READ_TIMEOUT, *, http=None, clock=time.monotonic):
+    def __init__(self, base_url, api_key, library_uuid, timeout=READ_TIMEOUT, *, http=None, clock=time.monotonic,
+                 gate=None):
         if not base_url or not api_key or not library_uuid:
             raise NotConfigured('url, key and library are required')
         parts = urlsplit(base_url)
@@ -132,6 +133,7 @@ class RealVStreamClient(VStreamClient):
         self._api_key = api_key
         self._clock = clock
         self._blocked_until = 0.0
+        self._gate = gate   # a wait shared by every request and process of this server (factory.SharedWait)
         if http is None:   # `http` is injectable: tests pass a mocked transport and never open a socket
             import certifi
             import urllib3
@@ -155,6 +157,9 @@ class RealVStreamClient(VStreamClient):
 
     def _call(self, op, method, path, *, query=None, body=None):
         now = self._clock()
+        shared = self._gate.left() if self._gate else 0
+        if shared > 0:
+            raise RateLimited('rate limited (waiting)', retry_after=shared, op=op, status=429)
         if now < self._blocked_until:   # rate-limit awareness: do not hammer while told to wait
             raise RateLimited('rate limited (waiting)', retry_after=max(1, int(self._blocked_until - now)), op=op, status=429)
         url = self.base_url + path
@@ -186,6 +191,8 @@ class RealVStreamClient(VStreamClient):
         if status == 429:
             wait = _retry_after(resp)
             self._blocked_until = self._clock() + wait
+            if self._gate:
+                self._gate.hold(wait)
             raise RateLimited('rate limited', retry_after=wait, status=status, op=op)
         if status >= 500:
             raise Unavailable(f'status {status}', status=status, op=op)
@@ -358,7 +365,8 @@ class FakeVStreamClient(VStreamClient):
         self.playback_calls = [*getattr(self, 'playback_calls', []), {
             'video_uuid': str(video_uuid), 'viewer_id': viewer_id, 'watermark_text': watermark_text,
             'allowed_domain': allowed_domain, 'ttl_seconds': ttl_seconds}]
-        return {'embed_url': f'https://player.example.test/player/{video_uuid}?token=vst.fake', 'token': 'vst.fake'}
+        return {'embed_url': f'https://player.example.test/player/{video_uuid}?token=vst.fake', 'token': 'vst.fake',
+                'claims': {'wmk': watermark_text}}
 
     def analytics(self):
         self._enter('analytics')
