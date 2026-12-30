@@ -198,6 +198,8 @@ REST_FRAMEWORK = {
         'media_sign': config('THROTTLE_MEDIA', default='300/min'),
         # VStream webhook deliveries (signature-gated; the limit only caps a flood, VStream bursts are far below).
         'vstream_webhook': config('THROTTLE_VSTREAM_WEBHOOK', default='600/min'),
+        # Player addresses per viewer: each one is a call to VStream, whose key allows 600 a minute for ALL viewers.
+        'vstream_ticket': config('THROTTLE_VSTREAM_TICKET', default='20/min'),
         # In-video question answers per student (interactive.throttling.CheckpointAnswerThrottle).
         'checkpoint_answer': config('THROTTLE_CHECKPOINT_ANSWER', default='30/min'),
     },
@@ -297,6 +299,9 @@ AI_SPEAKING = {
     'URL': config('AISR_URL', default=''),
     'API_KEY': config('AISR_API_KEY', default=''),
     'TIMEOUT': config('AISR_TIMEOUT', default=8, cast=int),
+    # "You paused here / you did not" (speaking/pauses.py): off on a server until real recordings have confirmed the
+    # service's limits. On with DEBUG, so a local demo shows it.
+    'SHOW_PAUSES': config('SPEAKING_SHOW_PAUSES', default=DEBUG, cast=bool),
 }
 
 # LOCAL DEMO ONLY (docs/LOCAL_DEMO_DATA.md): serve canned reviewer data (minutes, packs, extra-minute requests, a tone as the
@@ -314,6 +319,12 @@ VSTREAM = {
     'SIGNING_SECRET': config('VSTREAM_SIGNING_SECRET', default=''),
     'WEBHOOK_SECRET': config('VSTREAM_WEBHOOK_SECRET', default=''),
     'API_BASE': config('VSTREAM_API_BASE', default=''),
+    # Student playback: the student web host a playback token is tied to. A comma list of host[:port] when the site
+    # answers on more than one name: the page's Origin picks its entry, else the first is used.
+    'ALLOWED_DOMAIN': config('VSTREAM_ALLOWED_DOMAIN', default=''),
+    # Studio preview: the dashboard's host, with its port when that is not 80/443 (their player only lets the token's
+    # site frame it). The same comma list as above. Empty = the preview answers 503.
+    'STAFF_DOMAIN': config('VSTREAM_STAFF_DOMAIN', default=''),
     # Storage warning in the studio (design: quota is not in the VStream panel yet): both OFF (0) by default. With a quota in
     # bytes and a percentage (e.g. 80) the upload status route reports `storage_warning` once the latest usage snapshot
     # reaches it. A warning only: it never blocks an upload.

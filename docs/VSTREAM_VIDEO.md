@@ -28,6 +28,8 @@ Feature ON but config incomplete: the endpoints answer 503 `{code: 'not_configur
 | `VSTREAM_SIGNING_SECRET` | signing secret (playback tokens) |
 | `VSTREAM_WEBHOOK_SECRET` | `whsec_*` of the library (webhook verification) |
 | `VSTREAM_API_BASE` | optional API base override |
+| `VSTREAM_ALLOWED_DOMAIN` | the student web host playback tokens are tied to |
+| `VSTREAM_STAFF_DOMAIN` | the dashboard host (with its port when not 80/443), for the studio preview |
 
 `vstream.factory.get_client()` returns `None` unless the first five are all set (and the Real client, from PR-V2's `vstream/client.py`, when they are; until V2 merges it returns `None` always). `VSTREAM_MODE=demo` selects the Demo client, honoured only with DEBUG on and no `DEPLOY_CLIENT_SLUG`; empty by default. Secrets are never logged or
 serialised; the client object hides them from `repr`.
@@ -62,7 +64,9 @@ Any cleanup needs the Supervisor and the owner.
 401, nothing stored (a log line and a cache counter with the reason only). Valid signature: the event is stored by
 `event_id` and answered 200 `{ok, result}`: `applied`, `duplicate` (same id again: no effect), `ignored` (unknown video,
 `security.event`, unknown event) or `rejected` (a signed event of ANOTHER library, or no id: nothing changes; 2xx so
-VStream does not retry it). Throttle scope `vstream_webhook` (`THROTTLE_VSTREAM_WEBHOOK`, default 600/min).
+VStream does not retry it). Throttle scope `vstream_webhook` (`THROTTLE_VSTREAM_WEBHOOK`, default 600/min). Player addresses: `vstream_ticket`
+(`THROTTLE_VSTREAM_TICKET`, default 20/min per viewer), because the key's 600 calls a minute serve everybody. After a 429
+the whole server waits as long as VStream asked (at most 120 s), through the cache.
 
 State machine (`vstream/services.py`, shared by the webhook and the reconcile task): `UPLOADING -> PROCESSING -> READY | FAILED`.
 `READY` is never downgraded (only `video.deleted` ends it), `DELETED` is final, `FAILED -> READY` is allowed (a reprocess),
@@ -103,7 +107,18 @@ edit that lecture.
   (both 0 = off).
 - Local demo only: `/api/vstream/demo-tus/<uuid>/` stands in for VStream's upload server and keeps no bytes.
 
-Keep the feature OFF for clients until V5: students cannot play a VStream lecture yet.
+## Student playback (V5)
+
+`GET /api/courses/<course>/lectures/<id>/vstream/`: the same checks as opening the lecture, then `{status: 'READY',
+embed_url, token_expires_at}`, or `{status}` alone while the video is not ready. The address is asked from VStream
+(`POST /libraries/{lib}/playback-tokens`, scope `playback:sign`) for one viewer (`lms-u<id>`) and the site
+`VSTREAM_ALLOWED_DOMAIN` (required, else 503). It lasts at most 15 minutes (never past the end of
+the student's access; the player asks for a new one while it plays) and carries the student's name and phone as the player's moving watermark.
+**Both are sent to VStream.** A lock or a removal made after an address was issued takes effect when it expires. Each
+issue is recorded (`VStreamPlaybackGrant`, no token).
+
+Not covered by VStream's public documents, so **unconfirmed until the first real test**: the field names of the playback
+and upload answers (a warning logs the names received), and the player's frame messages (`vstreamEngine.ts`).
 
 ## Later PRs
 
@@ -119,7 +134,41 @@ page stops the upload; choosing the same file again in that browser within a day
 in `localStorage` and dropped with the last byte, when the video is removed, or after a day). After the last byte the screen says "processing", also after a reload. While the browser is offline it waits; a request that stands still for 60 s is dropped. The studio payload has `vstream` only while the feature is on: the
 latest upload and `playing`, the uuid the lecture plays now ("remove" removes that one).
 
-**Before the feature is turned on for a client:** the dashboard's Content-Security-Policy (`deploy/nginx/dashboard.conf`,
-`connect-src`) must allow VStream's upload host (`https://ingest.v-stream.net` in VStream's own examples; confirm it in the
-sandbox), and that host must allow the dashboard's origin (CORS) and expose `Upload-Offset`. Today the browser would block
-the upload. Student playback and the studio preview are PR-V5.
+**Before the feature is turned on for a client:** fill the Content-Security-Policy slots of that server
+(`$csp_player` on both sites, `$csp_upload` on the dashboard; CONTENT_SECURITY_POLICY.md "Turning on VStream"). They
+are empty in the templates, so until then the browser blocks the player and the upload. The upload host must also allow
+the dashboard's origin (CORS) and expose `Upload-Offset`.
+
+### Studio preview (staff)
+
+A ready VStream lecture previews in the studio (both layouts). The studio payload says `preview: {kind: 'vstream'}`
+(only while the feature is on) and the player asks `GET /api/vstream/lectures/<id>/playback/`: the studio's read rule
+(dashboard access + `courses.view_lecture`), viewer `lms-staff<id>`, watermarked with the staff member's own name, phone and the date, not counted as a student, and
+recorded in `VStreamPlaybackGrant`. The token lasts 10 minutes and the preview renews it in place.
+
+Their player answers `frame-ancestors 'self' https://<allowed_domain> http://<allowed_domain>`, so the token must name
+the app that shows the frame, with its port when that is not 80 or 443. The studio preview therefore uses
+`VSTREAM_STAFF_DOMAIN` (the dashboard), never `VSTREAM_ALLOWED_DOMAIN` (the student app); not set = 503
+`not_configured`.
+
+**Two names for one site** (e.g. `example.com` and `www.example.com`, which the nginx template serves both):
+`VSTREAM_ALLOWED_DOMAIN` and `VSTREAM_STAFF_DOMAIN` take a comma list of `host[:port]`, such as
+`example.com,www.example.com`. The token names the entry equal to the host of the page's `Origin` (any case, default
+ports dropped); with no match or no `Origin`, the first. An `Origin` that is not listed is never used.
+
+**Frame protocol** (seen from the real player): messages are `{source: 'vstream-player', version: 1, videoUuid, event,
+currentTime, duration, percent, paused, muted, errorCode?}`; `event` is one of `ready play pause timeupdate seeked
+ended error resize`. Commands: `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`. The address takes
+`t=<seconds>`.
+The studio preview shows only VStream's own controls (the library's player settings decide them): no bar or click shield
+of ours; our timeline only marks chapters and questions (no click to seek) and follows the player's messages, and a
+preview question leaves their full screen. The address takes `color=<rrggbb>` (the brand colour of the page and theme,
+as the student player sends it); a theme change loads the player again at the same second, never while it plays. A blocked frame fires `load` too: the player counts as running only once it sends a
+message, and none in 20 s is an error.
+
+### Local demo player
+
+With `VSTREAM_MODE=demo` (DEBUG only, never a deployed stack) and `vstream_video` signed, both players get
+`/api/vstream/demo-player/<uuid>/`: a local stand-in page that speaks the same postMessage protocol, with no video and
+no network. Neither domain setting is needed. `seed_demo`, run with both on, adds the lecture "Demo lecture:
+VStream player" to the free course (hidden again by a run with either off).

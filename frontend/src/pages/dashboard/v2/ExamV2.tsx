@@ -46,7 +46,7 @@ export function ExamCrumbsV2({ back, crumbs }: { back: string; crumbs: Crumb[] }
         className="flex h-11 w-11 flex-none items-center justify-center rounded-2xl border border-ui-line-strong text-ui-ink-soft hover:text-ui-primary-ink">
         <ChevronRight aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Link>
-      <nav aria-label={t("kit.breadcrumb")} className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-ui-ink-muted">
+      <nav data-watermark-clear aria-label={t("kit.breadcrumb")} className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-ui-ink-muted">
         {crumbs.map((c, i) => (
           <span key={i} className="flex min-w-0 items-center gap-2">
             {i > 0 && <span aria-hidden="true">/</span>}
@@ -140,7 +140,7 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         {isExam ? t("quiz.typeExam") : t("quiz.typeQuizShort")}
         {unit ? <span data-unit> · <bdi>{unit}</bdi></span> : null}
       </Chip>
-      <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]"><span dir="auto">{title}</span></h1>
+      <h1 data-watermark-clear className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]"><span dir="auto">{title}</span></h1>
       {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft"><span dir="auto">{description}</span></p>}
 
       {lastAttempt && <LastResultV2 last={lastAttempt} attemptsLeft={attemptsLeft} />}
@@ -395,7 +395,7 @@ export function ExamActiveV2({
     >
       {/* Exam bar: what, how far, how long */}
       <Card className="sticky top-0 z-10 flex flex-col gap-3 px-5 py-4 shadow-ui">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div data-watermark-clear className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="m-0 line-clamp-1 font-ui-display text-[17px] font-bold text-ui-ink"><span dir="auto">{title}</span></h1>
             <p className="m-0 mt-0.5 text-[13px] text-ui-ink-muted">
@@ -542,7 +542,7 @@ export function ExamResultV2({ title, correct, total, final, scoreLine, rewriteC
   const circumference = 2 * Math.PI * 42;
   return (
     <Card className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-6 py-8 text-center">
-      <h1 className="m-0 font-ui-display text-[22px] font-bold leading-snug text-ui-ink"><span dir="auto">{title}</span></h1>
+      <h1 data-watermark-clear className="m-0 font-ui-display text-[22px] font-bold leading-snug text-ui-ink"><span dir="auto">{title}</span></h1>
       {scoreLine}
       <div className="relative h-36 w-36">
         <svg className="h-full w-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">

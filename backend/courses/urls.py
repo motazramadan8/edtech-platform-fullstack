@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from core.feature_entitlements import gated
+from vstream.playback import PlaybackView as VStreamPlaybackView
 
 from . import hls_views
 from .views import (
@@ -30,6 +31,7 @@ urlpatterns = [
          name='course-lecture-detail'),
     path('<int:course_pk>/lectures/<int:pk>/playback/', LectureDetailViewSet.as_view({'get': 'playback'}),
          name='course-lecture-playback'),
+    path('<int:course_pk>/lectures/<int:pk>/vstream/', VStreamPlaybackView.as_view(), name='course-lecture-vstream'),
     path('<int:course_pk>/lectures/<int:pk>/search/', LectureDetailViewSet.as_view({'get': 'search'}),
          name='course-lecture-search'),
     path('<int:course_pk>/lectures/<int:pk>/progress/', LectureDetailViewSet.as_view({'post': 'progress'}),

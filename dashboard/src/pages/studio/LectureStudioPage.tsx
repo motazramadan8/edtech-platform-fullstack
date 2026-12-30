@@ -64,7 +64,7 @@ function Studio({ lectureId }: { lectureId: number }) {
   const questionsOn = useFeature("interactive_questions");
   const {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint, refetchCheckpoints,
-    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview,
+    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview, vstreamTicket,
   } = useStudioSession(lectureId, chaptersOn, questionsOn);
 
   if (isLoading) return <div><TopBar title={t("studio.title")} /><div style={{ padding: 28, color: "var(--text-500)" }}>{t("studio.loading")}</div></div>;
@@ -102,7 +102,7 @@ function Studio({ lectureId }: { lectureId: number }) {
             <Panel title={studentView ? t("studio.studentViewTitle") : t("studio.preview")}>
               {studentView && <p role="note" style={{ fontSize: 12, color: "var(--gold-500)", marginBottom: 10 }}>{t("studio.studentViewNote")}</p>}
               {lecture.preview ? (
-                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview}
+                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview} vstreamTicket={vstreamTicket}
                   overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)}
                     renewPhoto={async () => (await refetchCheckpoints().unwrap()).find((c) => c.id === asked.id)?.question.image_url} /> : null} />
               ) : (
@@ -123,7 +123,7 @@ function Studio({ lectureId }: { lectureId: number }) {
                 </button></WriteAction>
               ) : undefined}>
                 <Timeline duration={duration} current={time.current} chapters={chaptersOn ? chapters : []} checkpoints={questionsOn ? checkpoints : []}
-                  onSeek={(s) => controlRef.current?.seek(studentView ? guard(time.current, s) : s)}
+                  onSeek={lecture.preview.kind === "vstream" ? undefined : (s) => controlRef.current?.seek(studentView ? guard(time.current, s) : s)}
                   onEditCheckpoint={canEdit && !studentView ? (cp) => setEditing(cp) : undefined} />
               </Panel>
             )}

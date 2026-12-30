@@ -289,13 +289,20 @@ SPEAKING_EXTRA_Q = [
                 'max_recording_seconds': 20, 'max_attempts': 2,
                 'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
 ]
+def _said(pauses):
+    """The service's `rhythm` (speaking/pauses.py): the silence after each word, as given or a short one."""
+    last = len(SPEAKING_Q['config']['reference_text'].split()) - 1
+    return {'rhythm_version': 1, 'rhythm': [
+        {'index': i, 'pause_ms': None if i == last else pauses.get(i, 40)} for i in range(last + 1)]}
+
+
 SPEAKING_RESULTS = {
     'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
              'transcript': 'Practising English every day makes you a more confident speaker.',
              'evaluation': 'أداء ممتاز: نطق واضح وطلاقة جيدة. حافظ على نفس الإيقاع.',
              'word_errors': [{'word': 'confident', 'type': 'mispronunciation',
                               'explanation': 'الضغط يكون على أول مقطع: CON-fi-dent.'}],
-             'billed_seconds': 12},
+             'billed_seconds': 12, **_said({3: 420, 4: 60})},
     'fair': {'scores': {'accuracy': 78, 'fluency': 60, 'completeness': 90, 'overall': 76},
              'transcript': 'Practising English every day makes you more confident speaker.',
              'evaluation': 'نطق جيد لكن تخطّيت كلمة وتحتاج لتقليل التوقف بين الكلمات.',
@@ -303,7 +310,7 @@ SPEAKING_RESULTS = {
                               'explanation': 'الكلمة دي ناقصة، قولها قبل more.'},
                              {'word': 'speaker', 'type': 'mispronunciation',
                               'explanation': 'اطّول صوت الـ ea وخلّي الضغط على أول مقطع.'}],
-             'billed_seconds': 12},
+             'billed_seconds': 12, **_said({3: 90, 4: 520})},
     'weak': {'scores': {'accuracy': 45, 'fluency': 40, 'completeness': 70, 'overall': 52},
              'transcript': 'Practicing English every day make you more confidence speaker.',
              'evaluation': 'يحتاج إلى مزيد من التدريب على نطق الكلمات الطويلة وإكمال الجملة كاملة.',
@@ -313,7 +320,7 @@ SPEAKING_RESULTS = {
                               'explanation': 'الكلمة دي ناقصة، قولها قبل more.'},
                              {'word': 'confident', 'type': 'mispronunciation',
                               'explanation': 'الكلمة بتخلص بـ dent مش dence.'}],
-             'billed_seconds': 17},
+             'billed_seconds': 17, **_said({3: 300, 4: 450})},
 }
 
 
@@ -374,6 +381,10 @@ class Command(BaseCommand):
         self.report()
 
     def build(self):
+        from core.feature_entitlements import is_feature_enabled
+        from vstream.client import demo_mode
+        # asked before any transaction: a first flags check inside one cannot record the file version on SQLite
+        self.vstream_playable = demo_mode() and is_feature_enabled('vstream_video')
         self.rng = random.Random(self.seed)  # content: draws only when a row is created
         with transaction.atomic():
             self.seed_staff()
@@ -1485,7 +1496,7 @@ class Command(BaseCommand):
                         remote_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'seed-speaking-{user.pk}-{no}')),
                         recording_seconds=12 if key != 'weak' else 17)
                     if state == 'ready':
-                        sa.result = sp.normalize_result(SPEAKING_RESULTS[key], config)
+                        sa.result = sp.normalize_result(sp._service_result(SPEAKING_RESULTS[key]), config)
                     elif state == 'failed':
                         sa.error = 'audio_rejected_422'
                     sa.save()
@@ -1545,7 +1556,25 @@ class Command(BaseCommand):
                 storage_bytes=300_000_000 + d * 5_000_000, bandwidth_bytes_day=800_000_000 + (d % 7) * 150_000_000,
                 views_day=20 + d % 9 * 4, play_seconds_total=40_000 + d * 1_500, videos_count=4,
                 raw_json={'demo': True}, fetched_at=self.now if last else self.now - timedelta(days=29 - d)))
+        self.seed_vstream_lecture(videos['READY'])
         self.stats['vstream'] = VStreamVideo.objects.filter(library_uuid=library).count()
+
+    def seed_vstream_lecture(self, video):
+        """A lecture of the free course that plays the READY demo video, so the student page shows the stand-in player.
+        Only where it can play: VSTREAM_MODE=demo and the feature signed. Otherwise an earlier one is hidden."""
+        from courses.models import ContentPlacement, Lecture
+        title = 'Demo lecture: VStream player'
+        lecture = self.tracked(Lecture, title=title)
+        playable = self.vstream_playable
+        if lecture is None:
+            if not playable:
+                return
+            lecture = self.track(Lecture.objects.create(
+                title=title, description='محاضرة تجريبية على مشغّل VStream المحلي.', video_source='VSTREAM',
+                vstream_video=video, duration=13, duration_seconds=video.duration_seconds, created_by=self.author))
+            course = next(c for c in self.courses if not c.price)
+            ContentPlacement.objects.create(course=course, lecture=lecture, order=0, created_by=self.author)
+        Lecture.objects.filter(pk=lecture.pk).update(video_source='VSTREAM', vstream_video=video, is_active=playable)
 
     @staticmethod
     def remove_vstream():
@@ -1553,6 +1582,9 @@ class Command(BaseCommand):
         refuse delete() on purpose, so this uses the raw SQL delete; real libraries never have this uuid."""
         from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
         library = '00000000-0000-4000-8000-00000000de30'
+        from courses.models import Lecture
+        # a raw delete skips SET_NULL: unlink the lectures that point at a demo video first
+        Lecture.objects.filter(vstream_video__library_uuid=library).update(vstream_video=None, video_source='NONE')
         for model in (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent):
             model.objects.filter(library_uuid=library)._raw_delete(model.objects.db)
 

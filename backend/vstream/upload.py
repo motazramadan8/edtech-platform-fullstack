@@ -127,6 +127,9 @@ def create_session(lecture, user, filename, size_bytes, sha256=None, *, client=N
         raise _remote_failure(exc) from None
     video_uuid = str(((session.get('video') or {}).get('uuid')) or '') if isinstance(session, dict) else ''
     tus_url = session.get('tus_upload_url') if isinstance(session, dict) else None
+    if not tus_url:   # their answer's field names are not documented: say which names came, never the values
+        logger.warning('vstream upload session: no tus_upload_url (fields: %s)',
+                       sorted(session) if isinstance(session, dict) else type(session).__name__)
     if not video_uuid or not isinstance(tus_url, str) or not tus_url:
         logger.warning('vstream: upload session answer had no video or tus url')
         raise UploadError('unavailable', 'VStream مش متاح دلوقتي. جرّب بعد شوية.', http=503)

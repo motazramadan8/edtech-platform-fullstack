@@ -1127,6 +1127,30 @@ export const SCREENS = {
         ready: '[data-screen="results-v2"] [data-outcome]',
       },
     },
+    // a Speaking answer in the results, with the pauses against the teacher's marks (flag pronunciation_reference)
+    'results-speaking': {
+      path: '/results', ready: '[data-screen="results-v2"] [data-attempt]',
+      fixtures: [['GET', /^\/api\/students\/me\/results\/(\d+)\/$/, (m) => ({
+        ...result(Number(m[1]), 'Fixture Quiz 1', 85, 'REVIEWED'), teacher_feedback: '', reviewed_by: null,
+        summary: { marks_awarded: '7', total_marks: '10', pending_count: 0, pct: 70 },
+        records: [{ id: 502, text: 'Read this sentence aloud', type: 'SPEAKING', marks: '10', marks_awarded: '7', selected_ids: [],
+          text_answer: '', correct_ids: [], is_correct: null, outcome: 'partial', choices: [],
+          speaking: {
+            recording_id: 91, points: { accuracy: '3', fluency: '1', completeness: '3' }, max_points: { accuracy: '4', fluency: '3', completeness: '3' },
+            reference_text: 'I would like to book a table for two, please.', transcript: 'I would like to book a teble for two please',
+            word_errors: [{ word: 'table', index: 6, type: 'Mispronunciation' }],
+            evaluation: 'نطقك واضح. ركّز على كلمة table، والوقفة قبل please عشان الجملة تبان طبيعية.',
+            pauses: {
+              words: ['I', 'would', 'like', 'to', 'book', 'a', 'table', 'for', 'two,', 'please.'],
+              marks: [{ after: 2, mark: 'short_pause', ok: true }, { after: 6, mark: 'link', ok: false }, { after: 8, mark: 'long_pause', ok: false }],
+            },
+          } }],
+      })]],
+      before: {
+        script: `() => document.querySelector('[data-screen="results-v2"] [data-attempt] button')?.click()`,
+        ready: '[data-screen="results-v2"] [data-pause-check]',
+      },
+    },
     // the exam's answer details open later: the grade and the date only (backend courses/results_detail.py)
     'results-hidden': {
       path: '/results', ready: '[data-screen="results-v2"] [data-attempt]',
@@ -1278,6 +1302,12 @@ export const SCREENS = {
             marks: [{ after: 2, mark: 'short_pause' }, { after: 8, mark: 'long_pause' }, { after: 9, mark: 'end' }],
             notes: [{ index: 6, hint: 'TAY-bul', ipa: 'ˈteɪ.bəl', syllables: ['ta', 'ble'], stress: 0 }] },
           word_audio: { table: { url: '/fixture-media/speaking.wav', seconds: 1 }, please: { url: '/fixture-media/speaking.wav', seconds: 1 } } } }]]),
+    // the marked recording with the student's pauses against the teacher's marks (flag pronunciation_reference)
+    'speaking-result-pauses': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
+      ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, { ...speakingRecording('ready'), pauses: {
+        words: ['I', 'would', 'like', 'to', 'book', 'a', 'table', 'for', 'two,', 'please.'],
+        marks: [{ after: 2, mark: 'short_pause', ok: true }, { after: 6, mark: 'link', ok: false }, { after: 8, mark: 'long_pause', ok: false }, { after: 9, mark: 'end', ok: null }],
+      } }]]),
     'speaking-used-up': speakingScreen({ out_of_minutes_policy: 'remove_from_total' }, { usage: speakingUsage({ used_minutes: 20, remaining_minutes: 0 }) }),
     'speaking-usage': {
       path: '/my-usage', ready: '[data-screen="usage-v2"] [data-usage-row]',

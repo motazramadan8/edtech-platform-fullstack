@@ -63,6 +63,10 @@ def _preview(lecture, request):
         if lecture.video_file:
             return {'kind': 'file', 'src': video_storage().signed_url(lecture.video_file, request=request)}
         return None
+    if lecture.video_source == 'VSTREAM':
+        video = lecture.vstream_video if is_feature_enabled('vstream_video') else None
+        # no address here: the player asks for one (vstream.playback.StaffPlaybackView). `src` only names the video.
+        return {'kind': 'vstream', 'src': video.uuid} if video and video.status == 'READY' else None
     if lecture.video_source == 'EXTERNAL':
         provider = (lecture.video_provider or '').lower()
         if provider in ('youtube', 'vimeo') and lecture.external_video_id:

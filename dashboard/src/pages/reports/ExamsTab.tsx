@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { BarList, Bars, ChartCard, EmptyChart, KpiTile } from "@/components/charts/charts";
-import { fmt } from "@/components/charts/chartTheme";
+import { fmt, ltrRange } from "@/components/charts/chartTheme";
 import { ErrorBox } from "@/components/lib/ui";
 import { pctBadge } from "@/lib/academic";
 import { usePermissions } from "@/lib/permissions";
@@ -29,6 +29,7 @@ export function ExamsTab({ filters }: { filters: Filters }) {
         <ChartCard title={t("analytics.gradeDistribution")} hint={t("analytics.gradeDistributionHint", { scope, pass: data.pass_mark })}
           actions={assessment ? <button className="btn-secondary" style={{ padding: "4px 10px", fontSize: 11 }} onClick={() => setAssessment(undefined)}>{t("analytics.showAll")}</button> : undefined}>
           <Bars data={data.distribution} x="range" y="count" label={t("analytics.attemptsLabel")} height={220}
+            xFormatter={ltrRange} tooltipTitle={(d) => ltrRange(d.range)}
             refLine={{ x: `${data.pass_mark}–${data.pass_mark + 9}`, label: t("analytics.passMark") }} />
         </ChartCard>
         <ChartCard title={t("analytics.hardestQuestions")} hint={t("analytics.hardestQuestionsHint")}>

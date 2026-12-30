@@ -30,6 +30,8 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   (reference text, criteria points 4 / 3 / 3, three attempts) and two plain questions; six students enrolled, with
   recordings that are ready (results in the reviewer's own 0-100 shape, normalised by `normalize_result`: transcript,
   Arabic evaluation, word errors), pending and failed, four of them submitted with the exam (two wait for grading; one has no recording because the student's minutes ran out, so the teacher decides);
+  the first question has the teacher's marks and the ready results carry the pauses between words, so with the flag
+  `pronunciation_reference` on the result shows "rhythm and pauses" (no recording of the teacher's voice is seeded);
   two more SPEAKING questions in the same exam (en-GB and fr-FR; the first is en-US) so every question language shows, and the speaking settings (20 minutes, usage page on, policy "teacher decides"). The rows exist always; the pages need
   the signed feature `ai_speaking` (with `exams`: `features_dev sign --enable exams,ai_speaking ...` as for the other
   features) and, for the minutes, packs and extra-minute requests that the reviewer service owns, the server env
@@ -38,6 +40,9 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   out from the demo recordings, packs, three extra-minute requests, a generated tone as the audio) and talks to
   nothing. `seed_coverage` turns it on for its own run. With the feature OFF and the switch unset nothing speaking is
   reachable (the SPEAKING question is invisible, as in production).
+- **VStream** (`docs/VSTREAM_VIDEO.md`): four videos, 30 days of usage and webhook events. With `VSTREAM_MODE=demo`
+  (DEBUG only) and `vstream_video` signed (with `lecture_studio`), also a lecture in the free course that plays in a
+  local stand-in player.
 - **Not seeded:** HLS renditions and uploaded videos (the lectures use the external player, so no page is empty);
   the paused mode stays off (the coverage check asserts it).
 
