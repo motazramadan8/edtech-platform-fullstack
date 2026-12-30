@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import type { StudioCheckpoint } from "@/services/studioApi";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { t } from "@/i18n";
+import { QuestionPhoto } from "@/components/lib/QuestionPhoto";
 import { cn } from "@/lib/utils";
 import { fmtTime } from "../time";
 
@@ -10,7 +11,10 @@ import { fmtTime } from "../time";
  * marked: staff already see it). Drawn over the studio preview only, never in the student player; it takes no
  * clicks and asks nothing ("preview as student" is the place to answer).
  */
-export function QuestionCard({ checkpoint: cp }: { checkpoint: StudioCheckpoint }) {
+export function QuestionCard({ checkpoint: cp, renewPhoto }: {
+  checkpoint: StudioCheckpoint;
+  renewPhoto?: () => Promise<string | null | undefined>;
+}) {
   const { theme } = useStaffTheme();
   const choices = [...cp.question.choices].sort((a, b) => a.order - b.order);
   return (
@@ -21,6 +25,9 @@ export function QuestionCard({ checkpoint: cp }: { checkpoint: StudioCheckpoint 
           {t("studio.previewQuestion")} · <span dir="ltr" className="tabular-nums">{fmtTime(cp.at_seconds)}</span>
         </span>
         <b dir="auto" className="text-[15px]">{cp.question.text}</b>
+        {cp.question.image_url && (
+          <QuestionPhoto key={cp.question.id} src={cp.question.image_url} alt="" className="max-h-28 w-full rounded-lg object-contain" renew={renewPhoto} />
+        )}
         {choices.length > 0 && (
           <div dir="auto" className="grid grid-cols-2 gap-2 text-sm">
             {choices.map((c) => (

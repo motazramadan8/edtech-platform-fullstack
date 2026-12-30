@@ -2,12 +2,17 @@ import { useState } from "react";
 import { CheckCircle2, RotateCcw, XCircle } from "lucide-react";
 import type { StudioCheckpoint } from "@/services/studioApi";
 import { t } from "@/i18n";
+import { QuestionPhoto } from "@/components/lib/QuestionPhoto";
 
 /**
  * "Preview as student": the question as the student sees it, graded here from the staff data (nothing is sent or
  * stored; the answer endpoint refuses staff). Same flow: no skip, `retry` asks again, `continue` shows the answer.
  */
-export function PreviewQuestion({ checkpoint, onDone }: { checkpoint: StudioCheckpoint; onDone: () => void }) {
+export function PreviewQuestion({ checkpoint, onDone, renewPhoto }: {
+  checkpoint: StudioCheckpoint;
+  onDone: () => void;
+  renewPhoto?: () => Promise<string | null | undefined>;
+}) {
   const q = checkpoint.question;
   const multi = q.question_type === "MULTI_SELECT";
   const short = q.question_type === "SHORT_ANSWER";
@@ -29,6 +34,7 @@ export function PreviewQuestion({ checkpoint, onDone }: { checkpoint: StudioChec
     <div role="dialog" aria-modal="true" aria-label={t("studio.previewQuestion")} className="ce-card-raised" style={{ width: "100%", maxWidth: 520, padding: 18 }} dir="auto">
       <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.8, textTransform: "uppercase", color: "var(--gold-500)", marginBottom: 4 }}>{t("studio.previewQuestion")}</p>
       <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>{q.text}</h3>
+      {q.image_url && <QuestionPhoto src={q.image_url} alt="" className="mb-3 max-h-40 w-full rounded-xl object-contain" renew={renewPhoto} />}
       {short ? (
         <textarea className="ce-input" rows={3} value={text} disabled={!!verdict} onChange={(e) => setText(e.target.value)} aria-label={t("studio.answer")} />
       ) : (
