@@ -74,7 +74,7 @@ export const libraryApi = baseApi.injectEndpoints({
       query: (id) => `dashboard/library/questions/${id}/`,
       providesTags: ["Question"],
     }),
-    saveQuestion: build.mutation<BankQuestion, { id?: number; body: Record<string, unknown> }>({
+    saveQuestion: build.mutation<BankQuestion, { id?: number; body: Record<string, unknown> | FormData }>({
       query: ({ id, body }) => ({
         url: id ? `dashboard/library/questions/${id}/` : "dashboard/library/questions/",
         method: id ? "PATCH" : "POST",
@@ -126,7 +126,7 @@ export const {
   useGetUsagesQuery,
   useGetCourseTreeQuery, useAddPlacementMutation, useMovePlacementMutation, useRemovePlacementMutation,
   useReorderPlacementsMutation, useListQuestionsQuery, useSaveQuestionMutation, useDeleteQuestionMutation,
-  useListTopicsQuery, useCreateTopicMutation, useGetQuestionQuery, useGetAssessmentQuery, useAddAssessmentQuestionMutation, useReleaseAssessmentDetailsMutation,
+  useListTopicsQuery, useCreateTopicMutation, useGetQuestionQuery, useLazyGetQuestionQuery, useGetAssessmentQuery, useAddAssessmentQuestionMutation, useReleaseAssessmentDetailsMutation,
   useUpdateAssessmentQuestionMutation, useRemoveAssessmentQuestionMutation, useReorderAssessmentQuestionsMutation,
 } = libraryApi;
 
@@ -142,4 +142,12 @@ export function apiErrorMessage(err: unknown): string {
     if (first) return `${first[0]}: ${Array.isArray(first[1]) ? first[1].join(" ") : String(first[1])}`;
   }
   return "Request failed.";
+}
+
+/** The API's own message for the `image` field of a failed save (type, size, not a picture), else the general one. */
+export function imageErrorMessage(err: unknown): string {
+  const image = (err as { data?: { image?: unknown } })?.data?.image;
+  if (Array.isArray(image) && image.length) return image.join(" ");
+  if (typeof image === "string" && image) return image;
+  return apiErrorMessage(err);
 }

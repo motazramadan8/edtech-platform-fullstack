@@ -95,7 +95,7 @@ class MyResultDetailView(APIView):
             AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by', 'start')
             .prefetch_related('answer_reviews'), pk=pk, user=request.user)
         # The totals come from the whole attempt, also when its questions are withheld (records is then empty).
-        records = family_records(attempt)
+        records = family_records(attempt, own=True)
         return Response({**family_attempt_summary(attempt), 'records': records,
                          'summary': summarize(records or effective_records(attempt))})
 

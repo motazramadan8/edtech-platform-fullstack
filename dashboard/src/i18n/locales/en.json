@@ -2311,7 +2311,12 @@
     "viewing": "Viewing",
     "attemptUnused": "Attempt {{n}} is not used yet.",
     "openReview": "Review the recording",
-    "errorTypes": { "other": "Error", "accuracy": "Accuracy", "fluency": "Fluency", "completeness": "Completeness" },
+    "errorTypes": {
+      "other": "Error",
+      "accuracy": "Accuracy",
+      "fluency": "Fluency",
+      "completeness": "Completeness"
+    },
     "decidedTitle": "Decision applied",
     "decided": {
       "remove_from_total": "The question was removed from the exam total",
@@ -2440,5 +2445,20 @@
     "countPauses": "Count pauses as part of fluency",
     "countPausesHint": "The AI compares the student's pauses with your marks.",
     "noAudioNote": "Without audio, the student sees only the marks and the word notes."
+  },
+  "questionImage": {
+    "label": "Question photo (optional)",
+    "alt": "Question photo preview",
+    "none": "No photo yet",
+    "current": "Current photo",
+    "pending": "New photo, saved with the question: {{name}}",
+    "choose": "Choose photo",
+    "replace": "Replace photo",
+    "remove": "Remove photo",
+    "hint": "JPG, PNG, WEBP or GIF, up to {{mb}} MB. Students see it with the question.",
+    "badType": "This file is not a supported photo. Use JPG, PNG, WEBP or GIF.",
+    "tooLarge": "The photo is larger than {{mb}} MB. Choose a smaller one.",
+    "saveFailed": "The question was saved, but its photo was not.",
+    "loadFailed": "The picture couldn't be loaded."
   }
 }

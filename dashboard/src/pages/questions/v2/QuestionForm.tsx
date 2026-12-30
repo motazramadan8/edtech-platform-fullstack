@@ -8,10 +8,12 @@ import { Plus, Trash2 } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Alert, Btn, Field, Input, Muted, Select, Textarea } from "@/components/kit/ui";
-import { apiErrorMessage, useCreateTopicMutation, useListTopicsQuery, useSaveQuestionMutation } from "@/services/libraryApi";
+import { apiErrorMessage, imageErrorMessage, useCreateTopicMutation, useListTopicsQuery, useSaveQuestionMutation } from "@/services/libraryApi";
 import type { BankChoice, BankQuestion, QuestionType } from "@/types/library";
 import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
 import { WriteAction } from "@/components/WriteAction";
+import { QuestionImageField } from "./QuestionImageField";
+import { imageBody, NO_IMAGE_CHANGE, type ImageChange } from "./imageChange";
 import { SpeakingBadge, SpeakingBottom, SpeakingTop } from "@/pages/speaking/SpeakingFields";
 import { speakingBody, speakingDraft, speakingProblem, speakingTotal } from "@/pages/speaking/speakingDraft";
 import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
@@ -43,6 +45,8 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
   const [choices, setChoices] = useState<BankChoice[]>(question?.choices ?? [{ text: "", is_correct: true }, { text: "", is_correct: false }]);
   const [speaking, setSpeaking] = useState(() => speakingDraft(question));
   const [error, setError] = useState<string | null>(null);
+  const [image, setImage] = useState<ImageChange>(NO_IMAGE_CHANGE);
+  const [imageError, setImageError] = useState<string | null>(null);
   // a new question that was saved while something after it failed: Save again changes it, never adds a second one
   const [savedId, setSavedId] = useState(question?.id);
   const speakingOn = useSpeakingEnabled();
@@ -67,6 +71,7 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
 
   async function submit() {
     setError(null);
+    setImageError(null);
     if (isSpeaking) {
       const problem = speakingProblem(speaking);
       if (problem) { setError(problem); return; }
@@ -85,8 +90,13 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
         body.expected_time_seconds = null;
         body.speaking = speakingBody(speaking);
       }
-      const saved = await save({ id: savedId, body }).unwrap();
+      let saved = await save({ id: savedId, body }).unwrap();
       setSavedId(saved.id);
+      // the photo goes in its own multipart request: a failure keeps the editor open and Save again changes this question
+      if (image.file || image.removed) {
+        try { saved = await save({ id: saved.id, body: imageBody(image.file) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
+        catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }
+      }
       await afterSave?.(saved);
       onSaved?.(saved);
       onClose();
@@ -141,6 +151,7 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
           <Input value={newTopic} onChange={(e) => setNewTopic(e.target.value)} />
         </Field>
       </div>
+      <QuestionImageField questionId={question?.id} url={question?.image_url} change={image} onChange={setImage} error={imageError} />
       {type === "MULTI_SELECT" && (
         <Field label={t("questionBank.maxSelectionsOptional")}>
           <Input type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} />

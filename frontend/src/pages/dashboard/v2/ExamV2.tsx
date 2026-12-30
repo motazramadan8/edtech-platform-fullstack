@@ -4,7 +4,7 @@
  * auto submit, the configReady guard, the server's review) and passes its state and handlers in. Nothing here
  * calls an API, starts a timer or grades an answer.
  */
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -17,6 +17,8 @@ import type { Question } from "@/types/api";
 import type { AssessmentLastAttempt } from "@/types/api";
 import { closesLine, lastResultView } from "./examRules";
 import { SpeakingQuestionV2 } from "./speaking/SpeakingQuestionV2";
+import { QuestionPhoto } from "@/components/QuestionPhoto";
+import { RenewQuestionPhoto } from "@/lib/questionPhoto";
 
 export interface ExamAnswer {
   selectedIds: number[];
@@ -44,7 +46,7 @@ export function ExamCrumbsV2({ back, crumbs }: { back: string; crumbs: Crumb[] }
         className="flex h-11 w-11 flex-none items-center justify-center rounded-2xl border border-ui-line-strong text-ui-ink-soft hover:text-ui-primary-ink">
         <ChevronRight aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Link>
-      <nav aria-label={t("kit.breadcrumb")} className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-ui-ink-muted">
+      <nav data-watermark-clear aria-label={t("kit.breadcrumb")} className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-ui-ink-muted">
         {crumbs.map((c, i) => (
           <span key={i} className="flex min-w-0 items-center gap-2">
             {i > 0 && <span aria-hidden="true">/</span>}
@@ -138,7 +140,7 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         {isExam ? t("quiz.typeExam") : t("quiz.typeQuizShort")}
         {unit ? <span data-unit> · <bdi>{unit}</bdi></span> : null}
       </Chip>
-      <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]"><span dir="auto">{title}</span></h1>
+      <h1 data-watermark-clear className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]"><span dir="auto">{title}</span></h1>
       {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft"><span dir="auto">{description}</span></p>}
 
       {lastAttempt && <LastResultV2 last={lastAttempt} attemptsLeft={attemptsLeft} />}
@@ -206,6 +208,7 @@ export function QuestionCardV2({ question, index, answer, submitted, sittingStar
   confirmStart?: () => Promise<boolean>;
 }) {
   const { t } = useTranslation();
+  const renewPhoto = useContext(RenewQuestionPhoto);
   // The same reveal rules as the old screen: verdicts only after submission, from the server's review.
   const isCorrect = submitted ? scoreQuestion(question) : null;
   const multi = question.question_type === "MULTI_SELECT";
@@ -272,7 +275,8 @@ export function QuestionCardV2({ question, index, answer, submitted, sittingStar
 
       {question.image && (
         <div className="overflow-hidden rounded-2xl border border-ui-line bg-ui-sunken">
-          <img src={mediaUrl(question.image)!} alt={t("quiz.questionImage")} className="max-h-96 w-full object-contain" />
+          <QuestionPhoto src={mediaUrl(question.image)!} alt={t("quiz.questionImage")} className="max-h-96 w-full object-contain"
+            renew={renewPhoto && (() => renewPhoto(question.id))} />
         </div>
       )}
 
@@ -391,7 +395,7 @@ export function ExamActiveV2({
     >
       {/* Exam bar: what, how far, how long */}
       <Card className="sticky top-0 z-10 flex flex-col gap-3 px-5 py-4 shadow-ui">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div data-watermark-clear className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="m-0 line-clamp-1 font-ui-display text-[17px] font-bold text-ui-ink"><span dir="auto">{title}</span></h1>
             <p className="m-0 mt-0.5 text-[13px] text-ui-ink-muted">
@@ -538,7 +542,7 @@ export function ExamResultV2({ title, correct, total, final, scoreLine, rewriteC
   const circumference = 2 * Math.PI * 42;
   return (
     <Card className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-6 py-8 text-center">
-      <h1 className="m-0 font-ui-display text-[22px] font-bold leading-snug text-ui-ink"><span dir="auto">{title}</span></h1>
+      <h1 data-watermark-clear className="m-0 font-ui-display text-[22px] font-bold leading-snug text-ui-ink"><span dir="auto">{title}</span></h1>
       {scoreLine}
       <div className="relative h-36 w-36">
         <svg className="h-full w-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">

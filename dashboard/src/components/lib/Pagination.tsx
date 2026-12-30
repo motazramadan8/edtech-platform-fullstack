@@ -1,6 +1,7 @@
 import { PAGE_SIZE, pageWindow } from "@/lib/pagination";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { t } from "@/i18n";
+import { ltrRange } from "@/components/charts/chartTheme";
 
 /** Footer pager for server-paginated lists/tables (pass the API `count`). Renders nothing for a single page. */
 export function Pager({
@@ -27,7 +28,7 @@ export function Pager({
       }}
     >
       <span style={{ fontSize: 11, color: "#4A6480" }}>
-        {t("pagination.showing")}{" "}{from}–{to} {t("pagination.of")}{" "}{total} {label} {t("pagination.page")}{" "}{page} {t("pagination.of")}{" "}{totalPages}
+        {t("pagination.showing")}{" "}{ltrRange(`${from}–${to}`)} {t("pagination.of")}{" "}{total} {label} {t("pagination.page")}{" "}{page} {t("pagination.of")}{" "}{totalPages}
       </span>
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         <button className="btn-secondary" style={btn} disabled={page <= 1} onClick={() => onChange(1)} aria-label={t("pagination.firstPage")}><ChevronsLeft size={12} /></button>

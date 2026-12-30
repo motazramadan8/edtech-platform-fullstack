@@ -289,13 +289,20 @@ SPEAKING_EXTRA_Q = [
                 'max_recording_seconds': 20, 'max_attempts': 2,
                 'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
 ]
+def _said(pauses):
+    """The service's `rhythm` (speaking/pauses.py): the silence after each word, as given or a short one."""
+    last = len(SPEAKING_Q['config']['reference_text'].split()) - 1
+    return {'rhythm_version': 1, 'rhythm': [
+        {'index': i, 'pause_ms': None if i == last else pauses.get(i, 40)} for i in range(last + 1)]}
+
+
 SPEAKING_RESULTS = {
     'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
              'transcript': 'Practising English every day makes you a more confident speaker.',
              'evaluation': 'أداء ممتاز: نطق واضح وطلاقة جيدة. حافظ على نفس الإيقاع.',
              'word_errors': [{'word': 'confident', 'type': 'mispronunciation',
                               'explanation': 'الضغط يكون على أول مقطع: CON-fi-dent.'}],
-             'billed_seconds': 12},
+             'billed_seconds': 12, **_said({3: 420, 4: 60})},
     'fair': {'scores': {'accuracy': 78, 'fluency': 60, 'completeness': 90, 'overall': 76},
              'transcript': 'Practising English every day makes you more confident speaker.',
              'evaluation': 'نطق جيد لكن تخطّيت كلمة وتحتاج لتقليل التوقف بين الكلمات.',
@@ -303,7 +310,7 @@ SPEAKING_RESULTS = {
                               'explanation': 'الكلمة دي ناقصة، قولها قبل more.'},
                              {'word': 'speaker', 'type': 'mispronunciation',
                               'explanation': 'اطّول صوت الـ ea وخلّي الضغط على أول مقطع.'}],
-             'billed_seconds': 12},
+             'billed_seconds': 12, **_said({3: 90, 4: 520})},
     'weak': {'scores': {'accuracy': 45, 'fluency': 40, 'completeness': 70, 'overall': 52},
              'transcript': 'Practicing English every day make you more confidence speaker.',
              'evaluation': 'يحتاج إلى مزيد من التدريب على نطق الكلمات الطويلة وإكمال الجملة كاملة.',
@@ -313,7 +320,7 @@ SPEAKING_RESULTS = {
                               'explanation': 'الكلمة دي ناقصة، قولها قبل more.'},
                              {'word': 'confident', 'type': 'mispronunciation',
                               'explanation': 'الكلمة بتخلص بـ dent مش dence.'}],
-             'billed_seconds': 17},
+             'billed_seconds': 17, **_said({3: 300, 4: 450})},
 }
 
 
@@ -1489,7 +1496,7 @@ class Command(BaseCommand):
                         remote_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'seed-speaking-{user.pk}-{no}')),
                         recording_seconds=12 if key != 'weak' else 17)
                     if state == 'ready':
-                        sa.result = sp.normalize_result(SPEAKING_RESULTS[key], config)
+                        sa.result = sp.normalize_result(sp._service_result(SPEAKING_RESULTS[key]), config)
                     elif state == 'failed':
                         sa.error = 'audio_rejected_422'
                     sa.save()

@@ -166,8 +166,8 @@ edit that lecture.
 `GET /api/courses/<course>/lectures/<id>/vstream/`: the same checks as opening the lecture, then `{status: 'READY',
 embed_url, token_expires_at}`, or `{status}` alone while the video is not ready. The address is asked from VStream
 (`POST /libraries/{lib}/playback-tokens`, scope `playback:sign`) for one viewer (`lms-u<id>`) and the site
-`VSTREAM_ALLOWED_DOMAIN` (required, else 503). It lasts the lecture's length plus 15 minutes (at most 4 hours, never
-past the end of the student's access) and carries the student's name and phone as the player's moving watermark.
+`VSTREAM_ALLOWED_DOMAIN` (required, else 503). It lasts at most 15 minutes (never past the end of
+the student's access; the player asks for a new one while it plays) and carries the student's name and phone as the player's moving watermark.
 **Both are sent to VStream.** A lock or a removal made after an address was issued takes effect when it expires. Each
 issue is recorded (`VStreamPlaybackGrant`, no token).
 
@@ -197,7 +197,7 @@ the dashboard's origin (CORS) and expose `Upload-Offset`.
 
 A ready VStream lecture previews in the studio (both layouts). The studio payload says `preview: {kind: 'vstream'}`
 (only while the feature is on) and the player asks `GET /api/vstream/lectures/<id>/playback/`: the studio's read rule
-(dashboard access + `courses.view_lecture`), viewer `lms-staff<id>`, no name or phone, not counted as a student, and
+(dashboard access + `courses.view_lecture`), viewer `lms-staff<id>`, watermarked with the staff member's own name, phone and the date, not counted as a student, and
 recorded in `VStreamPlaybackGrant`. The token lasts 10 minutes and the preview renews it in place.
 
 Their player answers `frame-ancestors 'self' https://<allowed_domain> http://<allowed_domain>`, so the token must name

@@ -78,6 +78,13 @@ class LoginSecurityTests(BaseAPITest):
         resp = self.client.post('/api/auth/token/refresh/', {'refresh': tokens['refresh']}, format='json')
         self.assertEqual(resp.status_code, 401)
 
+    def test_refresh_for_an_account_that_no_longer_exists_ends_the_session(self):
+        from rest_framework_simplejwt.tokens import RefreshToken
+        token = RefreshToken()   # as left in a browser by a deleted account, or by another database
+        token['user_id'] = 999_999
+        resp = self.client.post('/api/auth/token/refresh/', {'refresh': str(token)}, format='json')
+        self.assertEqual(resp.status_code, 401, resp.content)   # not a 500: the apps retry those for ever
+
     def test_refresh_rotation_blacklists_old_token(self):
         user = Factory.school_student()
         tokens = self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': STRONG_PASSWORD},
