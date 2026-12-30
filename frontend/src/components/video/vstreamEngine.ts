@@ -24,6 +24,8 @@ const MIN_RENEW_MS = 30_000
 const RETRY_MS = 60_000 // a renewal that failed is asked for again, while the present address still holds
 const STALL_MS = 5_000
 const SETTLED_MS = 800
+const BACKOFF_MS = [2_000, 6_000] // no address (VStream busy or out of reach): asked for again after these, then it says so
+const MAX_WAIT_MS = 60_000
 const SILENT_MS = 20_000 // no word from the player for this long after loading it: an error, not an endless wait
 
 /** The nearest shade that is seen on their dark bar (the played part of the line) and carries their white icons: 3:1 each. */
@@ -39,6 +41,16 @@ export function brandColor(el: Element): string | null {
   const css = getComputedStyle(el)
   const value = (css.getPropertyValue('--ui-primary-ink') || css.getPropertyValue('--brand-primary')).trim()
   return /^#[0-9a-f]{6}$/i.test(value) ? onDarkBar(value).slice(1) : null
+}
+
+/** What a refused request says: whether asking again can help (not after a 403 or 404), and after how long at least. */
+function refusal(error: unknown): { final: boolean; wait: number } {
+  const { status, data } = (error ?? {}) as { status?: unknown; data?: { retry_after?: unknown } }
+  const after = Number(data?.retry_after)
+  return {
+    final: typeof status === 'number' && status >= 400 && status < 500 && status !== 429,
+    wait: Number.isFinite(after) && after > 0 ? after * 1000 : 0,
+  }
 }
 
 export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket, emit: Emit, title: string): Engine {
@@ -58,6 +70,8 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   let zeroed = false
   let zero: number | undefined
   let resuming = false // loaded with a position (`t`) that the player has not reached yet
+  let tries = 0
+  let wanted = false // told to play while the player was being loaded again: it could not hear it
 
   const send = (command: 'play' | 'pause' | 'seek', time?: number) =>
     frame?.contentWindow?.postMessage({ source: 'vstream-host', command, ...(time === undefined ? {} : { time }) }, origin)
@@ -88,6 +102,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
         emit({ error: ticket.status === 'UPLOADING' || ticket.status === 'PROCESSING' ? 'preparing' : 'playback' })
         return
       }
+      tries = 0
       const url = new URL(ticket.embed_url)
       color = brandColor(host)
       if (color) url.searchParams.set('color', color) // never their purple
@@ -113,17 +128,22 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       expires = Date.parse(ticket.token_expires_at ?? '') || 0
       const left = expires - Date.now()
       if (left > 0) timer = window.setTimeout(() => void load(true), Math.max(MIN_RENEW_MS, left * RENEW_AT))
-    } catch {
+    } catch (error) {
       if (destroyed) return
-      if (quiet) retryQuietly()
-      else emit({ error: 'playback' })
+      const { final, wait } = refusal(error)
+      if (quiet) retryQuietly(wait)
+      else if (!final && tries < BACKOFF_MS.length && wait <= MAX_WAIT_MS) {
+        timer = window.setTimeout(() => void load(), Math.max(BACKOFF_MS[tries], wait))
+        tries += 1
+      } else { tries = 0; emit({ error: 'playback' }) }
     } finally {
       loading = false
     }
   }
 
-  function retryQuietly() {
-    if (Date.now() + RETRY_MS < expires) timer = window.setTimeout(() => void load(true), RETRY_MS)
+  function retryQuietly(wait = 0) {
+    const after = Math.max(RETRY_MS, wait)
+    if (Date.now() + after < expires) timer = window.setTimeout(() => void load(true), after)
   }
 
   function onMessage(e: MessageEvent) {
@@ -158,14 +178,14 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       window.clearTimeout(zero)
       const toZero = (left: number) => {
         zeroed = true
-        if (playing || current !== 0) return
+        if (playing || wanted || current !== 0) return
         send('seek', 0)
         if (left) zero = window.setTimeout(() => toZero(left - 1), 3 * SETTLED_MS)
       }
       zero = window.setTimeout(() => toZero(2), SETTLED_MS)
     }
-    if (d.event === 'ready') { if (playing) send('play') }
-    else if (d.event === 'play') { patch.playing = playing = true; watch() }
+    if (d.event === 'ready') { if (playing || wanted) send('play') }
+    else if (d.event === 'play') { wanted = false; patch.playing = playing = true; watch() }
     else if (d.event === 'pause' || d.event === 'ended') { patch.playing = playing = false; stalled = 0; window.clearTimeout(stall) }
     else if (d.event === 'timeupdate' && playing) retried = false
     emit(patch)
@@ -181,8 +201,8 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   void load()
 
   return {
-    play: () => { send('play'); stalled = 0; watch() },
-    pause: () => { window.clearTimeout(stall); send('pause') },
+    play: () => { wanted = true; send('play'); stalled = 0; watch() },
+    pause: () => { wanted = false; window.clearTimeout(stall); send('pause') },
     seek: (s) => { current = Math.max(0, s); send('seek', current); emit({ current }) },
     // it takes play, pause and seek only: sound, speed and quality are set in its own controls
     setVolume: () => {},

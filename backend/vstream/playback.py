@@ -24,8 +24,16 @@ from payments.access import valid_enrollments
 from . import client as vc, factory, signing
 from .models import VStreamPlaybackGrant
 
-TTL_MARGIN_SECONDS = 15 * 60   # the lecture's length plus this, so pausing does not cut a sitting short
 logger = logging.getLogger(__name__)
+
+
+def _unavailable(exc):
+    """No address now. `retry_after` (their 429): in the body too, a page on another origin cannot read the header."""
+    body = {'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'}
+    wait = getattr(exc, 'retry_after', None)
+    if wait:
+        body['retry_after'] = int(wait)
+    return Response(body, status=503 if exc.transient else 502, headers={'Retry-After': str(int(wait))} if wait else None)
 
 
 def _access_seconds_left(user, course):
@@ -90,10 +98,8 @@ def _issue(request, lecture, video, *, domain_key, viewer_id, watermark, access_
     library = getattr(client, 'library_uuid', None)
     if library and video.library_uuid != library and str(cfg.get('LIBRARY_UUID') or '') == library:
         raise NotFound   # a video of another library cannot be played with this server's key
-    length = video.duration_seconds or lecture.duration_seconds
     try:
-        ttl = signing.effective_ttl(int(length) + TTL_MARGIN_SECONDS if length else signing.DEFAULT_TTL_SECONDS,
-                                    access_seconds)
+        ttl = signing.effective_ttl(signing.MAX_TTL_SECONDS, access_seconds)
     except signing.AccessEnded:
         raise NotFound from None
     issued = timezone.now()
@@ -101,8 +107,7 @@ def _issue(request, lecture, video, *, domain_key, viewer_id, watermark, access_
         ticket = client.create_playback_token(video.uuid, viewer_id=viewer_id, allowed_domain=domain,
                                               ttl_seconds=ttl, watermark_text=watermark)
     except vc.VStreamError as exc:
-        return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'},
-                        status=503 if exc.transient else 502)
+        return _unavailable(exc)
     embed = ticket.get('embed_url') if isinstance(ticket, dict) else None
     if demo and isinstance(embed, str) and embed.startswith(DEMO_PLAYER_PATH):
         embed = request.build_absolute_uri(embed)
@@ -117,6 +122,12 @@ def _issue(request, lecture, video, *, domain_key, viewer_id, watermark, access_
                                         video_uuid=video.uuid, issued_at=issued, expires_at=expires)
     return _answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed,
                     'watermarked': _watermark_accepted(ticket, watermark)})
+
+
+def _watermark_of(user):
+    """Drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)."""
+    name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
+    return ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
 
 
 def _watermark_accepted(ticket, text):
@@ -145,17 +156,14 @@ class PlaybackView(_CourseContentMixin, APIView):
         if video.status != 'READY':
             return _answer({'status': video.status})
         user = request.user
-        # drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)
-        name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
-        watermark = ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
         return _issue(request, lecture, video, domain_key='ALLOWED_DOMAIN', viewer_id=f'lms-u{user.pk}',
-                      watermark=watermark,
+                      watermark=_watermark_of(user),
                       access_seconds=_access_seconds_left(user, course))
 
 
 class StaffPlaybackView(APIView):
     """GET /api/vstream/lectures/<pk>/playback/: the lecture studio's preview. The studio's own read rule (dashboard
-    access + courses.view_lecture). No name or phone goes to VStream, and the viewer is never counted as a student."""
+    access + courses.view_lecture). Watermarked with the staff member's own name and phone; never counted as a student."""
     permission_classes = [requires_feature('vstream_video'), requires_feature('lecture_studio'), LectureStudioPermission]
     throttle_classes = [TicketThrottle]
 
@@ -166,4 +174,5 @@ class StaffPlaybackView(APIView):
             return _answer({'status': video.status})
         # their player lets only the token's site frame it, so the student domain would not do here
         return _issue(request, lecture, video, domain_key='STAFF_DOMAIN',
-                      viewer_id=f'lms-staff{request.user.pk}', watermark='', access_seconds=STAFF_TTL_SECONDS)
+                      viewer_id=f'lms-staff{request.user.pk}', watermark=_watermark_of(request.user),
+                      access_seconds=STAFF_TTL_SECONDS)

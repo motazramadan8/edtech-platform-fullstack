@@ -47,7 +47,7 @@ class PlaybackTests(BaseAPITest):
         self.assertIn(f'/player/{UUID}', r.data['embed_url'])
         self.assertEqual(self.fake.playback_calls, [{
             'video_uuid': UUID, 'viewer_id': f'lms-u{self.student.pk}', 'allowed_domain': 'school.test',
-            'ttl_seconds': 1800 + 900,
+            'ttl_seconds': 900,
             'watermark_text': ' · '.join(p for p in (self.student.full_name, self.student.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)}])
         self.assertNotIn(SECRET, r.content.decode())
         grant = VStreamPlaybackGrant.objects.get()
@@ -75,7 +75,7 @@ class PlaybackTests(BaseAPITest):
         Enrollment.objects.create(user=self.student, course=self.course,
                                   expires_at=timezone.now() - datetime.timedelta(days=5))
         self.assertEqual(self.get().status_code, 200)
-        self.assertEqual(self.fake.playback_calls[0]['ttl_seconds'], 1800 + 900)
+        self.assertEqual(self.fake.playback_calls[0]['ttl_seconds'], 900)
 
     def test_one_viewer_cannot_use_up_the_servers_key(self):
         Enrollment.objects.create(user=self.student, course=self.course)
@@ -109,6 +109,22 @@ class PlaybackTests(BaseAPITest):
         with features():
             self.assertEqual(self.auth(self.student).get(self.url).status_code, 404)
         self.assertFalse(VStreamPlaybackGrant.objects.exists())
+
+    def test_when_vstream_says_wait_the_page_is_told_how_long(self):
+        Enrollment.objects.create(user=self.student, course=self.course)
+        with mock.patch.object(self.fake, 'create_playback_token', mock.Mock(side_effect=vc.RateLimited(retry_after=7))):
+            r = self.get()
+        self.assertEqual((r.status_code, r['Retry-After'], r.data['retry_after']), (503, '7', 7))
+        with mock.patch.object(self.fake, 'create_playback_token', mock.Mock(side_effect=vc.Unavailable('down'))):
+            r = self.get()
+        self.assertFalse(r.has_header('Retry-After'))
+        self.assertNotIn('retry_after', r.data)
+
+    def test_a_long_lecture_gets_a_short_token(self):
+        Enrollment.objects.create(user=self.student, course=self.course)
+        VStreamVideo.objects.filter(pk=self.video.pk).update(duration_seconds=4 * 3600)
+        self.assertEqual(self.get().status_code, 200)
+        self.assertEqual(self.fake.playback_calls[0]['ttl_seconds'], 900)
 
     def test_no_token_while_it_is_not_ready_or_not_set_up(self):
         Enrollment.objects.create(user=self.student, course=self.course)

@@ -166,6 +166,45 @@ describe('vstreamEngine', () => {
     engine.destroy()
   })
 
+  it('asks again before it shows an error: after the time it was told, else after 2 and 6 seconds', async () => {
+    vi.useFakeTimers()
+    const refused = (status: unknown, data: object = {}) => ({ status, data })
+    const fetchTicket = vi.fn().mockRejectedValueOnce(refused(503, { retry_after: 7 })).mockRejectedValueOnce(refused('FETCH_ERROR'))
+      .mockResolvedValue(ticket('a'))
+    const { emit, frame, engine } = await start(fetchTicket)
+    await vi.advanceTimersByTimeAsync(6_900)
+    expect(fetchTicket).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(fetchTicket).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(frame().src).toContain('token=a')
+    expect(emit).not.toHaveBeenCalledWith({ error: 'playback' })
+    engine.destroy()
+  })
+
+  it('says so when asking again does not help, and at once after a refusal that will not change', async () => {
+    vi.useFakeTimers()
+    for (const [error, calls] of [[{ status: 503, data: {} }, 3], [{ status: 404, data: {} }, 1], [{ status: 503, data: { retry_after: 120 } }, 1]] as const) {
+      const fetchTicket = vi.fn().mockRejectedValue(error)
+      const { emit, engine } = await start(fetchTicket)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchTicket).toHaveBeenCalledTimes(calls)
+      expect(emit).toHaveBeenLastCalledWith({ error: 'playback' })
+      engine.destroy()
+    }
+  })
+
+  it('plays when told to while the player was loading', async () => {
+    vi.useFakeTimers()
+    const { frame, say, engine } = await start(async () => ticket('a'))
+    const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
+    engine.play() // the question was answered during a renewal: nobody hears this
+    sent.mockClear()
+    say(player({ event: 'ready', currentTime: 0 }))
+    expect(sent.mock.calls.map(([m]) => (m as { command: string }).command)).toEqual(['play'])
+    engine.destroy()
+  })
+
   it('says so while the video is not ready', async () => {
     vi.useFakeTimers()
     const { emit, host } = await start(async () => ({ status: 'PROCESSING' }))

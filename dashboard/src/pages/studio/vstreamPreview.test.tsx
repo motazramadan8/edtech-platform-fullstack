@@ -169,8 +169,27 @@ describe("studio preview of a VStream lecture", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("says so when no address comes", async () => {
-    render(<StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={vi.fn().mockRejectedValue(new Error("503"))} onTime={() => {}} onControl={() => {}} />);
-    expect(await screen.findByRole("alert")).toBeTruthy();
+  it("asks again when no address comes, as long as it was told, then says so; a refusal is said at once", async () => {
+    vi.useFakeTimers();
+    try {
+      const show = (ticket: () => Promise<never>) => render(
+        <StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={() => {}} onControl={() => {}} />);
+      const busy = vi.fn().mockRejectedValueOnce({ status: 503, data: { retry_after: 7 } }).mockRejectedValue({ status: 503, data: {} });
+      show(busy);
+      await act(() => vi.advanceTimersByTimeAsync(6_900));
+      expect(busy).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(busy).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("alert")).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      expect(busy).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole("alert")).toBeTruthy();
+      cleanup();
+      const refused = vi.fn().mockRejectedValue({ status: 404, data: {} });
+      show(refused);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(screen.getByRole("alert")).toBeTruthy();
+      expect(refused).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
   });
 });
