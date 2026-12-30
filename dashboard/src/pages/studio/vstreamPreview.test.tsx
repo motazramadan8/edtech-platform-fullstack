@@ -83,7 +83,7 @@ describe("studio preview of a VStream lecture", () => {
       );
       await act(() => vi.advanceTimersByTimeAsync(0));
       const frame = document.querySelector("iframe")!;
-      expect(frame.src).toBe("https://player.example.test/player/v1?token=a&color=194e6b");
+      expect(frame.src).toBe("https://player.example.test/player/v1?token=a&color=30607a");
       const say = (event: string, currentTime: number) => act(async () => {
         window.dispatchEvent(new MessageEvent("message", { origin: "https://player.example.test", source: frame.contentWindow,
           data: { source: "vstream-player", version: 1, event, currentTime, duration: 900 } }));

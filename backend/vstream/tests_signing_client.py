@@ -12,12 +12,13 @@ import hmac
 import json
 import logging
 import socket
+import time
 from unittest import mock
 
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
-from . import client as vc
+from . import client as vc, factory
 from . import signing as sg
 
 WSECRET = 'whsec_golden_test_secret'
@@ -240,10 +241,10 @@ class NoSocketMixin:
 
 
 class RealClientTests(NoSocketMixin, SimpleTestCase):
-    def make(self, *answers, clock=None):
+    def make(self, *answers, clock=None, gate=None):
         self.http = _Transport(*answers)
         kw = {'clock': clock} if clock else {}
-        return vc.RealVStreamClient(vc.DEFAULT_BASE, KEY, LIB, http=self.http, **kw)
+        return vc.RealVStreamClient(vc.DEFAULT_BASE, KEY, LIB, http=self.http, gate=gate, **kw)
 
     def test_request_shape(self):
         c = self.make(_Resp(200, {'data': {'uuid': 'v1', 'status': 'active'}}))
@@ -286,6 +287,35 @@ class RealClientTests(NoSocketMixin, SimpleTestCase):
     def test_list_videos_shape(self):
         c = self.make(_Resp(200, {'data': [{'uuid': 'a'}], 'meta': {'total': 1}}))
         self.assertEqual(c.list_videos(), {'items': [{'uuid': 'a'}], 'meta': {'total': 1}})
+
+    def test_told_to_wait_the_whole_server_waits_not_one_request(self):
+        cache.delete(factory.SharedWait.KEY)
+        self.addCleanup(cache.delete, factory.SharedWait.KEY)
+        first = self.make(_Resp(429, headers={'Retry-After': '30'}), gate=factory.SharedWait())
+        with self.assertRaises(vc.RateLimited):
+            first.get_status('v')
+        second = self.make(_Resp(200, {'data': {}}), gate=factory.SharedWait())   # the next request's own client
+        with self.assertRaises(vc.RateLimited) as ctx:
+            second.get_status('v')
+        self.assertTrue(28 <= ctx.exception.retry_after <= 30)
+        self.assertEqual(self.http.requests, [])
+        with mock.patch('vstream.factory.time') as clock:
+            clock.time.return_value = time.time() + 31
+            second.get_status('v')
+        self.assertEqual(len(self.http.requests), 1)
+
+    def test_a_ticket_that_got_no_answer_is_asked_for_once_more(self):
+        kw = dict(viewer_id='u', watermark_text='w', allowed_domain='x.test', ttl_seconds=60)
+        ok = _Resp(200, {'data': {'embed_url': 'https://p/'}})
+        self.assertEqual(self.make(TimeoutError(), ok).create_playback_token('v', **kw), {'embed_url': 'https://p/'})
+        with self.assertRaises(vc.Timeout):
+            self.make(TimeoutError(), TimeoutError(), ok).create_playback_token('v', **kw)
+        self.assertEqual(len(self.http.requests), 2)
+        with self.assertRaises(vc.Unavailable):          # an answer is an answer
+            self.make(_Resp(500), ok).create_playback_token('v', **kw)
+        self.assertEqual(len(self.http.requests), 1)
+        with self.assertRaises(vc.Timeout):              # other calls are never repeated
+            self.make(TimeoutError(), ok).reprocess_video('v')
 
     def test_error_mapping(self):
         cases = [(401, vc.KeyRejected), (403, vc.KeyRejected), (404, vc.NotFound), (422, vc.Rejected), (400, vc.Rejected),

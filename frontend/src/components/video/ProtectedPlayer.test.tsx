@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /* The lecture watermark's place (docs/design/redesign.md §4.1): always the child of the player wrapper, the element
@@ -50,9 +50,8 @@ describe('ProtectedPlayer: VStream', () => {
       <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" interactive={{ overlay }} />
     </VStreamTicketContext.Provider>)
 
-  it('leaves the watermark and every control to VStream', () => {
+  it('leaves every control to VStream', () => {
     const { container } = render(vstream())
-    expect(container.textContent).not.toContain('01000000001')
     expect(container.querySelectorAll('button[aria-label^="player."], input')).toHaveLength(0)
   })
 
@@ -71,5 +70,19 @@ describe('ProtectedPlayer: VStream', () => {
   it('other sources keep our controls', () => {
     const { container } = render(<ProtectedPlayer video={video} watermark="x" />)
     expect(container.querySelector('[aria-label="player.settings"]')).not.toBeNull()
+  })
+
+  it('draws our watermark until VStream confirmed its own, and whenever it does not', async () => {
+    for (const [answer, ours] of [[true, false], [false, true], [undefined, true]] as const) {
+      const { container, unmount } = render(
+        <VStreamTicketContext.Provider value={async () => ({ status: 'READY', embed_url: 'https://player.test/p?token=a', watermarked: answer })}>
+          <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" />
+        </VStreamTicketContext.Provider>)
+      expect(container.textContent).toContain('01000000001') // before the answer
+      await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull())
+      expect(container.textContent!.includes('01000000001')).toBe(ours)
+      expect(container.querySelector('iframe')!.allow.includes('fullscreen')).toBe(!ours)
+      unmount()
+    }
   })
 })

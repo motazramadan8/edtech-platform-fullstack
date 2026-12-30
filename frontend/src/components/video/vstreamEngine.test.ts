@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { contrast } from '../../../../clients/brand-colors'
 import { vstreamEngine, type VStreamTicket } from './vstreamEngine'
 
 const ORIGIN = 'https://player.test'
@@ -8,7 +9,7 @@ const ticket = (token: string, inMs = 3_600_000): VStreamTicket =>
 async function start(fetchTicket: () => Promise<VStreamTicket>) {
   const host = document.body.appendChild(document.createElement('div'))
   const emit = vi.fn()
-  const engine = vstreamEngine(host, fetchTicket, emit)
+  const engine = vstreamEngine(host, fetchTicket, emit, 'Lecture video')
   await vi.advanceTimersByTimeAsync(0)
   const frame = () => host.querySelector('iframe')!
   const say = (data: object, origin = ORIGIN) =>
@@ -26,7 +27,7 @@ describe('vstreamEngine', () => {
     expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a`)
     expect(frame().allow).toContain("picture-in-picture 'none'")
     frame().dispatchEvent(new Event('load')) // a frame the browser refused also fires this
-    expect(emit).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ ready: true }))
     emit.mockClear()
     say(player({ event: 'timeupdate', currentTime: 5 }), 'https://evil.test')
     say({ event: 'timeupdate', currentTime: 5 })
@@ -47,6 +48,81 @@ describe('vstreamEngine', () => {
     await vi.advanceTimersByTimeAsync(80_000)
     expect(fetchTicket).toHaveBeenCalledTimes(2)
     expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&t=42`)
+    engine.destroy()
+  })
+
+  it('a failed renewal never covers a working player, and is asked for again until the address ends', async () => {
+    vi.useFakeTimers()
+    const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a', 1_000_000)).mockRejectedValueOnce(new Error('503'))
+      .mockResolvedValueOnce({ status: 'PROCESSING' }).mockResolvedValue(ticket('b'))
+    const { frame, say, engine, emit } = await start(fetchTicket)
+    expect(frame().title).toBe('Lecture video')
+    say(player({ event: 'pause', currentTime: 30 })) // paused: no message will come to wake it
+    emit.mockClear()
+    await vi.advanceTimersByTimeAsync(800_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(3)
+    expect(emit).not.toHaveBeenCalled()
+    expect(frame().src).toContain('token=a')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(frame().src).toContain('token=b')
+    engine.destroy()
+  })
+
+  it('stops asking once the address has ended', async () => {
+    vi.useFakeTimers()
+    const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a', 1_000_000)).mockRejectedValue(new Error('403'))
+    const { emit, engine, say } = await start(fetchTicket)
+    say(player({ event: 'ready', currentTime: 0 }))
+    await vi.advanceTimersByTimeAsync(1_000_000)
+    const calls = fetchTicket.mock.calls.length
+    await vi.advanceTimersByTimeAsync(3_600_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(calls)
+    expect(emit).not.toHaveBeenCalledWith({ error: 'playback' })
+    engine.destroy()
+  })
+
+  it('gets a player that stands still going again: the same second, then a new load, once each', async () => {
+    vi.useFakeTimers()
+    const fetchTicket = vi.fn(async () => ticket('a'))
+    const { frame, say, engine, emit } = await start(fetchTicket)
+    const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
+    const commands = () => sent.mock.calls.map(([m]) => (m as { command: string }).command)
+    say(player({ event: 'timeupdate', currentTime: 12 }))
+    say(player({ event: 'pause', currentTime: 12 })) // a question came up
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(commands()).toEqual([]) // paused is not stuck
+    engine.play()
+    say(player({ event: 'play', currentTime: 12 }))
+    await vi.advanceTimersByTimeAsync(4_900)
+    expect(commands()).toEqual(['play'])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(commands()).toEqual(['play', 'seek', 'play'])
+    expect(fetchTicket).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(2)
+    expect(frame().src).toContain('t=12')
+    say(player({ event: 'ready', currentTime: 0 }))
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fetchTicket).toHaveBeenCalledTimes(2) // never a loop
+    expect(emit).not.toHaveBeenCalledWith({ error: 'playback' })
+    say(player({ event: 'timeupdate', currentTime: 13 })) // it moved: the next stall is helped again
+    const again = vi.spyOn(frame().contentWindow!, 'postMessage') // the new load has a new window
+    await vi.advanceTimersByTimeAsync(5_100)
+    expect(again.mock.calls.map(([m]) => (m as { command: string }).command)).toEqual(['seek', 'play'])
+    engine.destroy()
+  })
+
+  it('leaves a video alone that plays', async () => {
+    vi.useFakeTimers()
+    const { frame, say, engine } = await start(async () => ticket('a'))
+    const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
+    say(player({ event: 'play', currentTime: 0 }))
+    for (let s = 1; s < 30; s++) { say(player({ event: 'timeupdate', currentTime: s })); await vi.advanceTimersByTimeAsync(1_000) }
+    say(player({ event: 'ended', currentTime: 30 }))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sent).not.toHaveBeenCalled()
     engine.destroy()
   })
 
@@ -88,7 +164,11 @@ describe('vstreamEngine', () => {
     paint('#194e6b')
     const fetchTicket = vi.fn(async () => ticket('a'))
     const { frame, say, engine } = await start(fetchTicket)
-    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&color=194e6b`)
+    const shade = new URL(frame().src).searchParams.get('color')!
+    expect(shade).toMatch(/^[0-9a-f]{6}$/) // the dark brand blue, just light enough for their dark bar
+    expect(contrast(`#${shade}`, '#000000')).toBeGreaterThanOrEqual(3)
+    expect(contrast(`#${shade}`, '#ffffff')).toBeGreaterThan(4.5)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&color=${shade}`)
     say(player({ event: 'play', currentTime: 5 }))
     paint('#6a8c9f')
     document.documentElement.classList.toggle('dark')

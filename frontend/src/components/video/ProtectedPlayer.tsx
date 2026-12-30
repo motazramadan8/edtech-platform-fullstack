@@ -79,6 +79,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   raisedWatermark?: boolean
 }) {
   const { t } = useTranslation()
+  const frameTitle = t('player.frameTitle')
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
@@ -141,15 +142,16 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
     } else if (kind === 'vimeo' && hostRef.current) {
       engine = vimeoEngine(hostRef.current, video.external_id, emit)
     } else if (kind === 'vstream' && hostRef.current && fetchTicket) {
-      engine = vstreamEngine(hostRef.current, fetchTicket, emit)
+      engine = vstreamEngine(hostRef.current, fetchTicket, emit, frameTitle)
     }
     engineRef.current = engine
     return () => { stopRenewal(); engine?.destroy(); engineRef.current = null }
-  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh, fetchTicket])
+  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh, fetchTicket, frameTitle])
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement)
+    // a frame that went full screen by itself (VStream's own button) leaves this wrapper as it is, with its height
+    const onChange = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement.tagName !== 'IFRAME')
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
@@ -265,8 +267,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {/* click shield over embeds (no access to YouTube/Vimeo UI) and play/pause on click */}
       {kind !== 'html5' && !ownControls && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
 
-      {/* a VStream lecture carries VStream's own watermark (name, phone, date from the signed token), not ours too */}
-      {kind === 'vstream' ? null : raisedWatermark
+      {/* a VStream lecture carries VStream's own watermark (name, phone, date from the signed token) once
+          its answer confirmed the text; until then, and whenever it does not, ours is drawn */}
+      {kind === 'vstream' && state.watermarked ? null : raisedWatermark
         ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
         : <MovingWatermark text={watermark} onTamper={onTamper} />}
 
