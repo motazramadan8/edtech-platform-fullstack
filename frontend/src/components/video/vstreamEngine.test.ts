@@ -23,7 +23,7 @@ describe('vstreamEngine', () => {
   it('shows the signed player and follows only its own messages', async () => {
     vi.useFakeTimers()
     const { emit, frame, say, engine, host } = await start(async () => ticket('a'))
-    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&controls=0`)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a`)
     frame().dispatchEvent(new Event('load')) // a frame the browser refused also fires this
     expect(emit).not.toHaveBeenCalled()
     emit.mockClear()
@@ -45,7 +45,7 @@ describe('vstreamEngine', () => {
     say(player({ event: 'timeupdate', currentTime: 42.7 }))
     await vi.advanceTimersByTimeAsync(80_000)
     expect(fetchTicket).toHaveBeenCalledTimes(2)
-    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&controls=0&t=42`)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&t=42`)
     engine.destroy()
   })
 
@@ -71,7 +71,7 @@ describe('vstreamEngine', () => {
     say(player({ event: 'timeupdate', currentTime: 30 }))
     say(player({ event: 'error', errorCode: 'x' }))
     await vi.advanceTimersByTimeAsync(0)
-    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&controls=0&t=30`)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&t=30`)
     say(player({ event: 'ready', currentTime: 0, duration: 600 }))
     expect(emit).toHaveBeenLastCalledWith({ ready: true, error: null, duration: 600 }) // not back to 0
     say(player({ event: 'error', errorCode: 'x' }))

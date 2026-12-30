@@ -1,5 +1,6 @@
 /**
- * VStream lectures: their hosted player in an iframe, driven by our controls over postMessage. Checked against the
+ * VStream lectures: their hosted player in an iframe with ITS controls (speed, quality, volume, full screen);
+ * ours are not drawn. Our page follows it over postMessage (progress, chapters, in-video questions). Checked against the
  * real player (docs/VSTREAM_VIDEO.md): it sends `{source: 'vstream-player', version: 1, event, currentTime, duration,
  * paused, muted, errorCode?}` and takes `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`.
  * Anything else is ignored.
@@ -46,16 +47,13 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
         return
       }
       const url = new URL(ticket.embed_url)
-      url.searchParams.set('controls', '0') // ours are drawn over it
       if (current > 1) url.searchParams.set('t', String(Math.floor(current)))
       origin = url.origin
       if (!frame) {
         frame = document.createElement('iframe')
         frame.allow = 'autoplay; fullscreen; encrypted-media'
         frame.referrerPolicy = 'strict-origin-when-cross-origin'
-        frame.setAttribute('tabindex', '-1')
         frame.style.border = '0'
-        frame.style.pointerEvents = 'none' // our controls only, as for the other embeds
         host.appendChild(frame)
       }
       frame.src = url.toString()
@@ -104,7 +102,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     play: () => send('play'),
     pause: () => send('pause'),
     seek: (s) => { current = Math.max(0, s); send('seek', current); emit({ current }) },
-    // the guide documents play, pause and seek only: sound, speed and quality are not ours to set
+    // it takes play, pause and seek only: sound, speed and quality are set in its own controls
     setVolume: () => {},
     setMuted: () => {},
     setRate: () => {},
