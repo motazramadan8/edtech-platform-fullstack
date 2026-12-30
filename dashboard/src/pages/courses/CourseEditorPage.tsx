@@ -36,8 +36,7 @@ import { apiErrorMessage } from "@/services/libraryApi";
 import { LegacySurface } from "@/components/LegacySurface";
 import { WriteAction } from "@/components/WriteAction";
 import { useReadOnly } from "@/lib/suspension";
-import { useLegacyText } from "./legacyText";
-import { useStaffUiVersion } from "@/lib/uiVersion";
+import { useLegacyText, useLegacyTitleFont } from "./legacyText";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -1467,7 +1466,7 @@ export function CourseEditorPage() {
 
 function CourseEditorPageBody() {
   const lt = useLegacyText();
-  const v2 = useStaffUiVersion() === "v2";
+  const titleFont = useLegacyTitleFont();
   const readOnly = useReadOnly();
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
@@ -1529,8 +1528,7 @@ function CourseEditorPageBody() {
           <InlineEdit
             value={course.title}
             onSave={handleSaveTitle}
-            // the current screens set titles in the serif; inside the v2 shell it is the dashboard's own font
-            className={cn("text-sm font-semibold text-[#E8EEF8]", !v2 && "font-[Marion]")}
+            className={cn("text-sm font-semibold text-[#E8EEF8]", titleFont)}
           />
         </div>
 
