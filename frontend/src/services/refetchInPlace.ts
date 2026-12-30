@@ -33,12 +33,13 @@ export function refetchInPlace(): ThunkAction<void, RootState, unknown, UnknownA
         const before = getState().api.queries[key]
         if (emptied || !before) return   // emptied meanwhile: the page asks by itself
         const { error } = await dispatch(endpoints[name]!.initiate(entry.originalArgs, { forceRefetch: true, subscribe: false }))
-        if (emptied || error === undefined || before.data === undefined) return
+        const shown = getState().api.queries[key]?.data   // as it is now: the page may have written to it meanwhile (progress)
+        if (emptied || error === undefined || shown === undefined) return
         if (refused(error)) {
           emptied = true
           dispatch(baseApi.util.resetApiState())
         } else if (before.status === 'fulfilled') {
-          await dispatch(baseApi.util.upsertQueryData(name as never, entry.originalArgs as never, before.data as never))
+          await dispatch(baseApi.util.upsertQueryData(name as never, entry.originalArgs as never, shown as never))
         }
       }
       const turn = (turns.get(key) ?? Promise.resolve()).then(again).catch(() => {}).finally(() => {

@@ -189,4 +189,25 @@ describe('a language switch on the lecture page', () => {
     await waitFor(() => expect(container.querySelector('video')).toBeNull())
     expect(repeats).toBeGreaterThan(1)
   })
+
+  it('what the page wrote while a repeat was running stays when that repeat fails', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    server(sources.UPLOAD, ['lecture_chapters'])
+    await i18n.changeLanguage('ar')
+    const container = page('v1')
+    await waitFor(() => expect(container.querySelector('video')).not.toBeNull())
+    const answer = globalThis.fetch as unknown as (r: Request) => Promise<Response>
+    let fail = () => {}
+    const failed = new Promise<void>((r) => { fail = r })
+    vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
+      if (!new URL(request.url).pathname.endsWith('/lectures/7/')) return answer(request)
+      await failed
+      return new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } })
+    }))
+    await press()
+    act(() => { store.dispatch(coursesApi.util.updateQueryData('getLecture', { courseId: 3, lectureId: 7 }, (draft) => { draft.title = 'Written meanwhile' })) })
+    await act(async () => { fail(); await new Promise((r) => setTimeout(r, 50)) })
+    expect(screen.getByRole('heading', { level: 1, name: 'Written meanwhile' })).toBeTruthy()
+    expect(screen.queryByText(i18n.t('lecture.notFound'))).toBeNull()
+  })
 })
