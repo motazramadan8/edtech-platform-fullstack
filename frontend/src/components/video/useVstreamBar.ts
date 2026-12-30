@@ -22,8 +22,8 @@ const HOVER_MS = 1200
 /** a mouse not heard of on the strip for this long has left it: their frame gets its moves, and nothing says so here */
 const CROSSING_MS = 150
 
-/** Clip paths of the two layers (`null`: the whole box). The mouse is over the picture: a strip lies above the bar. It is
- * on the bar: its menu may be open, so the strip goes around the bar and the menu's corner, which stay free. */
+/** Clip paths of the two layers (`null`: the whole box). `picture`: the menu is certainly closed, a strip lies above the
+ * bar. `bar`: the menu may be open, so the strip goes around the bar and the menu's corner, which stay free. */
 export const BAR_SHAPES = {
   strip: {
     picture: 'polygon(0 calc(100% - 112px), 100% calc(100% - 112px), 100% calc(100% - 72px), 0 calc(100% - 72px))',
@@ -57,7 +57,9 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
   const [phase, setPhase] = useState<Phase>('shown')
   const [moves, setMoves] = useState(0)
   const [onBar, setOnBar] = useState(false)
-  const [around, setAround] = useState(false)   // the layers have their shape for a mouse on the bar
+  // The bar's menu may be open, so the layers leave its corner free. Nobody tells: it can be opened whenever the mouse is on
+  // the bar, or was while the video was paused, and it is certainly closed once the bar has gone.
+  const [around, setAround] = useState(true)
   const [hovered, setHovered] = useState(false)
   const place = useRef('')
   const lastOnStrip = useRef<Place & { at: number; cameFromBar: boolean } | null>(null)
@@ -71,10 +73,10 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
   useEffect(() => {
     if (!running) return
     const ask = window.setTimeout(() => setPhase((p) => (p === 'hidden' ? p : 'asking')), BAR_REST_MS)
-    const rest = onBar ? undefined : window.setTimeout(() => setPhase('hidden'), BAR_REST_MS + BAR_ANSWER_MS)
+    const rest = onBar ? undefined : window.setTimeout(() => { setPhase('hidden'); setAround(false) }, BAR_REST_MS + BAR_ANSWER_MS)
     return () => { window.clearTimeout(ask); window.clearTimeout(rest) }
   }, [running, moves, onBar])
-  useEffect(() => () => { window.clearTimeout(crossingEnds.current); setOnBar(false); setAround(false); setPhase('shown') }, [running])   // nothing is known of a mouse that moved while it was paused
+  useEffect(() => () => { window.clearTimeout(crossingEnds.current); setOnBar(false); setAround(true); setPhase('shown') }, [running])   // nothing is known of a mouse that moved while it was paused
 
   const at = (e: Place) => `${e.clientX},${e.clientY}`
   const where = around ? 'bar' : 'picture'
@@ -114,7 +116,7 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
         const on = cameFromBar ? !(towards < 0 && STRIP - left <= -towards * STEPS_AHEAD) : towards > 0 && left <= towards * STEPS_AHEAD
         setOnBar(on)
         window.clearTimeout(crossingEnds.current)
-        crossingEnds.current = window.setTimeout(() => setAround(on), CROSSING_MS)   // never under a moving mouse
+        crossingEnds.current = window.setTimeout(() => { if (on) setAround(true) }, CROSSING_MS)   // never under a moving mouse
         show()
       },
     },
@@ -125,7 +127,10 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
       onMouseOver: (e: Place) => { place.current = at(e) },
       onMouseMove: (e: OnLayer) => {
         if (at(e) === place.current) return
-        settle(e.currentTarget.getBoundingClientRect().bottom - e.clientY <= BAR)
+        const on = e.currentTarget.getBoundingClientRect().bottom - e.clientY <= BAR
+        window.clearTimeout(crossingEnds.current)
+        setOnBar(on)
+        if (on) setAround(true)
         show()
       },
     },
