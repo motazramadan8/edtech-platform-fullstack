@@ -19,14 +19,21 @@ vi.mock('@/lib/authSession', async (original) => ({ ...(await original<object>()
 
 let asked: string[] = []
 let revoked = false
+let failing: number | null = null   // the status every repeated request gets (0: no network)
+let hold: Promise<void> | null = null  // the first lecture answer waits for this
 function server(video: () => object, features: string[]) {
   asked = []
   revoked = false
+  failing = null
+  hold = null
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname
     const lang = request.headers.get('Accept-Language')
     asked.push(`${lang} ${path}`)
-    if (revoked && path.endsWith('/lectures/7/')) return new Response(JSON.stringify({ detail: 'x' }), { status: 403, headers: { 'content-type': 'application/json' } })
+    if (failing === 0) throw new TypeError('Failed to fetch')
+    if (failing) return new Response('{}', { status: failing, headers: { 'content-type': 'application/json' } })
+    if (hold && lang === 'ar' && path.endsWith('/lectures/7/')) await hold
+    if (revoked && lang === 'en' && path.endsWith('/lectures/7/')) return new Response(JSON.stringify({ detail: 'x' }), { status: 403, headers: { 'content-type': 'application/json' } })
     const body: unknown = path === '/api/auth/me/' ? { id: 1, user_type: 'STUDENT', is_approved: true, full_name: 'Fixture', phone_number: '01000000001' }
       : path === '/api/features/' ? features
       : path.endsWith('/vstream/') ? { status: 'READY', embed_url: 'https://player.test/player/v1?token=a', expires_in: 900 }
@@ -97,5 +104,51 @@ describe('a language switch on the lecture page', () => {
     await waitFor(() => expect(container.querySelector('video')).toBeNull())
     await waitFor(() => expect(asked.filter((a) => a === 'en /api/courses/3/lectures/7/').length).toBeGreaterThan(1))
     expect(container.querySelector('video')).toBeNull()
+  })
+
+  function page(version: 'v1' | 'v2') {
+    return render(
+      <Provider store={store}>
+        <UiVersionContext.Provider value={version}>
+          <LanguageToggle />
+          <MemoryRouter initialEntries={['/courses/3/lectures/7']}>
+            <Routes><Route path="/courses/:courseId/lectures/:lectureId" element={<AuthGuard><LecturePage /></AuthGuard>} /></Routes>
+          </MemoryRouter>
+        </UiVersionContext.Provider>
+      </Provider>,
+    ).container
+  }
+  const press = () => act(async () => { fireEvent.click(screen.getAllByRole('button', { name: i18n.t('common.switchLanguage') })[0]) })
+
+  it.each([['v1', 500], ['v2', 500], ['v1', 429], ['v2', 429], ['v1', 0], ['v2', 0]] as const)(
+    '%s: a repeated request that fails (%i) leaves the page as it was', async (version, status) => {
+      vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+      server(sources.UPLOAD, ['lecture_chapters'])
+      await i18n.changeLanguage('ar')
+      const container = page(version)
+      await waitFor(() => expect(container.querySelector('video')).not.toBeNull())
+      const before = container.querySelector('video')
+      failing = status
+      await press()
+      await waitFor(() => expect(asked).toContain('en /api/courses/3/lectures/7/'))
+      await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+      expect(screen.queryByText(i18n.t('lecture.notFound'))).toBeNull()
+      expect(container.querySelector('video')).toBe(before)
+      expect(screen.getByRole('heading', { level: 1, name: 'Lecture ar' })).toBeTruthy()
+    })
+
+  it.each(['v1', 'v2'] as const)('%s: refused on the repeat of a first request that was still running: no player stays', async (version) => {
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    server(sources.UPLOAD, ['lecture_chapters'])
+    let release = () => {}
+    hold = new Promise((r) => { release = r })
+    revoked = true
+    await i18n.changeLanguage('ar')
+    const container = page(version)
+    await waitFor(() => expect(asked).toContain('ar /api/courses/3/lectures/7/'))
+    await press()
+    await act(async () => { release() })
+    await waitFor(() => expect(asked.filter((a) => a === 'en /api/courses/3/lectures/7/').length).toBeGreaterThan(1))
+    await waitFor(() => expect(container.querySelector('video')).toBeNull())
   })
 })
