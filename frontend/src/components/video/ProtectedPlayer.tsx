@@ -79,7 +79,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   raisedWatermark?: boolean
 }) {
   const { t } = useTranslation()
+  // read when the frame is made, and set again below: a language switch must never start a player anew
   const frameTitle = t('player.frameTitle')
+  const frameTitleRef = useRef(frameTitle)
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
@@ -142,11 +144,16 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
     } else if (kind === 'vimeo' && hostRef.current) {
       engine = vimeoEngine(hostRef.current, video.external_id, emit)
     } else if (kind === 'vstream' && hostRef.current && fetchTicket) {
-      engine = vstreamEngine(hostRef.current, fetchTicket, emit, frameTitle)
+      engine = vstreamEngine(hostRef.current, fetchTicket, emit, frameTitleRef.current)
     }
     engineRef.current = engine
     return () => { stopRenewal(); engine?.destroy(); engineRef.current = null }
-  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh, fetchTicket, frameTitle])
+  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh, fetchTicket])
+  useEffect(() => {
+    frameTitleRef.current = frameTitle
+    const frame = kind === 'vstream' ? hostRef.current?.querySelector('iframe') : null
+    if (frame) frame.title = frameTitle
+  }, [kind, frameTitle])
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {

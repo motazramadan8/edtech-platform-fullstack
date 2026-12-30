@@ -23,8 +23,16 @@ from . import factory, signing
 from .client import VStreamError
 from .models import VStreamPlaybackGrant
 
-TTL_MARGIN_SECONDS = 15 * 60   # the lecture's length plus this, so pausing does not cut a sitting short
 logger = logging.getLogger(__name__)
+
+
+def _unavailable(exc):
+    """No address now. `retry_after` (their 429): in the body too, a page on another origin cannot read the header."""
+    body = {'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'}
+    wait = getattr(exc, 'retry_after', None)
+    if wait:
+        body['retry_after'] = int(wait)
+    return Response(body, status=503 if exc.transient else 502, headers={'Retry-After': str(int(wait))} if wait else None)
 
 
 def _access_seconds_left(user, course):
@@ -67,11 +75,9 @@ class PlaybackView(_CourseContentMixin, APIView):
         if library and video.library_uuid != library and str(cfg.get('LIBRARY_UUID') or '') == library:
             raise NotFound   # a video of another library cannot be played with this server's key
         user = request.user
-        length = video.duration_seconds or lecture.duration_seconds
         watermark = ' '.join(p for p in (user.full_name.strip(), user.phone_number) if p)
         try:
-            ttl = signing.effective_ttl(int(length) + TTL_MARGIN_SECONDS if length else signing.DEFAULT_TTL_SECONDS,
-                                        _access_seconds_left(user, course))
+            ttl = signing.effective_ttl(signing.MAX_TTL_SECONDS, _access_seconds_left(user, course))
         except signing.AccessEnded:
             raise NotFound from None
         issued = timezone.now()
@@ -80,8 +86,7 @@ class PlaybackView(_CourseContentMixin, APIView):
                 video.uuid, viewer_id=f'lms-u{user.pk}', allowed_domain=domain, ttl_seconds=ttl,
                 watermark_text='' if is_content_staff(user) else watermark)
         except VStreamError as exc:
-            return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'},
-                            status=503 if exc.transient else 502)
+            return _unavailable(exc)
         embed = ticket.get('embed_url') if isinstance(ticket, dict) else None
         if not isinstance(embed, str) or not embed.startswith('https://'):
             # their answer's field names are not documented: say which names came, never the values
