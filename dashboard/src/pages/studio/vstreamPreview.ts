@@ -10,6 +10,14 @@ const RENEW_AT = 0.8;
 const MIN_RENEW_MS = 30_000;
 const SILENT_MS = 20_000;   // no message from the player for this long after an address: it did not start
 
+/** The page's own theme scope: the OUTERMOST `.staff-v2`. The video stage inside it is always dark, and would give the
+ *  pale colour of the dark theme on a light page. */
+function pageScope(host: Element): Element {
+  let scope: Element | null = null;
+  for (let el = host.closest(".staff-v2"); el; el = el.parentElement?.closest(".staff-v2") ?? null) scope = el;
+  return scope ?? document.documentElement;
+}
+
 /** The brand colour on this page and theme, as their `color` parameter takes it: six hex digits (as brandColor in the
  *  student player). */
 function brandColor(el: Element): string | null {
@@ -20,6 +28,7 @@ function brandColor(el: Element): string | null {
 
 export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: () => Promise<VStreamTicket>,
   report: (time: { current: number; duration: number; playing: boolean }) => void, fail: () => void) {
+  const scope = pageScope(host);
   let frame: HTMLIFrameElement | null = null;
   let origin = "";
   let current = 0, duration = 0, playing = false, destroyed = false, loading = false;
@@ -39,7 +48,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       if (destroyed) return;
       if (ticket.status !== "READY" || !ticket.embed_url) { fail(); return; }
       const url = new URL(ticket.embed_url);
-      color = brandColor(host);
+      color = brandColor(scope);
       if (color) url.searchParams.set("color", color);
       if (current > 1) url.searchParams.set("t", String(Math.floor(current)));
       origin = url.origin;
@@ -83,10 +92,10 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
 
   // The theme changed: their player takes its colour from the address only, so it is loaded again at the same second,
   // but never while it plays (then at the next pause).
-  const recolor = () => { if (frame && !playing && brandColor(host) !== color) void load(); };
+  const recolor = () => { if (frame && !playing && brandColor(scope) !== color) void load(); };
   const theme = new MutationObserver(recolor);
   // the staff tokens are scoped to `.staff-v2` and its data-staff-theme, not to <html>
-  theme.observe(host.closest(".staff-v2") ?? document.documentElement, { attributes: true });
+  theme.observe(scope, { attributes: true });
   window.addEventListener("message", onMessage);
   void load();
 

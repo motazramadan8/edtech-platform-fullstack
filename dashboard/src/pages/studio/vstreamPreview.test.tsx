@@ -68,14 +68,17 @@ describe("studio preview of a VStream lecture", () => {
     const real = window.getComputedStyle.bind(window);
     const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
       const css = real(el, pseudo);
-      css.getPropertyValue = (name: string) => tokens[name] ?? "";   // jsdom hands no custom property down
+      css.getPropertyValue = (name: string) => (el.closest("[data-stage]") ? "#cccccc" : tokens[name] ?? "");   // jsdom hands no custom property down
       return css;
     });
     try {
       const ticket = vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1?token=a" });
       render(
         <div className="staff-v2" data-staff-theme="light" data-testid="scope">
-          <StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={() => {}} onControl={() => {}} />
+          {/* the always-dark video stage: its pale colour is not the page's */}
+          <div className="staff-v2" data-staff-theme="dark" data-stage>
+            <StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={() => {}} onControl={() => {}} />
+          </div>
         </div>,
       );
       await act(() => vi.advanceTimersByTimeAsync(0));
