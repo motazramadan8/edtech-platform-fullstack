@@ -133,8 +133,10 @@ class RealVStreamClient(VStreamClient):
         self._clock = clock
         self._blocked_until = 0.0
         if http is None:   # `http` is injectable: tests pass a mocked transport and never open a socket
+            import certifi
             import urllib3
-            http = urllib3.PoolManager(retries=False)
+            # the pinned certificate list, not the system's: a Python without one refuses every https host
+            http = urllib3.PoolManager(retries=False, cert_reqs='CERT_REQUIRED', ca_certs=certifi.where())
             self._timeout = urllib3.Timeout(connect=CONNECT_TIMEOUT, read=timeout)
         else:
             self._timeout = (CONNECT_TIMEOUT, timeout)
@@ -168,7 +170,8 @@ class RealVStreamClient(VStreamClient):
                                       retries=False, **kwargs)
         except Exception as exc:   # connection, DNS, TLS, timeout: log the kind only, never the URL or key
             name = type(exc).__name__
-            logger.warning('vstream %s unreachable: %s', op, name)
+            cause = exc.args[0] if exc.args else None   # for TLS: why, e.g. "unable to get local issuer certificate"
+            logger.warning('vstream %s unreachable: %s %s', op, name, getattr(cause, 'verify_message', ''))
             if 'Timeout' in name or isinstance(exc, TimeoutError):
                 raise Timeout('timeout', op=op) from None
             raise Unavailable('unreachable', op=op) from None
