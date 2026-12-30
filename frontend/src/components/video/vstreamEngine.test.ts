@@ -82,19 +82,22 @@ describe('vstreamEngine', () => {
 
   it("carries the client's brand colour, and a new theme never interrupts a playing video", async () => {
     vi.useFakeTimers()
-    const root = document.documentElement
-    root.style.setProperty('--ui-primary-ink', '#194e6b')
+    const css = vi.spyOn(window, 'getComputedStyle')   // jsdom does not hand custom properties down
+    const paint = (hex: string) => css.mockImplementation(() => ({ getPropertyValue: (n: string) => (n === '--ui-primary-ink' ? hex : '') }) as CSSStyleDeclaration)
+    paint('#194e6b')
     const fetchTicket = vi.fn(async () => ticket('a'))
     const { frame, say, engine } = await start(fetchTicket)
     expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&color=194e6b`)
     say(player({ event: 'play', currentTime: 5 }))
-    root.style.setProperty('--ui-primary-ink', '#6a8c9f')
+    paint('#6a8c9f')
+    document.documentElement.classList.toggle('dark')
     await vi.advanceTimersByTimeAsync(0)
     expect(fetchTicket).toHaveBeenCalledTimes(1)
     say(player({ event: 'pause', currentTime: 9 }))
     await vi.advanceTimersByTimeAsync(0)
     expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&color=6a8c9f&t=9`)
     engine.destroy()
-    root.removeAttribute('style')
+    document.documentElement.removeAttribute('class')
+    css.mockRestore()
   })
 })
