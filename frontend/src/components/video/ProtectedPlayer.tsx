@@ -72,7 +72,7 @@ function engineKind(video: LectureVideo): Kind | null {
  * child, with its z-index raised above the controls bar and the error overlay; the wrapper isolates its own
  * stacking so the raised layer never rises over the page around the player. Without it, nothing changes.
  */
-export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark = false }: {
+export function ProtectedPlayer({ video: latest, watermark, interactive, raisedWatermark = false }: {
   video: LectureVideo
   watermark: string
   interactive?: PlayerInteractive
@@ -93,9 +93,16 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const [controlsVisible, setControlsVisible] = useState(true)
   const [tampered, setTampered] = useState(false)
   const hideTimer = useRef<number | undefined>(undefined)
-  const kind = engineKind(video)
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
+  // Asking for the lecture again (a language switch) brings a new address of the same upload: the running one stays, and
+  // the renewal replaces it in time.
+  const [held, setHeld] = useState(latest)
+  const same = fetchFresh !== null && latest.source === 'UPLOAD' && held.source === 'UPLOAD'
+    && !latest.hls === !held.hls && !latest.url === !held.url
+  if (!same && held !== latest) setHeld(latest)
+  const video = same ? held : latest
+  const kind = engineKind(video)
   const fetchTicket = useContext(VStreamTicketContext)
   // an external HLS playlist (a provider's stream) plays through hls.js. Renewal is wired for the day the server
   // signs external URLs (a provider integration); today get_video returns the stored URL, so the first renewal gets

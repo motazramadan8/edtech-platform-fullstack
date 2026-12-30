@@ -195,4 +195,24 @@ describe("studio preview of a VStream lecture", () => {
       expect(refused).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
   });
+
+  it("renews by the seconds it was told, whatever the device's clock says", async () => {
+    vi.useFakeTimers();
+    try {
+      const ticket = vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1",
+        token_expires_at: new Date(Date.now() - 3_600_000).toISOString(), expires_in: 600 });
+      render(<StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={() => {}} onControl={() => {}} />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const frame = document.querySelector("iframe")!;
+      act(() => { window.dispatchEvent(new MessageEvent("message", { origin: "https://player.example.test", source: frame.contentWindow,
+        data: { source: "vstream-player", version: 1, event: "timeupdate", currentTime: 4, duration: 900 } })); });
+      await act(() => vi.advanceTimersByTimeAsync(479_000));
+      expect(ticket).toHaveBeenCalledTimes(1);
+      ticket.mockRejectedValue({ status: 404, data: {} });
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(ticket).toHaveBeenCalledTimes(2);
+      expect(document.querySelector("iframe")).toBeNull();
+      expect(screen.getByRole("alert")).toBeTruthy();
+    } finally { vi.useRealTimers(); }
+  });
 });
