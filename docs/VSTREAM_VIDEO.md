@@ -262,8 +262,8 @@ its way down, ours fades after 2 s and theirs is seen in its place (the press st
 up, ours stays until the next move. A mouse that rests in the menu's corner
 counts as on the bar: ours stays shown there. On a touch
 screen wider than 860 px ours stays shown.
-Their menu stays
-open until somebody closes it, also with the mouse elsewhere, so our layers always leave the bar with its seek slider (72 px) and the menu's corner free, 360 px wide and 340 px high: the
+Their menu can
+be open whenever the bar is there (it closes with it), so our layers always leave the bar with its seek slider (72 px) and the menu's corner free, 360 px wide and 340 px high: the
 menu's largest pages measure 332 px (speed) and 310 px (quality) from the corner.
 
 Also `watermark_settings.font_size: "sm"`: they write the watermark on one line and cut it at the edge, and in "md" name, phone

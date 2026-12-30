@@ -22,8 +22,8 @@ const HOVER_MS = 1200;
 /** a mouse not heard of on the strip for this long has left it: their frame gets its moves, and nothing says so here */
 const CROSSING_MS = 150;
 
-/** Clip paths of the two layers. The bar and the menu's corner are always free: the menu stays open for as long as nobody
- * closes it, also with the mouse elsewhere, and nobody tells this page. */
+/** Clip paths of the two layers. The bar and the menu's corner are always free: the menu can be open whenever
+ * the bar is there (it closes with it), and nobody tells this page. */
 export const BAR_SHAPES = {
   strip: "polygon(0 calc(100% - 72px), calc(100% - 360px) calc(100% - 72px), calc(100% - 360px) calc(100% - 340px), 100% calc(100% - 340px), 100% calc(100% - 380px), calc(100% - 400px) calc(100% - 380px), calc(100% - 400px) calc(100% - 112px), 0 calc(100% - 112px))",
   watch: "polygon(0 0, 100% 0, 100% calc(100% - 340px), calc(100% - 360px) calc(100% - 340px), calc(100% - 360px) calc(100% - 72px), 0 calc(100% - 72px))",
