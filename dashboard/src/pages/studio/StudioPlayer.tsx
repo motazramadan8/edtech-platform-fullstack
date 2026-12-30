@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Maximize, Minimize, Pause, Play } from "lucide-react";
+import { Maximize2, Minimize, Minimize2, Pause, Play } from "lucide-react";
 import type { StudioPreview, VStreamTicket } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { fmtTime } from "./time";
 import { createPreviewRenewal, type PreviewRenewal } from "./previewRenewal";
+import { useVstreamBar } from "./useVstreamBar";
 import { vstreamPreview } from "./vstreamPreview";
 
 export interface StudioControl { seek(to: number): void; play(): void; pause(): void }
@@ -198,6 +199,8 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
   }, [kind, src]);
 
   const blocked = overlay != null;
+  const barCovered = blocked || error;   // a question or a message lies over VStream's bar
+  const bar = useVstreamBar(kind === "vstream" && time.playing && !barCovered);
   useEffect(() => { if (blocked && time.playing) controlRef.current?.pause(); }, [blocked, time.playing]);
   // VStream: the whole box goes full screen (their frame alone would hide the question); where a browser does that for
   // videos only (iPhone), the box fills the page
@@ -222,11 +225,13 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
   };
 
   if (!preview) return null;
+  // the way out of full screen is always seen: also when their bar is covered, or not there yet
+  const showExit = full !== "no" && (barCovered || !time.duration);
   const pct = time.duration ? (time.current / time.duration) * 100 : 0;
   const seek = (to: number) => controlRef.current?.seek(guard ? guard(time.current, to) : to);
 
   return (
-    <div ref={boxRef} dir="ltr" onKeyDown={(e) => { if (full === "page" && e.key === "Escape") setFull("no"); }}
+    <div ref={boxRef} dir="ltr" {...(kind === "vstream" ? bar.box : {})} onKeyDown={(e) => { if (full === "page" && e.key === "Escape") setFull("no"); }}
       style={{
         position: "relative", width: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 12, overflow: "hidden",
         ...(full === "no" ? {} : { aspectRatio: "auto", borderRadius: 0, height: "100%" }),
@@ -248,15 +253,30 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         </div>
       )}
 
-      {/* the way out is always there. Up to 860 px their player shows its own button whatever the library says (their
-          CSS): ours lies exactly over it; wider, theirs is hidden and ours goes to the top (as for students) */}
-      {kind === "vstream" && (full !== "no" || (!error && !blocked)) && (
+      {/* One bar, VStream's own, as for students (frontend ProtectedPlayer; places measured, docs/VSTREAM_VIDEO.md): our
+          full screen lies without a picture over their button that does nothing (up to 860 px), or takes the place of
+          their "fill the screen" button beside the settings (wider); between 621 and 860 px a blurred spot covers that one */}
+      {kind === "vstream" && !barCovered && bar.watch && (
+        <div data-testid="bar-watch" className={`absolute inset-0 z-[1] ${bar.watch.asking ? "[clip-path:polygon(0_0,100%_0,100%_calc(100%_-_300px),calc(100%_-_300px)_calc(100%_-_300px),calc(100%_-_300px)_calc(100%_-_64px),0_calc(100%_-_64px))]" : ""}`}
+          onMouseEnter={bar.watch.onMouseEnter} onMouseMove={bar.watch.onMouseMove}
+          onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
+      )}
+      {kind === "vstream" && !barCovered && (
+        <div className="@container pointer-events-none absolute inset-0 z-[1]">
+          <div data-testid="fill-cover" className={`pointer-events-auto absolute bottom-3 right-[68px] hidden h-[34px] w-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_75%,transparent)] @min-[621px]:block @min-[861px]:hidden ${bar.shown ? "" : "opacity-0"}`} />
+        </div>
+      )}
+      {kind === "vstream" && (full !== "no" || !barCovered) && (
         <div className="@container pointer-events-none absolute inset-0 z-[4]">
           <button type="button" onClick={toggleFull} title={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
             aria-label={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
-            className={`pointer-events-auto absolute grid h-11 cursor-pointer place-items-center bg-black/85 text-white hover:bg-black ${
-              blocked ? "right-2 top-2 w-11 rounded-full" : "bottom-1.5 right-1 w-7 rounded-lg before:absolute before:-inset-y-1.5 before:-right-1 before:left-0 @min-[381px]:right-2 @min-[381px]:w-8 @min-[381px]:before:-right-2 @min-[861px]:bottom-auto @min-[861px]:right-2 @min-[861px]:top-2 @min-[861px]:w-11 @min-[861px]:rounded-full @min-[861px]:before:hidden"}`}>
-            {full === "no" ? <Maximize size={20} /> : <Minimize size={20} />}
+            className={`group/full pointer-events-auto absolute grid h-11 cursor-pointer place-items-center text-white focus-visible:outline-2 focus-visible:outline-white ${
+              showExit ? "right-2 top-2 w-11 rounded-full bg-black/85 hover:bg-black" : "bottom-[3px] right-2 w-6 before:absolute before:-right-2 before:inset-y-0 before:left-0 @min-[381px]:bottom-[7px] @min-[381px]:right-3 @min-[381px]:w-7 @min-[381px]:before:-right-3 @min-[861px]:right-10 @min-[861px]:before:right-0 @min-[1280px]:bottom-2.5 @min-[1280px]:right-[46px] @min-[1280px]:w-8"}`}>
+            {showExit
+              ? <Minimize size={20} />
+              : <span className={`grid h-6 w-6 place-items-center rounded bg-black/80 opacity-0 transition-opacity duration-300 group-hover/full:opacity-100 group-focus-visible/full:opacity-100 @min-[381px]:h-7 @min-[381px]:w-7 @min-[861px]:rounded-full @min-[861px]:bg-transparent @min-[861px]:backdrop-blur-md @min-[1280px]:h-8 @min-[1280px]:w-8 ${bar.shown ? "@min-[861px]:opacity-100" : ""}`}>
+                  {full === "no" ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
+                </span>}
           </button>
         </div>
       )}

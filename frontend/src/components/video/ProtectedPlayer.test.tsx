@@ -57,14 +57,35 @@ describe('ProtectedPlayer: VStream', () => {
     expect(controls()).toEqual(['player.fullscreen'])
     rerender(vstream('the question'))
     expect(controls()).toEqual([])
+    expect(container.querySelector('[data-testid="fill-cover"]')).toBeNull()
+  })
+
+  it('shows one bar, theirs: our full screen lies unseen over theirs, and is seen where their bar is not', async () => {
+    const { container, getByLabelText, getByTestId, rerender } = await ready()
+    const seen = (name: string) => !getByLabelText(name).querySelector('span')?.className.includes('opacity-0')
+    expect(seen('player.fullscreen')).toBe(false)
+    expect(getByTestId('fill-cover')).toBeTruthy()
+    fireEvent.click(getByLabelText('player.fullscreen'))
+    expect(seen('player.exitFullscreen')).toBe(false)
+    rerender(lecture('the question'))
+    expect(container.textContent).toContain('the question')
+    expect(seen('player.exitFullscreen')).toBe(true)
+  })
+
+  it('always shows the way out of full screen, also before their player is there', () => {
+    const { getByLabelText } = render(vstream())
+    fireEvent.click(getByLabelText('player.fullscreen'))
+    expect(getByLabelText('player.exitFullscreen').querySelector('span')).toBeNull()
   })
 
   /** their player spoke: the lecture is ready, and our full-screen button is there */
+  const readyTicket = async () => ({ status: 'READY', embed_url: 'https://player.test/p?token=a' })
+  const lecture = (overlay: string | null) => (
+    <VStreamTicketContext.Provider value={readyTicket}>
+      <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" interactive={{ overlay }} />
+    </VStreamTicketContext.Provider>)
   async function ready() {
-    const view = render(
-      <VStreamTicketContext.Provider value={async () => ({ status: 'READY', embed_url: 'https://player.test/p?token=a' })}>
-        <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" interactive={{ overlay: null }} />
-      </VStreamTicketContext.Provider>)
+    const view = render(lecture(null))
     await waitFor(() => expect(view.container.querySelector('iframe')).not.toBeNull())
     act(() => {
       window.dispatchEvent(new MessageEvent('message', {
