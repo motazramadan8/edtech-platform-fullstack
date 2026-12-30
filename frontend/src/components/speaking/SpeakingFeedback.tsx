@@ -8,6 +8,8 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { criterionRows, markTranscript, pointsPct, pointsText, wordErrorKey } from '@/lib/speaking'
 import type { SpeakingWordError } from '@/services/speakingApi'
+import type { SpeakingPauses } from '@/types/api'
+import { PauseCheck } from './PauseCheck'
 
 export function CriterionRows({ points, caps }: { points?: Record<string, string | undefined>; caps?: Record<string, string | number> }) {
   const { t } = useTranslation()
@@ -84,7 +86,7 @@ export function Evaluation({ text }: { text?: string }) {
 /** The block of one answer in the results. */
 export function SpeakingFeedback({ speaking }: {
   speaking: { points?: Record<string, string | undefined>; max_points?: Record<string, string | number>; evaluation?: string
-    transcript?: string; reference_text?: string; word_errors?: SpeakingWordError[] }
+    transcript?: string; reference_text?: string; word_errors?: SpeakingWordError[]; pauses?: SpeakingPauses }
 }) {
   const { t } = useTranslation()
   const scored = criterionRows(speaking.points, speaking.max_points).length > 0
@@ -94,6 +96,7 @@ export function SpeakingFeedback({ speaking }: {
       <p className="m-0 text-[12px] font-bold text-ui-ink-muted">{t('results.aiEvaluation')}</p>
       {scored && <CriterionRows points={speaking.points} caps={speaking.max_points} />}
       <MarkedTranscript referenceText={speaking.reference_text} transcript={speaking.transcript} errors={speaking.word_errors} />
+      <PauseCheck pauses={speaking.pauses} />
       <Evaluation text={speaking.evaluation} />
     </section>
   )

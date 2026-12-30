@@ -88,6 +88,14 @@ export function InteractiveLecturePlayer({ courseId, lectureId, video, watermark
     if (how?.unavailable) refetchCheckpoints()
   }
 
+  /** The list is read again for a photo whose link ended; the open question and what is chosen in it stay. */
+  async function renewPhoto() {
+    const fresh = await refetchCheckpoints().unwrap()
+    const asked = fresh.find((c) => c.id === asking)
+    if (!asked) done({ unavailable: true }) // removed meanwhile: never held behind it
+    return asked?.question.image
+  }
+
   function jump(start: number) {
     const target = clampSeek(gates, current, start)
     controlRef.current?.seek(target)
@@ -107,7 +115,7 @@ export function InteractiveLecturePlayer({ courseId, lectureId, video, watermark
           guard,
           onTime,
           onControl,
-          overlay: checkpoint ? <CheckpointOverlay key={checkpoint.id} checkpoint={checkpoint} onSubmit={submit} onDone={done} /> : null,
+          overlay: checkpoint ? <CheckpointOverlay key={checkpoint.id} checkpoint={checkpoint} onSubmit={submit} onDone={done} renewPhoto={renewPhoto} /> : null,
         }}
       />
 

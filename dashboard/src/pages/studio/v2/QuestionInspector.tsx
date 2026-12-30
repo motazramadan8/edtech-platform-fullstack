@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { Check, Loader2, Pencil, Trash2 } from "lucide-react";
 import { ErrorBox } from "@/components/lib/ui";
-import { useSaveQuestionMutation } from "@/services/libraryApi";
+import { imageErrorMessage, useSaveQuestionMutation } from "@/services/libraryApi";
+import { QuestionImageField } from "@/pages/questions/v2/QuestionImageField";
+import { imageBody, NO_IMAGE_CHANGE, type ImageChange } from "@/pages/questions/v2/imageChange";
 import { studioErrorMessage, type StudioCheckpoint, type StudioChoice } from "@/services/studioApi";
 import { t } from "@/i18n";
+import { QuestionPhoto } from "@/components/lib/QuestionPhoto";
 import { cn } from "@/lib/utils";
 import { fmtTime } from "../time";
 import { WriteAction } from "@/components/WriteAction";
@@ -15,7 +18,9 @@ import { WriteAction } from "@/components/WriteAction";
  * bank's own change permission) they are edited here through the bank's update, the call the question bank page
  * makes, and the server applies the bank's rules (ownership included); otherwise they are shown read-only.
  */
-export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = false, onEdit, onRemove, onJump, onQuestionSaved }: {
+export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = false, onEdit, onRemove, onJump, onQuestionSaved, renewPhoto }: {
+  /** for the photo in the read-only view */
+  renewPhoto?: () => Promise<string | null | undefined>;
   checkpoint: StudioCheckpoint;
   canEdit: boolean;
   canEditQuestion?: boolean;
@@ -56,7 +61,7 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
       {cp.past_end && <p role="note" className="rounded-lg bg-ui-warn-bg px-3 py-2 text-xs text-ui-warn">{t("studio.pastEndHint")}</p>}
 
       {canEditQuestion ? (
-        <QuestionForm key={`${q.id}:${q.text}:${q.choices.map((c) => `${c.id}${c.text}${c.is_correct}`).join("|")}`}
+        <QuestionForm key={`${q.id}:${Boolean(q.image_url)}:${q.text}:${q.choices.map((c) => `${c.id}${c.text}${c.is_correct}`).join("|")}`}
           question={q} onSaved={onQuestionSaved} />
       ) : (
       <>
@@ -64,6 +69,10 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
         <span className="text-[12.5px] font-semibold text-ui-ink-soft">{t("studio.v2.questionText")}</span>
         <p dir="auto" className="rounded-lg border border-ui-line-strong px-2.5 py-2 text-sm">{q.text}</p>
       </div>
+
+      {q.image_url && (
+        <QuestionPhoto key={q.id} src={q.image_url} alt={t("questionImage.alt")} className="max-h-40 w-full rounded-lg object-contain" renew={renewPhoto} />
+      )}
 
       {q.choices.length > 0 && (
         <div className="flex flex-col gap-2">
@@ -124,10 +133,13 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
   const [text, setText] = useState(question.text);
   const [choices, setChoices] = useState<StudioChoice[]>(initial);
   const [error, setError] = useState<string | null>(null);
+  const [image, setImage] = useState<ImageChange>(NO_IMAGE_CHANGE);
+  const [imageError, setImageError] = useState<string | null>(null);
   const [save, { isLoading }] = useSaveQuestionMutation();
   const multi = question.question_type === "MULTI_SELECT";
   const fixedText = question.question_type === "TRUE_FALSE";
-  const changed = text !== question.text
+  const imageChanged = image.file !== null || image.removed;
+  const changed = imageChanged || text !== question.text
     || choices.some((c, i) => c.text !== initial[i].text || c.is_correct !== initial[i].is_correct);
 
   const mark = (i: number) => setChoices(choices.map((c, j) =>
@@ -135,11 +147,20 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
 
   async function submit() {
     setError(null);
+    setImageError(null);
     try {
-      await save({
-        id: question.id,
-        body: { text, choices: choices.map((c, i) => ({ id: c.id, text: c.text, is_correct: c.is_correct, order: i })) },
-      }).unwrap();
+      const textChanged = text !== question.text
+        || choices.some((c, i) => c.text !== initial[i].text || c.is_correct !== initial[i].is_correct);
+      if (textChanged) {
+        await save({
+          id: question.id,
+          body: { text, choices: choices.map((c, i) => ({ id: c.id, text: c.text, is_correct: c.is_correct, order: i })) },
+        }).unwrap();
+      }
+      if (imageChanged) {
+        try { await save({ id: question.id, body: imageBody(image.file) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
+        catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }   // no onSaved: the refetch would remount the form and drop the error and the chosen file
+      }
       onSaved?.();
     } catch (e) { setError(studioErrorMessage(e, t("studio.saveFailed"))); }
   }
@@ -166,6 +187,7 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
           ))}
         </fieldset>
       )}
+      <QuestionImageField questionId={question.id} url={question.image_url} change={image} onChange={setImage} error={imageError} />
       <p className="text-xs text-ui-ink-muted">{t("studio.v2.bankNote")}</p>
       <ErrorBox message={error} />
       <div className="flex items-center gap-2">
@@ -174,7 +196,7 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
         </button></WriteAction>
         {changed && (
           <button type="button" className="btn-secondary" disabled={isLoading}
-            onClick={() => { setText(question.text); setChoices(initial); setError(null); }}>
+            onClick={() => { setText(question.text); setChoices(initial); setImage(NO_IMAGE_CHANGE); setImageError(null); setError(null); }}>
             {t("studio.v2.resetQuestion")}
           </button>
         )}

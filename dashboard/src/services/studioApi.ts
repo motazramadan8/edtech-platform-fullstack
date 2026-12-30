@@ -41,7 +41,11 @@ export interface StudioLecture extends StudioStatus {
   /** shown to students (the lecture's is_active); optional for payloads from before the field */
   published?: boolean;
   /** the lecture's latest VStream upload, and the uuid it plays now; only while the feature vstream_video is on */
-  vstream?: (VStreamUpload & { playing: string | null }) | null;
+  vstream?: (VStreamUpload & {
+    playing: string | null;
+    /** a ready video the lecture did not take: tried again by itself, or given up */
+    attach?: "retrying" | "failed" | null;
+  }) | null;
 }
 
 export interface UploadTicket { mode: "proxy"; method: "POST"; url: string; field: string }
@@ -59,7 +63,7 @@ export interface StudioCheckpoint {
   feedback_correct: string;
   feedback_wrong: string;
   attempts: number;
-  question: { id: number; question_type: string; text: string; max_selections: number | null; choices: StudioChoice[] };
+  question: { id: number; question_type: string; text: string; max_selections: number | null; image_url?: string | null; choices: StudioChoice[] };
 }
 
 export interface CheckpointBody {

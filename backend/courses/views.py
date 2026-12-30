@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from accounts.access import IsApprovedStudentOrStaff
 from core.feature_flags import is_enabled
 from core.permissions import is_content_staff
+from media_access.signing import signed_url
 from payments.access import HasCourseAccess, access_denied, has_course_access, valid_enrollments
 from . import tree
 from . import locks, progress
@@ -418,6 +419,19 @@ class StartAssessmentView(APIView):
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
+def _with_photo_links(review, assessment, request):
+    """A fresh link to each reviewed question's photo: the links the page has are from when the sitting started, and
+    a timed exam's questions are not sent again once it is handed in."""
+    if review:
+        questions = {link.question_id: link.question
+                     for link in assessment.assessment_questions.select_related('question')}
+        for row in review:
+            question = questions.get(row['question_id'])
+            if question is not None and question.image:
+                row['image'] = signed_url(question.image, request)
+    return review
+
+
 class SubmitAssessmentView(APIView):
     """POST /api/courses/{course_pk}/assessments/{pk}/submit/  — server-side grading only."""
     permission_classes = STUDENT_PERMS
@@ -445,7 +459,7 @@ class SubmitAssessmentView(APIView):
             'late': result['late'],
             'passed': rule_passed(assessment, result['score_pct']),
             'pass_mark_pct': assessment.pass_mark_pct,
-            'review': review_payload(assessment, result['records'], attempt),
+            'review': _with_photo_links(review_payload(assessment, result['records'], attempt), assessment, request),
             **family_fields(assessment),
         }, status=status.HTTP_200_OK if result.get('duplicate') else status.HTTP_201_CREATED)
 

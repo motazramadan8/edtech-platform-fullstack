@@ -123,6 +123,10 @@ export interface PronunciationGuide {
   /** the teacher saying single words, by the word in small letters without punctuation */
   word_audio?: Record<string, { url: string; seconds: number }>
 }
+/** The student's pauses against the teacher's marks (flag pronunciation_reference; backend/speaking/pauses.py).
+ *  `ok`: read as marked; false: not; null: cannot be judged. */
+export interface SpeakingPauses { words: string[]; marks: { after: number; mark: GuideMark; ok: boolean | null }[] }
+
 export interface SpeakingQuestionConfig {
   reference_text: string
   /** BCP-47, default en-US: decides the direction of the reference text */
@@ -472,6 +476,7 @@ export interface AttemptAnswerRecord {
     recording_id?: number | null; evaluation?: string; transcript?: string; reference_text?: string
     points?: Record<string, string>; max_points?: Record<string, string | number>
     word_errors?: { word: string; type?: string; index?: number; explanation?: string }[]
+    pauses?: SpeakingPauses
   }
   needs_review?: boolean
   outcome?: 'correct' | 'partial' | 'wrong' | 'pending'
@@ -550,6 +555,8 @@ export interface AttemptReviewItem {
   selected_ids: number[]
   /** null when the assessment does not reveal answers */
   correct_choice_ids: number[] | null
+  /** a fresh link to the question's photo, when it has one */
+  image?: string
 }
 
 export interface AssessmentAttemptResult {

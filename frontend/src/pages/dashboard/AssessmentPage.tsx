@@ -1,5 +1,5 @@
 import { DetailsHidden } from "@/components/results/DetailsHidden";
-import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
+import { useState, useEffect, useCallback, useContext, useRef, type ReactNode } from "react";
 import { AccessProblem } from '@/components/LockedNotice';
 import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy';
 import { watermarkText } from "@/lib/watermark";
@@ -14,13 +14,15 @@ import { SpeakingBlocked } from "./SpeakingBlocked";
 import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
+import { QuestionPhoto } from "@/components/QuestionPhoto";
+import { RenewQuestionPhoto } from "@/lib/questionPhoto";
 import { useMeQuery } from "@/services/authApi";
 import { agreeSittingKey, confirmSittingKey, openSittingKey, sentSittingKey, type SittingKey } from "@/lib/sittingKey";
 import { dropUnsent, keepUnsent, sendFinal, type UnsentSubmit } from "@/lib/unsentExam";
 import { settles, useUnsentSubmit, type UnsentState } from "./useUnsentSubmit";
 import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
 import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
-import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
+import type { Assessment, AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
 import type { Question } from "@/types/api";
 import { canSubmitWithout, finalResult, isQuestionAnswered, withoutSent, scoreQuestion, withReview } from "@/lib/assessment";
@@ -282,6 +284,7 @@ function QuestionCard({
 }) {
   const isCorrect = submitted ? scoreQuestion(question) : null;
   const { t } = useTranslation();
+  const renewPhoto = useContext(RenewQuestionPhoto);
   const hasAnswer = isQuestionAnswered(question, answer);
 
   return (
@@ -359,10 +362,11 @@ function QuestionCard({
       {/* Question image */}
       {question.image && (
         <div className="mb-4 rounded-xl overflow-hidden border border-border bg-accent/30">
-          <img
+          <QuestionPhoto
             src={mediaUrl(question.image)!}
             alt={t('quiz.questionImage')}
             className="w-full object-contain max-h-96"
+            renew={renewPhoto && (() => renewPhoto(question.id))}
           />
         </div>
       )}
@@ -733,12 +737,28 @@ export default function AssessmentPage() {
   const [sittingQuestions, setSittingQuestions] = useState<Question[] | null>(null);
   const [starting, setStarting] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
-  const examQuestions = sittingQuestions ?? assessment?.questions ?? NO_QUESTIONS;
+  // An exam without a time limit draws from the query, so reading it again would replace what the student is
+  // answering (a question switched off meanwhile: the next one slides under them). A photo renewal holds it as it was.
+  const [held, setHeld] = useState<{ questions: Question[]; timeLimit: Assessment["time_limit"] } | null>(null);
+  const holding = phase === "active" ? held : null;
+  const examQuestions = sittingQuestions ?? holding?.questions ?? assessment?.questions ?? NO_QUESTIONS;
+  const timeLimit = holding ? holding.timeLimit : assessment?.time_limit;
+  // A question's photo link ends (a long exam, one question a page): the exam is read again, and only the new photo
+  // links are taken from the answer, by question id. The questions and their order stay as the student has them.
+  const renewPhoto = useCallback(async (questionId: number) => {
+    if (phase === "active" && !sittingQuestions) setHeld((h) => h ?? { questions: examQuestions, timeLimit: assessment?.time_limit ?? null });
+    const fresh = await refetch().unwrap();
+    const links = new Map((fresh.questions ?? []).map((q) => [q.id, q.image]));
+    const relink = (list: Question[]) => list.map((q) => (links.get(q.id) ? { ...q, image: links.get(q.id)! } : q));
+    setSittingQuestions((list) => list && relink(list));
+    setHeld((h) => h && { ...h, questions: relink(h.questions) });
+    return mediaUrl(links.get(questionId));
+  }, [phase, sittingQuestions, examQuestions, assessment?.time_limit, refetch]);
   // v2 only: the course tree names the exam's unit (Exam board chip and breadcrumb); the course page's call, cached
   const { data: tree } = useGetCourseTreeQuery(cId, { skip: !v2 || !assessment });
   const unitNode = tree && assessment ? unitOfLeaf(tree, "assessment", assessment.id) : null;
   const unitTitle = unitNode?.kind === "module" ? unitNode.item.title : null;
-  const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
+  const timeLimitSeconds = timeLimit ? timeLimit * 60 : null;
   const [serverClock, setServerClock] = useState<ServerClock | null>(null);
   const startToken = useRef(0);
   // the start call of this sitting: resolves to whether the server confirmed it
@@ -838,6 +858,7 @@ export default function AssessmentPage() {
     setStartFailed(false);
     if (!waits) setPhase("active");
     setCurrentIdx(0);
+    setHeld(null);
     setAnswers({});
     setMarked({});
     setSendFail(null);
@@ -928,6 +949,7 @@ export default function AssessmentPage() {
   function handleRetry() {
     setGoOnWithout(false);
     setSittingQuestions(null);
+    setHeld(null);
     setDraftKey(null);
     setStartedAt(null);
     setResult(null);
@@ -1074,6 +1096,7 @@ export default function AssessmentPage() {
     ];
     // Exam board: the focus layout (no app nav), its bar the back + breadcrumb
     return (
+      <RenewQuestionPhoto.Provider value={renewPhoto}>
       <FocusShellV2 bar={<ExamCrumbsV2 back={`/courses/${cId}`} crumbs={crumbs} />}>
         {/* Identity watermark over the whole exam (start, questions and results), rendered at the top level of
             the page through a portal into document.body (docs/design/redesign.md §4.1). */}
@@ -1175,10 +1198,12 @@ export default function AssessmentPage() {
           )}
         </div>
       </FocusShellV2>
+      </RenewQuestionPhoto.Provider>
     );
   }
 
   return (
+    <RenewQuestionPhoto.Provider value={renewPhoto}>
     <DashboardLayout>
       {/* Identity watermark over the whole exam (questions and results): any screenshot or
           recording shared during / after the exam shows whose account it came from. */}
@@ -1462,5 +1487,6 @@ export default function AssessmentPage() {
         </div>
       )}
     </DashboardLayout>
+    </RenewQuestionPhoto.Provider>
   );
 }

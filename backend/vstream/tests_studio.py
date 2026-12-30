@@ -29,7 +29,7 @@ class StudioPayloadTests(_Upload):
         second = self.upload()
         VStreamVideo.objects.filter(pk=second.pk).update(status='FAILED', failed_reason='bad codec')
         self.assertEqual(self.studio()['vstream'], {'uuid': second.uuid, 'status': 'FAILED', 'progress': second.progress,
-                                                    'failed_reason': 'bad codec', 'playing': first.uuid})
+                                                    'failed_reason': 'bad codec', 'playing': first.uuid, 'attach': None})
         VStreamVideo.objects.filter(pk=second.pk).update(status='DELETED')
         self.assertEqual(self.studio()['vstream']['uuid'], first.uuid)
         self.assertEqual(self.auth(self.staff).delete(f'/api/vstream/videos/{first.uuid}/').status_code, 200)

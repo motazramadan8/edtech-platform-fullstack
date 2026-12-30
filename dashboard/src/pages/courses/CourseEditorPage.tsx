@@ -36,7 +36,8 @@ import { apiErrorMessage } from "@/services/libraryApi";
 import { LegacySurface } from "@/components/LegacySurface";
 import { WriteAction } from "@/components/WriteAction";
 import { useReadOnly } from "@/lib/suspension";
-import { useLegacyText } from "./legacyText";
+import { QuestionPhoto } from "@/components/lib/QuestionPhoto";
+import { useLegacyText, useLegacyTitleFont } from "./legacyText";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -525,7 +526,9 @@ const Q_TYPE_META: Record<string, { label: string; color: string }> = {
   SHORT_ANSWER: { label: t("courseEditor.short"), color: "#C99020" },
 };
 
-export function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, onMoveDown }: {
+export function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, onMoveDown, renewPhoto }: {
+  /** a fresh link for the question's photo: the one in the list may have ended */
+  renewPhoto?: () => Promise<string | null | undefined>;
   question: Question;
   index: number;
   total: number;
@@ -595,7 +598,7 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
         <div className="flex-1 min-w-0">
           <span className="text-xs text-[#E8EEF8] leading-relaxed">{question.text}</span>
           {question.image && (
-            <img src={question.image} alt="" className="mt-1.5 max-h-14 rounded-lg border border-[#1C2E4A] object-contain" />
+            <QuestionPhoto src={question.image} alt="" className="mt-1.5 max-h-14 rounded-lg border border-[#1C2E4A] object-contain" renew={renewPhoto} />
           )}
         </div>
         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0"
@@ -697,7 +700,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
   assessment: Assessment;
   onBack: () => void;
 }) {
-  const { data: questions = [], isLoading } = useGetAssessmentQuestionsQuery(assessment.id);
+  const { data: questions = [], isLoading, refetch } = useGetAssessmentQuestionsQuery(assessment.id);
   const [createQuestion] = useCreateQuestionMutation();
   const [updateQuestion] = useUpdateQuestionMutation();
   const [deleteQuestion] = useDeleteQuestionMutation();
@@ -809,6 +812,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
             </div>
           ) : questions.map((q, i) => (
             <QuestionItem
+              renewPhoto={async () => (await refetch().unwrap()).find((x) => x.id === q.id)?.image}
               key={q.id}
               question={q}
               index={i}
@@ -1466,6 +1470,7 @@ export function CourseEditorPage() {
 
 function CourseEditorPageBody() {
   const lt = useLegacyText();
+  const titleFont = useLegacyTitleFont();
   const readOnly = useReadOnly();
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
@@ -1527,7 +1532,7 @@ function CourseEditorPageBody() {
           <InlineEdit
             value={course.title}
             onSave={handleSaveTitle}
-            className="text-sm font-semibold text-[#E8EEF8] font-[Marion]"
+            className={cn("text-sm font-semibold text-[#E8EEF8]", titleFont)}
           />
         </div>
 

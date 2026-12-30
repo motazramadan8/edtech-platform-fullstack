@@ -116,3 +116,18 @@ describe("legacy course editor: service paused", () => {
     expect(screen.queryByDisplayValue("Fixture choice A2")).toBeNull();
   });
 });
+
+describe("legacy course editor: a question photo whose link has ended", () => {
+  it("asks for the questions again and shows the fresh link; without one, a note", async () => {
+    const renew = vi.fn(async () => "https://fixture.test/new.png");
+    render(<QuestionItem question={question({ image: "https://fixture.test/old.png" })} index={0} total={1} renewPhoto={renew}
+      onUpdate={() => ({ unwrap: () => Promise.resolve() })} onDelete={() => {}} onMoveUp={() => {}} onMoveDown={() => {}} />);
+    fireEvent.click(screen.getByText("Fixture question"));
+    const photo = () => document.querySelector("img");
+    fireEvent.error(photo()!);
+    await waitFor(() => expect(photo()).toHaveAttribute("src", "https://fixture.test/new.png"));
+    fireEvent.error(photo()!);
+    expect(await screen.findByRole("note")).toBeInTheDocument();
+    expect(renew).toHaveBeenCalledTimes(1);
+  });
+});

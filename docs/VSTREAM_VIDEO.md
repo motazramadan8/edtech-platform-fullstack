@@ -18,20 +18,20 @@ Status: PR-V1 (catalog, config, module row) and PR-V3 (tables, webhook, reconcil
 The FEATURE says whether a client may use VStream; the CONFIG says whether this server has library credentials.
 Feature ON but config incomplete: the endpoints answer 503 `{code: 'not_configured'}`. Feature OFF: 404.
 
-## Environment (server `backend/.env`, all EMPTY by default, never in git or chat)
+## Environment (server `backend/.env.prod`, all EMPTY by default, never in git or chat)
 
 | Name | Meaning |
 | --- | --- |
 | `VSTREAM_API_KEY` | library-scoped key (scopes videos:read, videos:write, playback:sign, analytics:read) |
 | `VSTREAM_LIBRARY_UUID` | the client's library |
-| `VSTREAM_SIGNING_KEY_ID` | signing key id (playback tokens) |
-| `VSTREAM_SIGNING_SECRET` | signing secret (playback tokens) |
+| `VSTREAM_SIGNING_KEY_ID` | optional: signing key id. Nothing reads it today (playback tokens are asked for with the API key) |
+| `VSTREAM_SIGNING_SECRET` | optional: signing secret, the same |
 | `VSTREAM_WEBHOOK_SECRET` | `whsec_*` of the library (webhook verification) |
 | `VSTREAM_API_BASE` | optional API base override |
 | `VSTREAM_ALLOWED_DOMAIN` | the student web host playback tokens are tied to |
 | `VSTREAM_STAFF_DOMAIN` | the dashboard host (with its port when not 80/443), for the studio preview |
 
-`vstream.factory.get_client()` returns `None` unless the first five are all set (and the Real client, from PR-V2's `vstream/client.py`, when they are; until V2 merges it returns `None` always). `VSTREAM_MODE=demo` selects the Demo client, honoured only with DEBUG on and no `DEPLOY_CLIENT_SLUG`; empty by default. Secrets are never logged or
+`vstream.factory.get_client()` returns `None` unless the API key, the library and the webhook secret are all set (and the Real client, from PR-V2's `vstream/client.py`, when they are; until V2 merges it returns `None` always). `VSTREAM_MODE=demo` selects the Demo client, honoured only with DEBUG on and no `DEPLOY_CLIENT_SLUG`; empty by default. Secrets are never logged or
 serialised; the client object hides them from `repr`.
 
 ## Provisioning (one library per client)
@@ -39,9 +39,63 @@ serialised; the client object hides them from `repr`.
 1. The owner creates the library and its scoped key in the VStream dashboard (library settings: signed URLs on,
    allowed domain, webhook URL `https://<client-api-host>/api/vstream/webhook/`, events video.ready/failed/uploaded/
    deleted). Basic DRM (`aes128_signed`) by default.
-2. With that key, read `GET /libraries/{lib}/signing-credentials` once: signing key id, signing secret, webhook secret.
-3. The owner types the values into that client's server `.env` (rotation yearly, by the owner).
+2. With that key, read `GET /libraries/{lib}/signing-credentials` once: the webhook secret (the signing key id and
+   secret in the same answer are optional).
+3. The owner sets the values on that client's server with one command, below (rotation yearly, by the owner).
 4. The control plane signs `vstream_video` for that client.
+
+### Setting the values on a server
+
+One command, typed by a person at a terminal of the client's server, as root:
+
+```bash
+sudo bash /usr/local/lib/edtech/video-install.sh \
+  --library <library uuid> --site <domain>,www.<domain> --staff dashboard.<domain>
+```
+
+It asks two questions, with hidden input: the **API key**, then the **webhook secret**. Paste the value and press
+Enter; Enter alone keeps the value already set. (`--signing` also asks for the optional signing key id and secret.)
+Hosts are `host[:port]` without `https://`. Nothing typed is printed, logged or passed to another program.
+
+Before the questions it shows which client this server is and its API address. A `--site` or `--staff` host outside the
+domain of `PUBLIC_API_URL` is refused (the wrong server is the likely reason); `--other-domain` allows it for a client
+whose sites really are on another domain. Hosts already set are not asked about again.
+
+It writes only the seven `VSTREAM_*` lines above (not `VSTREAM_API_BASE`) of `backend/.env.prod`, then recreates
+`django` and `worker` on the same images and waits until the stack is healthy: the API is away for about a minute, so
+choose a quiet moment. If it does not become healthy, the old lines are put back by themselves. The same values again
+change and restart nothing.
+
+**Cut off half way** (power loss, a killed process): run the same command again, with Enter at both questions. Until the
+stack is healthy the last working env file is kept in `.deploy/video-install.pending` (root 0600); the next run finishes
+the restart, or goes back to that copy when the values do not work. Then it is removed. `--status` says when a run is
+unfinished. Ctrl-C and a lost ssh session do not stop a restart that has begun.
+
+The last line is one JSON line. **`ready: true`** means that the API key, the library, the webhook secret and the
+student site are all set, so the server can talk to VStream; it does not prove that VStream accepts them (the first
+upload does). `warning: "staff_domain_missing"` means the studio preview will not play. Two things stay separate: the
+signed feature (step 4) and the Content-Security-Policy slots, which the command reminds you of when they are empty.
+
+`sudo bash /usr/local/lib/edtech/video-install.sh --status` prints the same line, and asks and changes nothing.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | `updated`, `unchanged`, or `ok` (`--status`) |
+| 2 | a bad argument or answer, or no terminal (over ssh use `ssh -t`): nothing changed |
+| 3 | a deploy is running: try again afterwards |
+| 4 | not root, a configuration problem, or a stack that was not healthy before: nothing changed |
+| 5 | the file could not be written: nothing changed |
+| 6 | nothing changed: a host of another domain than this server's API (`other_domain`, see `--other-domain`), or another library is already set (`library_differs`). `--replace-library` changes it on purpose, and then both new secrets must be typed |
+| 20 | not healthy with the new values: the old ones are back and healthy |
+| 21 | going back failed too: a person looks at `docker compose logs django`. The last working values stay in `.deploy/video-install.pending`, and running the command again tries again |
+| 130 | Ctrl-C at a question: nothing changed |
+
+**Going back.** To stop using VStream, turn the signed feature off for that client: every VStream route answers 404 and
+the values can stay. To return to earlier values, run the command again with them (`--replace-library` for an earlier
+library); the script keeps no copy of old secrets once the stack is healthy, so they come from the owner's password store.
+
+The command needs a release in which the signing pair is optional (the one that ships this script), and
+`edtech-ops-setup.sh` of that release run once on the server to install it.
 
 ## Tables, webhook, reconcile (PR-V3)
 
@@ -80,12 +134,12 @@ snapshot per day (idempotent upsert; the trend backfills missing days). **Schedu
 worker only (`docker/backend/entrypoint.sh`, role `worker`); there is no `celery beat` process and no beat schedule anywhere,
 so the tasks are not scheduled by themselves. Call them from whatever the server uses (a `celery beat` container with
 `reconcile_videos` every 5 minutes and `snapshot_usage` daily at 00:30 UTC, or a cron `celery -A project call ...`). Until
-then a lost webhook stays unrecovered. The feature gate makes both tasks no-ops while OFF.
+then a lost webhook stays unrecovered. The feature gate makes these tasks no-ops while OFF.
 
 Staff reads (feature + dashboard access + `courses.view_lecture`, the lecture studio's rule): `GET /api/vstream/videos/`
 (`?status=`, `?search=`, paginated) and `GET /api/vstream/videos/<uuid>/`. Students and anonymous get 401/403; OFF is 404.
 
-Local demo: `seed_demo` adds four videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and
+Local demo: `seed_demo` adds five videos (ready, processing 60 %, failed with a reason, abandoned, ready but not on its lecture), 30 days of usage and
 webhook events (all under the demo library uuid). Probe `staff /studio · VStream videos` in
 `core/seed_coverage_map.py`; sign `vstream_video` (`features_dev sign --enable ...,lecture_studio,vstream_video`) to see it.
 
@@ -101,7 +155,21 @@ edit that lecture.
 - `GET /api/vstream/upload-status/<uuid>/` for polling; asks VStream at most every 30 s while the video is not final.
 - READY puts the video on its lecture ONCE per upload (`attached_at`): a repeated event never undoes a later staff change,
   and only the lecture's latest upload counts (an older one never comes back).
-- `POST /api/vstream/videos/<uuid>/reprocess/` for a failed video. `DELETE /api/vstream/videos/<uuid>/` detaches it and
+- When putting it there fails, the webhook still answers 200 and the row stays READY. The failure is counted
+  (`attach_failures`, `attach_retry_at`) and tried again after 1, 5, 15 and 30 minutes (`services.ATTACH_GAPS`): each failed
+  try queues the next one for the worker (`vstream.tasks.retry_attach`), so this needs no beat. The row is the truth, not the queue:
+  Redis keeps nothing over a restart, so each time the worker connects to the broker (its own start, or Redis coming back)
+  a worker step (`vstream/worker.py`) queues `resume_attach_retries`, which tries what is due, also READY videos that were never
+  tried, and queues the rest again. The same event delivered again finishes an attach that never happened, and `reconcile_videos`
+  does the due ones too where something runs it. After the fifth failure it is one `ERROR` in the log, which reaches Sentry
+  when `SENTRY_DSN` is set (docs/ERROR_MONITORING.md; off by default, then it is only in the container log).
+- A late try compares the lecture's video fields with those it had at READY (`attach_over`, a digest). Staff changed or
+  removed the video: the tries stop (a `WARNING`, no alert) and staff decide. A new title changes nothing. A row without the
+  digest is not tried by itself: one `ERROR`, and staff decide.
+- The studio payload says `vstream.attach`: `retrying` (a try is planned and not overdue), `failed` (used up, 2 minutes
+  overdue, or never tried) or null; the panel shows both with "Put it on the lecture".
+- `POST /api/vstream/videos/<uuid>/reprocess/` for a failed video, or a READY one its lecture did not take (put there at
+  once, VStream is not asked; 503 `attach_failed` when that fails again). `DELETE /api/vstream/videos/<uuid>/` detaches it and
   marks the row DELETED (kept; a lecture that plays something else by now keeps it); `?remote=1` also deletes the copy on VStream.
 - Refusals: `{code, detail}`. Optional storage warning: `VSTREAM_STORAGE_QUOTA_BYTES`, `VSTREAM_STORAGE_WARN_PERCENT`
   (both 0 = off).
