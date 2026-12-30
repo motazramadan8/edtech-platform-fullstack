@@ -1,11 +1,14 @@
 /**
- * VStream lectures: their hosted player in an iframe, driven by our controls over postMessage (their guide's
- * "iframe events": messages `{source: 'vstream-player', version: 1, type, ...}` from the player, commands
- * `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}` to it). The message fields have not been checked
- * against the real player yet (docs/VSTREAM_VIDEO.md); anything unexpected is ignored.
+ * VStream lectures: their hosted player in an iframe, driven by our controls over postMessage. Checked against the
+ * real player (docs/VSTREAM_VIDEO.md): it sends `{source: 'vstream-player', version: 1, event, currentTime, duration,
+ * paused, muted, errorCode?}` and takes `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`.
+ * Anything else is ignored.
  *
  * The address carries a short-lived token for this student (GET .../vstream/). It is renewed before it expires, or when
- * the player says it can recover, and the video goes on from the same second.
+ * the player fails (once, until it plays again), and the video goes on from the same second.
+ *
+ * Ready means that the player itself spoke. The frame's `load` event says nothing: it also fires when the browser
+ * refused the frame (their frame-ancestors names VSTREAM_ALLOWED_DOMAIN), which showed a dead grey player.
  */
 import type { Engine, EngineState } from './engines'
 
@@ -15,6 +18,7 @@ export type FetchVStreamTicket = () => Promise<VStreamTicket>
 type Emit = (patch: Partial<EngineState>) => void
 const RENEW_AT = 0.8
 const MIN_RENEW_MS = 30_000
+const SILENT_MS = 20_000 // no word from the player for this long after loading it: an error, not an endless wait
 
 export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket, emit: Emit): Engine {
   let frame: HTMLIFrameElement | null = null
@@ -24,6 +28,8 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   let destroyed = false
   let timer: number | undefined
   let loading = false
+  let silent: number | undefined
+  let retried = false
 
   const send = (command: 'play' | 'pause' | 'seek', time?: number) =>
     frame?.contentWindow?.postMessage({ source: 'vstream-host', command, ...(time === undefined ? {} : { time }) }, origin)
@@ -40,6 +46,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
         return
       }
       const url = new URL(ticket.embed_url)
+      url.searchParams.set('controls', '0') // ours are drawn over it
       if (current > 1) url.searchParams.set('t', String(Math.floor(current)))
       origin = url.origin
       if (!frame) {
@@ -49,10 +56,11 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
         frame.setAttribute('tabindex', '-1')
         frame.style.border = '0'
         frame.style.pointerEvents = 'none' // our controls only, as for the other embeds
-        frame.addEventListener('load', () => emit({ ready: true }))
         host.appendChild(frame)
       }
       frame.src = url.toString()
+      window.clearTimeout(silent)
+      silent = window.setTimeout(() => emit({ error: 'playback' }), SILENT_MS)
       const left = Date.parse(ticket.token_expires_at ?? '') - Date.now()
       if (left > 0) timer = window.setTimeout(() => void load(), Math.max(MIN_RENEW_MS, left * RENEW_AT))
     } catch {
@@ -64,20 +72,28 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
 
   function onMessage(e: MessageEvent) {
     if (!frame || e.origin !== origin || e.source !== frame.contentWindow) return
-    const d = e.data as { source?: unknown; version?: unknown; type?: unknown; currentTime?: unknown; duration?: unknown; recoverable?: unknown }
+    const d = e.data as { source?: unknown; version?: unknown; event?: unknown; currentTime?: unknown; duration?: unknown; muted?: unknown }
     if (!d || d.source !== 'vstream-player' || d.version !== 1) return
+    window.clearTimeout(silent)
+    if (d.event === 'error') {
+      if (retried) emit({ error: 'playback' })
+      else { retried = true; void load() }
+      return
+    }
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
     const time = num(d.currentTime)
     const duration = num(d.duration)
-    if (time !== undefined) current = time
-    const patch: Partial<EngineState> = {}
-    if (time !== undefined) patch.current = time
-    if (duration !== undefined) patch.duration = duration
-    if (d.type === 'ready') { patch.ready = true; if (playing) send('play') }
-    else if (d.type === 'play') patch.playing = playing = true
-    else if (d.type === 'pause' || d.type === 'ended') patch.playing = playing = false
-    else if (d.type === 'vstream:security_event' && d.recoverable === true) void load()
-    else if (d.type === 'error') patch.error = 'playback'
+    // a reloaded player reports 0 until it has moved to `t`: that is not where the student is
+    const moved = time !== undefined && !(d.event === 'ready' && time < current)
+    if (moved) current = time
+    const patch: Partial<EngineState> = { ready: true, error: null }
+    if (moved) patch.current = time
+    if (duration) patch.duration = duration
+    if (typeof d.muted === 'boolean') patch.muted = d.muted
+    if (d.event === 'ready') { if (playing) send('play') }
+    else if (d.event === 'play') patch.playing = playing = true
+    else if (d.event === 'pause' || d.event === 'ended') patch.playing = playing = false
+    else if (d.event === 'timeupdate' && playing) retried = false
     emit(patch)
   }
 
@@ -93,6 +109,6 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     setMuted: () => {},
     setRate: () => {},
     setLevel: () => {},
-    destroy: () => { destroyed = true; window.clearTimeout(timer); window.removeEventListener('message', onMessage); frame?.remove() },
+    destroy: () => { destroyed = true; window.clearTimeout(timer); window.clearTimeout(silent); window.removeEventListener('message', onMessage); frame?.remove() },
   }
 }
