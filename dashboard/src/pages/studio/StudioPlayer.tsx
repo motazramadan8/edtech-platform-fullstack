@@ -254,8 +254,8 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         <div className="@container pointer-events-none absolute inset-0 z-[4]">
           <button type="button" onClick={toggleFull} title={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
             aria-label={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
-            className={`pointer-events-auto absolute grid size-11 cursor-pointer place-items-center rounded-full bg-black/70 text-white hover:bg-black ${
-              blocked ? "right-2 top-2" : "bottom-1.5 right-1 @min-[861px]:bottom-auto @min-[861px]:right-2 @min-[861px]:top-2"}`}>
+            className={`pointer-events-auto absolute grid h-11 cursor-pointer place-items-center bg-black/85 text-white hover:bg-black ${
+              blocked ? "right-2 top-2 w-11 rounded-full" : "bottom-1.5 right-0 w-8 rounded-lg @min-[381px]:w-10 @min-[861px]:bottom-auto @min-[861px]:right-2 @min-[861px]:top-2 @min-[861px]:w-11 @min-[861px]:rounded-full"}`}>
             {full === "no" ? <Maximize size={20} /> : <Minimize size={20} />}
           </button>
         </div>

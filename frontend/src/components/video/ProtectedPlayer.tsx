@@ -279,7 +279,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
 
       {/* Our full screen. Always visible: the mouse moves over their frame, which tells this page nothing. Up to 860 px
           their player shows its own button whatever the library says (their CSS), and on an iPhone that one opens Apple's
-          player without a watermark: there ours lies exactly over it (bottom corner). Wider, theirs is hidden and the
+          player without a watermark: there ours lies exactly over it (bottom corner; 32 px up to a box of 380, then 40: their settings start there). Wider, theirs is hidden and the
           corner holds their settings, so ours goes to the top; also over a question. */}
       {ownControls && (fullscreen || pseudoFull || (!state.error && !blocked)) && (
         <div className="@container pointer-events-none absolute inset-0 z-[45]">
@@ -288,8 +288,8 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             onClick={() => void toggleFullscreen()}
             aria-label={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')}
             title={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')}
-            className={`pointer-events-auto absolute grid size-11 cursor-pointer place-items-center rounded-full bg-black/70 text-white hover:bg-black focus-visible:outline-2 focus-visible:outline-white ${
-              blocked ? 'right-2 top-2' : 'bottom-1.5 right-1 @min-[861px]:bottom-auto @min-[861px]:right-2 @min-[861px]:top-2'}`}
+            className={`pointer-events-auto absolute grid h-11 cursor-pointer place-items-center bg-black/85 text-white hover:bg-black focus-visible:outline-2 focus-visible:outline-white ${
+              blocked ? 'right-2 top-2 w-11 rounded-full' : 'bottom-1.5 right-0 w-8 rounded-lg @min-[381px]:w-10 @min-[861px]:bottom-auto @min-[861px]:right-2 @min-[861px]:top-2 @min-[861px]:w-11 @min-[861px]:rounded-full'}`}
           >
             {fullscreen || pseudoFull ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
           </button>
