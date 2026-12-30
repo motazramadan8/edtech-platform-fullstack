@@ -22,6 +22,7 @@ type Emit = (patch: Partial<EngineState>) => void
 const RENEW_AT = 0.8
 const MIN_RENEW_MS = 30_000
 const RETRY_MS = 60_000 // a renewal that failed is asked for again, while the present address still holds
+const STALL_MS = 5_000
 const SILENT_MS = 20_000 // no word from the player for this long after loading it: an error, not an endless wait
 
 /** The nearest shade that is seen on their dark bar (the played part of the line) and carries their white icons: 3:1 each. */
@@ -51,9 +52,23 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   let retried = false
   let color: string | null = null
   let expires = 0
+  let stall: number | undefined
+  let stalled = 0
 
   const send = (command: 'play' | 'pause' | 'seek', time?: number) =>
     frame?.contentWindow?.postMessage({ source: 'vstream-host', command, ...(time === undefined ? {} : { time }) }, origin)
+
+  /** It should play and the time stands still (a bad connection, or their loader gave up): after 5 s it is sent to the
+   *  same second again, after 15 s loaded again, once each and without a word, until it has moved on. */
+  function watch() {
+    window.clearTimeout(stall)
+    if (destroyed || stalled > 1) return
+    stall = window.setTimeout(() => {
+      stalled += 1
+      if (stalled === 1) { send('seek', current); send('play'); watch() }
+      else if (playing) void load(true)
+    }, stalled === 0 ? STALL_MS : 2 * STALL_MS)
+  }
 
   /** `quiet`: the player on the page still works (a timed renewal). A failure is then never shown over it: it is asked
    *  for again until the address ends, and after that the player itself fails and is loaded again (`onMessage`). */
@@ -119,14 +134,17 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     const duration = num(d.duration)
     // a reloaded player reports 0 until it has moved to `t`: that is not where the student is
     const moved = time !== undefined && !(d.event === 'ready' && time < current)
-    if (moved) current = time
+    if (moved) {
+      if (playing && d.event === 'timeupdate' && time > current) { stalled = 0; watch() }
+      current = time
+    }
     const patch: Partial<EngineState> = { ready: true, error: null }
     if (moved) patch.current = time
     if (duration) patch.duration = duration
     if (typeof d.muted === 'boolean') patch.muted = d.muted
     if (d.event === 'ready') { if (playing) send('play') }
-    else if (d.event === 'play') patch.playing = playing = true
-    else if (d.event === 'pause' || d.event === 'ended') patch.playing = playing = false
+    else if (d.event === 'play') { patch.playing = playing = true; watch() }
+    else if (d.event === 'pause' || d.event === 'ended') { patch.playing = playing = false; stalled = 0; window.clearTimeout(stall) }
     else if (d.event === 'timeupdate' && playing) retried = false
     emit(patch)
     if (d.event === 'pause') recolor()
@@ -141,14 +159,14 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   void load()
 
   return {
-    play: () => send('play'),
-    pause: () => send('pause'),
+    play: () => { send('play'); stalled = 0; watch() },
+    pause: () => { window.clearTimeout(stall); send('pause') },
     seek: (s) => { current = Math.max(0, s); send('seek', current); emit({ current }) },
     // it takes play, pause and seek only: sound, speed and quality are set in its own controls
     setVolume: () => {},
     setMuted: () => {},
     setRate: () => {},
     setLevel: () => {},
-    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(silent); window.removeEventListener('message', onMessage); frame?.remove() },
+    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(silent); window.clearTimeout(stall); window.removeEventListener('message', onMessage); frame?.remove() },
   }
 }
