@@ -256,13 +256,14 @@ nothing: ours lies over it without a picture (8 px from the edge, 24 wide, up to
 Wider, their bar ends with the settings, and ours takes the place of their "fill the screen" button beside them (40 px,
 28 wide; from 1280 px 46 px, 32 wide). That button has no setting and no address parameter; between 621 and 860 px a
 blurred spot covers it. Their frame never says whether its bar is shown:
-`useVstreamBar` follows the mouse instead, and, while the video plays, a narrow strip above the bar (around the bar and the menu's
-corner while the menu may be open) tells it that the mouse went there. A very fast mouse can jump over the strip: on
+`useVstreamBar` follows the mouse instead, and, while the video plays, a narrow strip around the bar and its menu's corner tells it that the mouse
+went there. A very fast mouse can jump over the strip: on
 its way down, ours fades after 2 s and theirs is seen in its place (the press still opens our full screen); on its way
-up, ours stays until the next move. On a touch
+up, ours stays until the next move. A mouse that rests in the menu's corner
+counts as on the bar: ours stays shown there. On a touch
 screen wider than 860 px ours stays shown.
-As long as
-the menu may be open (nobody tells: until the bar has gone once), our layers leave the bar with its seek slider (72 px) and the menu's corner free, 360 px wide and 340 px high: the
+Their menu stays
+open until somebody closes it, also with the mouse elsewhere, so our layers always leave the bar with its seek slider (72 px) and the menu's corner free, 360 px wide and 340 px high: the
 menu's largest pages measure 332 px (speed) and 310 px (quality) from the corner.
 
 Also `watermark_settings.font_size: "sm"`: they write the watermark on one line and cut it at the edge, and in "md" name, phone

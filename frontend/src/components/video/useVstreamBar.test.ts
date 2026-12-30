@@ -36,7 +36,7 @@ describe('useVstreamBar', () => {
   it('goes when the mouse rests, and is back at its first move, wherever that is', () => {
     const { bar } = playing()
     wait(BAR_REST_MS)
-    expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch.bar })      // it asks over the picture only: the menu may be open
+    expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch })      // it asks over the picture only
     act(() => bar().watch!.onMouseOver(at(10, 5)))    // the layer appeared: where this page last saw the mouse
     meet(bar, 10, 5)                                  // some browsers repeat the place without a move
     expect(bar().shown).toBe(true)
@@ -46,9 +46,7 @@ describe('useVstreamBar', () => {
     meet(bar, 11, 5)
     expect(bar().shown).toBe(true)
     expect(bar().watch).toBeNull()                    // the next move is theirs
-    wait(BAR_REST_MS)
-    expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch.picture })  // the bar has gone since, and its menu with it
-    wait(BAR_ANSWER_MS)
+    rest()
     meet(bar, 900, 520)                               // the first move is on the bar
     wait(60_000)
     expect(bar().shown).toBe(true)
@@ -65,17 +63,22 @@ describe('useVstreamBar', () => {
     }
   })
 
-  it('stays while the mouse is on the bar or in its menu, whose corner is then free', () => {
+  it('stays while the mouse is on the bar or in its menu, and no layer ever lies there', () => {
     const { bar } = playing()
-    rest()
-    meet(bar, 10, 5)
-    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip.picture })
+    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip })
     toTheBar(bar)
-    wait(150)                                         // the strip never changes under a moving mouse
-    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip.bar })
     wait(60_000)
     expect(bar().shown).toBe(true)
-    expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch.bar })
+    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip })
+    expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch })
+  })
+
+  it.each([['on the bar', 300, 520], ['in the corner of its menu', 700, 300]])('a hidden bar comes back at a move %s, and stays', (_, x, y) => {
+    const { bar } = playing()
+    rest()
+    meet(bar, x, y)
+    wait(60_000)
+    expect(bar().shown).toBe(true)
   })
 
   it.each([
@@ -93,25 +96,18 @@ describe('useVstreamBar', () => {
     expect(bar().shown).toBe(false)
   })
 
-  it('leaves the menu alone when the mouse goes out of it and comes back: it may still be open', () => {
+  it('leaves the menu alone however long the mouse was out of it: it stays open until somebody closes it', () => {
     const { bar } = playing()
     toTheBar(bar)
     wait(1000)
-    strip(bar, [635, 400], [608, 400])                // out to the picture, for less than the bar lives
-    wait(1500)
-    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip.bar })
+    strip(bar, [635, 400], [608, 400])                // out to the picture
+    wait(60_000)
+    meet(bar, 500, 400)                               // the first move
     strip(bar, [605, 400], [632, 400])                // and in again
     wait(60_000)
     expect(bar().shown).toBe(true)
-    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip.bar })
-    strip(bar, [635, 400], [608, 400])
-    rest()                                            // it rests on the picture: the bar goes, and the menu with it
-    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip.picture })
-  })
-
-  it('a play may begin with the menu open', () => {
-    const { bar } = playing()
-    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip.bar })
+    expect(bar().edge!.style).toEqual({ clipPath: BAR_SHAPES.strip })
+    expect(bar().watch!.style).toEqual({ clipPath: BAR_SHAPES.watch })
   })
 
   it('a mouse that only touches the strip around the menu is still in the menu', () => {
