@@ -1,6 +1,6 @@
 /**
- * VStream lectures: their hosted player in an iframe with ITS controls (speed, quality, volume, full screen);
- * ours are not drawn. Our page follows it over postMessage (progress, chapters, in-video questions). Checked against the
+ * VStream lectures: their hosted player in an iframe with ITS controls (speed, quality, volume); of
+ * ours only the full-screen button (ProtectedPlayer: the whole box, never this frame). Our page follows it over postMessage (progress, chapters, in-video questions). Checked against the
  * real player (docs/VSTREAM_VIDEO.md): it sends `{source: 'vstream-player', version: 1, event, currentTime, duration,
  * paused, muted, errorCode?}` and takes `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`.
  * Anything else is ignored.
@@ -96,10 +96,9 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
         frame.style.border = '0'
         host.appendChild(frame)
       }
-      // no picture-in-picture: its window shows the bare video, without the watermark drawn over it. Not confirmed: ours
-      // is drawn over the frame, and the frame alone in full screen would leave it behind.
-      frame.allow = `autoplay; encrypted-media; picture-in-picture 'none'${ticket.watermarked ? '; fullscreen' : ''}`
-      if (!ticket.watermarked && document.fullscreenElement === frame) void document.exitFullscreen().catch(() => {})
+      // no picture-in-picture: its window shows the bare video, without the watermark drawn over it. No full screen of
+      // its own: the frame alone would leave our watermark and the questions behind (on an iPhone: Apple's player).
+      frame.allow = "autoplay; encrypted-media; picture-in-picture 'none'; fullscreen 'none'"
       emit({ watermarked: ticket.watermarked === true })
       frame.src = url.toString()
       window.clearTimeout(silent)

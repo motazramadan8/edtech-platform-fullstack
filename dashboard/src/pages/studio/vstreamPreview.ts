@@ -67,7 +67,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       if (!frame) {
         frame = document.createElement("iframe");
         frame.title = title;
-        frame.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture 'none'";   // as for students
+        frame.allow = "autoplay; encrypted-media; picture-in-picture 'none'; fullscreen 'none'";   // as for students
         frame.referrerPolicy = "strict-origin-when-cross-origin";
         Object.assign(frame.style, { position: "absolute", inset: "0", width: "100%", height: "100%", border: "0", pointerEvents: "auto" });   // their controls are the only ones
         host.replaceChildren(frame);

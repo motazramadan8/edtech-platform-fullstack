@@ -126,21 +126,16 @@ describe('vstreamEngine', () => {
     engine.destroy()
   })
 
-  it('shows 0:00 at the start, and leaves their full screen when the watermark is no longer confirmed', async () => {
+  it('shows 0:00 at the start, and never lets their frame go full screen by itself', async () => {
     vi.useFakeTimers()
-    const fetchTicket = vi.fn().mockResolvedValueOnce({ ...ticket('a', 100_000), watermarked: true }).mockResolvedValue(ticket('b'))
-    const { frame, say, engine } = await start(fetchTicket)
-    const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
-    say(player({ event: 'ready', currentTime: 0, duration: 30 }))
-    expect(sent.mock.calls.map(([m]) => m)).toEqual([{ source: 'vstream-host', command: 'seek', time: 0 }])
-    const exit = vi.fn(async () => {})
-    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit })
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: frame() })
-    await vi.advanceTimersByTimeAsync(80_000)
-    expect(exit).toHaveBeenCalledTimes(1)
-    expect(frame().allow).not.toContain('fullscreen')
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
-    engine.destroy()
+    for (const watermarked of [true, false]) {
+      const { frame, say, engine } = await start(vi.fn(async () => ({ ...ticket('a'), watermarked })))
+      const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
+      say(player({ event: 'ready', currentTime: 0, duration: 30 }))
+      expect(sent.mock.calls.map(([m]) => m)).toEqual([{ source: 'vstream-host', command: 'seek', time: 0 }])
+      expect(frame().allow).toContain("fullscreen 'none'")
+      engine.destroy()
+    }
   })
 
   it('says so while the video is not ready', async () => {

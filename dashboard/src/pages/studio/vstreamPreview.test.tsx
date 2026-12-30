@@ -1,4 +1,5 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { t } from "@/i18n";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StudioPlayer, type StudioControl } from "./StudioPlayer";
 
@@ -36,23 +37,29 @@ describe("studio preview of a VStream lecture", () => {
     expect(frame.parentElement!.parentElement!.children).toHaveLength(1);   // nothing lies over their frame
   });
 
-  it("leaves their full screen when a question appears", async () => {
-    const ticket = vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1" });
-    const exit = vi.fn().mockResolvedValue(undefined);
-    const props = { preview: { kind: "vstream" as const, src: "v1" }, vstreamTicket: ticket, onTime: () => {}, onControl: () => {} };
-    const { rerender } = render(<StudioPlayer {...props} />);
+  it("puts the whole box in full screen with the question in it; where that is not possible, it fills the page", async () => {
+    const props = {
+      preview: { kind: "vstream" as const, src: "v1" }, onTime: () => {}, onControl: () => {},
+      vstreamTicket: vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1" }),
+    };
+    const { rerender, container } = render(<StudioPlayer {...props} />);
     const frame = await waitFor(() => { const f = document.querySelector("iframe"); expect(f).not.toBeNull(); return f!; });
-    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exit });
-    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => frame });
-    try {
-      expect(exit).not.toHaveBeenCalled();
-      rerender(<StudioPlayer {...props} overlay={<p>question</p>} />);
-      expect(exit).toHaveBeenCalledTimes(1);
-      expect(screen.getByText("question")).toBeTruthy();
-    } finally {
-      Reflect.deleteProperty(document, "fullscreenElement");
-      Reflect.deleteProperty(document, "exitFullscreen");
-    }
+    expect(frame.allow).toContain("fullscreen 'none'");
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { origin: "https://player.example.test", source: frame.contentWindow,
+        data: { source: "vstream-player", version: 1, event: "ready", currentTime: 0, duration: 30 } }));
+    });
+    const box = container.firstElementChild as HTMLElement;
+    fireEvent.click(screen.getByRole("button", { name: t("studio.fullscreen") }));   // jsdom, like an iPhone, has no full screen
+    expect(box.style.position).toBe("fixed");
+    rerender(<StudioPlayer {...props} overlay={<p>question</p>} />);
+    expect(box.contains(screen.getByText("question"))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: t("studio.exitFullscreen") }));
+    expect(box.style.position).toBe("relative");
+    const ask = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(box, "requestFullscreen", { configurable: true, value: ask });
+    fireEvent.click(screen.getByRole("button", { name: t("studio.fullscreen") }));
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it("keeps our bar for the other sources", () => {

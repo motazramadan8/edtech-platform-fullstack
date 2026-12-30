@@ -1843,6 +1843,8 @@
     "preview": "المعاينة",
     "previewAsStudent": "معاينة كطالب",
     "previewError": "تعذر تشغيل المعاينة.",
+    "fullscreen": "ملء الشاشة",
+    "exitFullscreen": "الخروج من ملء الشاشة",
     "previewQuestion": "سؤال (معاينة)",
     "processing": "جارٍ معالجة الفيديو…",
     "processingFailed": "فشلت المعالجة. ارفع الفيديو مرة أخرى.",

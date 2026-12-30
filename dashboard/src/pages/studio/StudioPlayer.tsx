@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Pause, Play } from "lucide-react";
+import { Maximize, Minimize, Pause, Play } from "lucide-react";
 import type { StudioPreview, VStreamTicket } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { fmtTime } from "./time";
@@ -199,18 +199,33 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
 
   const blocked = overlay != null;
   useEffect(() => { if (blocked && time.playing) controlRef.current?.pause(); }, [blocked, time.playing]);
-  // VStream's own full-screen button puts their frame alone on screen: leave it, or the question is not seen
+  // VStream: the whole box goes full screen (their frame alone would hide the question); where a browser does that for
+  // videos only (iPhone), the box fills the page
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState<"no" | "screen" | "page">("no");
   useEffect(() => {
-    const full = document.fullscreenElement;
-    if (kind === "vstream" && blocked && full && hostRef.current?.contains(full)) void document.exitFullscreen().catch(() => {});
-  }, [kind, blocked]);
+    const onChange = () => setFull(document.fullscreenElement && document.fullscreenElement === boxRef.current ? "screen" : "no");
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFull = () => {
+    if (full === "screen") void document.exitFullscreen().catch(() => {});
+    else if (full === "page") setFull("no");
+    else if (boxRef.current?.requestFullscreen) boxRef.current.requestFullscreen().catch(() => setFull("page"));
+    else setFull("page");
+  };
 
   if (!preview) return null;
   const pct = time.duration ? (time.current / time.duration) * 100 : 0;
   const seek = (to: number) => controlRef.current?.seek(guard ? guard(time.current, to) : to);
 
   return (
-    <div dir="ltr" style={{ position: "relative", width: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 12, overflow: "hidden" }}>
+    <div ref={boxRef} dir="ltr" onKeyDown={(e) => { if (full === "page" && e.key === "Escape") setFull("no"); }}
+      style={{
+        position: "relative", width: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 12, overflow: "hidden",
+        ...(full === "no" ? {} : { aspectRatio: "auto", borderRadius: 0, height: "100%" }),
+        ...(full === "page" ? { position: "fixed", inset: 0, width: "100vw", height: "100dvh", zIndex: 100 } : {}),
+      }}>
       {kind === "youtube" || kind === "vstream" ? (
         <div ref={hostRef} style={{ position: "absolute", inset: 0 }} className="studio-embed" />
       ) : kind === "vimeo" ? (
@@ -225,6 +240,14 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         <div role="alert" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.75)", color: "var(--text-100)", fontSize: 13, padding: 16, textAlign: "center" }}>
           {t("studio.previewError")}
         </div>
+      )}
+
+      {kind === "vstream" && !error && (time.duration > 0 || full !== "no") && (
+        <button type="button" onClick={toggleFull} title={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
+          aria-label={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
+          className="absolute right-2 top-2 z-[4] grid size-11 cursor-pointer place-items-center rounded-full bg-black/45 text-white hover:bg-black/70">
+          {full === "no" ? <Maximize size={20} /> : <Minimize size={20} />}
+        </button>
       )}
 
       {blocked && (

@@ -150,15 +150,14 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {
-    // a frame that went full screen by itself (VStream's own button) leaves this wrapper as it is, with its height
-    const onChange = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement.tagName !== 'IFRAME')
+    const onChange = () => setFullscreen(!!document.fullscreenElement)
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
 
   const engine = () => engineRef.current
   const blocked = interactive?.overlay != null
-  // VStream lectures: only its own controls, never two bars. Its frame then has the clicks and the keys; the rules of
+  // VStream lectures: only its own controls, never two bars; full screen is ours (this whole box). Its frame then has the clicks and the keys; the rules of
   // the in-video questions still hold (playback past an open question is sent back, `onTime`).
   const ownControls = kind === 'vstream'
   const togglePlay = () => (blocked ? undefined : state.playing ? engine()?.pause() : engine()?.play())
@@ -177,10 +176,6 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   useEffect(() => {
     if (blocked && state.playing) engineRef.current?.pause()
   }, [blocked, state.playing])
-  // its full screen is the frame alone, which would hide the question
-  useEffect(() => {
-    if (blocked && ownControls && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-  }, [blocked, ownControls])
 
   async function toggleFullscreen() {
     const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
@@ -199,6 +194,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   }
 
   function onKey(e: React.KeyboardEvent) {
+    if (pseudoFull && ownControls && e.key === 'Escape') { setPseudoFull(false); return }
     if (blocked || ownControls) return // keys belong to the question form
     const k = e.key.toLowerCase()
     if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay() }
@@ -272,6 +268,19 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {kind === 'vstream' && state.watermarked ? null : raisedWatermark
         ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
         : <MovingWatermark text={watermark} onTamper={onTamper} />}
+
+      {/* always there: the mouse moves over their frame, which tells this page nothing */}
+      {ownControls && (state.ready || fullscreen || pseudoFull) && (
+        <button
+          type="button"
+          onClick={() => void toggleFullscreen()}
+          aria-label={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')}
+          title={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')}
+          className="absolute right-[max(0.5rem,env(safe-area-inset-right))] top-[max(0.5rem,env(safe-area-inset-top))] z-[45] grid size-11 cursor-pointer place-items-center rounded-full bg-black/45 text-white hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-white"
+        >
+          {fullscreen || pseudoFull ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
+        </button>
+      )}
 
       {blocked && (
         <div className="absolute inset-0 z-[25] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-[2px] sm:p-6">

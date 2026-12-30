@@ -161,10 +161,16 @@ currentTime, duration, percent, paused, muted, errorCode?}`; `event` is one of `
 ended error resize`. Commands: `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`. The address takes
 `t=<seconds>`.
 The studio preview shows only VStream's own controls (the library's player settings decide them): no bar or click shield
-of ours; our timeline only marks chapters and questions (no click to seek) and follows the player's messages, and a
-preview question leaves their full screen. The address takes `color=<rrggbb>` (the brand colour of the page and theme,
+of ours; our timeline marks chapters and questions (a click on a mark goes there) and follows the player's messages.
+**Full screen is ours**, for students and staff: a button on the player puts the whole box in full screen, with the
+watermark and the questions in it; where a browser does that for videos only (iPhone), the box fills the page. The address takes `color=<rrggbb>` (the brand colour of the page and theme,
 as the student player sends it); a theme change loads the player again at the same second, never while it plays. A blocked frame fires `load` too: the player counts as running only once it sends a
 message, and none in 20 s is an error.
+
+**Library settings each client's library needs** (`PUT /libraries/<uuid>`, `player_settings_source: "custom"` with the
+whole `player_settings`; the address cannot switch them): `features` `screenshot`, `screenshotEditor`, `pip`,
+`airplay`, `download` and `fullscreen` off. The first five give away the picture or show it without the watermark;
+their own full screen is Apple's player on an iPhone (no watermark), and elsewhere a dead button beside ours.
 
 ### Local demo player
 

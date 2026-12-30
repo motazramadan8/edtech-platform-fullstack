@@ -1872,6 +1872,8 @@
     "preview": "Preview",
     "previewAsStudent": "Preview as student",
     "previewError": "The preview couldn't be played.",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
     "previewQuestion": "Question (preview)",
     "processing": "Processing the video…",
     "processingFailed": "Processing failed. Upload the video again.",
