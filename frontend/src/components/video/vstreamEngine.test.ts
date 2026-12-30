@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { contrast } from '../../../../clients/brand-colors'
 import { vstreamEngine, type VStreamTicket } from './vstreamEngine'
 
 const ORIGIN = 'https://player.test'
@@ -23,7 +24,8 @@ describe('vstreamEngine', () => {
   it('shows the signed player and follows only its own messages', async () => {
     vi.useFakeTimers()
     const { emit, frame, say, engine, host } = await start(async () => ticket('a'))
-    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&controls=0`)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a`)
+    expect(frame().allow).toContain("picture-in-picture 'none'")
     frame().dispatchEvent(new Event('load')) // a frame the browser refused also fires this
     expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ ready: true }))
     emit.mockClear()
@@ -45,7 +47,7 @@ describe('vstreamEngine', () => {
     say(player({ event: 'timeupdate', currentTime: 42.7 }))
     await vi.advanceTimersByTimeAsync(80_000)
     expect(fetchTicket).toHaveBeenCalledTimes(2)
-    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&controls=0&t=42`)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&t=42`)
     engine.destroy()
   })
 
@@ -185,12 +187,37 @@ describe('vstreamEngine', () => {
     say(player({ event: 'timeupdate', currentTime: 30 }))
     say(player({ event: 'error', errorCode: 'x' }))
     await vi.advanceTimersByTimeAsync(0)
-    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&controls=0&t=30`)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=b&t=30`)
     say(player({ event: 'ready', currentTime: 0, duration: 600 }))
     expect(emit).toHaveBeenLastCalledWith({ ready: true, error: null, duration: 600 }) // not back to 0
     say(player({ event: 'error', errorCode: 'x' }))
     expect(emit).toHaveBeenLastCalledWith({ error: 'playback' })
     expect(fetchTicket).toHaveBeenCalledTimes(2)
     engine.destroy()
+  })
+
+  it("carries the client's brand colour, and a new theme never interrupts a playing video", async () => {
+    vi.useFakeTimers()
+    const css = vi.spyOn(window, 'getComputedStyle')   // jsdom does not hand custom properties down
+    const paint = (hex: string) => css.mockImplementation(() => ({ getPropertyValue: (n: string) => (n === '--ui-primary-ink' ? hex : '') }) as CSSStyleDeclaration)
+    paint('#194e6b')
+    const fetchTicket = vi.fn(async () => ticket('a'))
+    const { frame, say, engine } = await start(fetchTicket)
+    const shade = new URL(frame().src).searchParams.get('color')!
+    expect(shade).toMatch(/^[0-9a-f]{6}$/) // the dark brand blue, just light enough for their dark bar
+    expect(contrast(`#${shade}`, '#000000')).toBeGreaterThanOrEqual(3)
+    expect(contrast(`#${shade}`, '#ffffff')).toBeGreaterThan(4.5)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&color=${shade}`)
+    say(player({ event: 'play', currentTime: 5 }))
+    paint('#6a8c9f')
+    document.documentElement.classList.toggle('dark')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchTicket).toHaveBeenCalledTimes(1)
+    say(player({ event: 'pause', currentTime: 9 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a&color=6a8c9f&t=9`)
+    engine.destroy()
+    document.documentElement.removeAttribute('class')
+    css.mockRestore()
   })
 })
