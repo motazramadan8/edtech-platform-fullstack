@@ -68,6 +68,8 @@ jobs:
         run: scripts/server/tests/set-stage.sh
       - name: Video values (fake docker, typed at a pty; scripts/server/tests/video-install.sh)
         run: scripts/server/tests/video-install.sh
+      - name: Sealed env files (a throwaway key; scripts/server/tests/env-seal.sh)
+        run: scripts/server/tests/env-seal.sh
       - id: changed
         name: Did this pull request change the server side?
         if: github.event_name == 'pull_request'
