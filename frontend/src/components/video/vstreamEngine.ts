@@ -61,7 +61,8 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       origin = url.origin
       if (!frame) {
         frame = document.createElement('iframe')
-        frame.allow = 'autoplay; fullscreen; encrypted-media'
+        // no picture-in-picture: its window shows the bare video, without the watermark drawn over it
+        frame.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture 'none'"
         frame.referrerPolicy = 'strict-origin-when-cross-origin'
         frame.style.border = '0'
         host.appendChild(frame)
