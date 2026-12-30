@@ -258,7 +258,8 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {/* click shield over embeds (no access to YouTube/Vimeo UI) and play/pause on click */}
       {kind !== 'html5' && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
 
-      {raisedWatermark
+      {/* a VStream lecture carries VStream's own watermark (name, phone, date from the signed token), not ours too */}
+      {kind === 'vstream' ? null : raisedWatermark
         ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
         : <MovingWatermark text={watermark} onTamper={onTamper} />}
 
@@ -341,6 +342,8 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
           <button type="button" onClick={() => seekBy(10)} aria-label={t('player.forward10')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
             <RotateCw className="h-4 w-4" />
           </button>
+          {/* VStream's player takes play, pause and seek only: no control that would do nothing */}
+          {kind !== 'vstream' && <>
           <button type="button" onClick={() => engine()?.setMuted(!state.muted)} aria-label={state.muted ? t('player.unmute') : t('player.mute')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
             {state.muted || state.volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
@@ -354,10 +357,11 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             aria-label={t('player.volume')}
             className="hidden w-20 accent-gold sm:block cursor-pointer"
           />
+          </>}
           <span className="ms-1 tabular-nums text-xs text-white/85">{fmt(state.current)} / {fmt(state.duration)}</span>
 
           <div className="relative ms-auto">
-            <button
+            {kind !== 'vstream' && <button
               type="button"
               onClick={() => setMenu(menu ? null : 'main')}
               aria-label={t('player.settings')}
@@ -366,7 +370,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
             >
               <Settings className="h-4 w-4" />
               <span className="hidden text-xs sm:inline">{qualityLabel}</span>
-            </button>
+            </button>}
             {menu && (
               <div className="absolute bottom-full right-0 mb-2 min-w-48 overflow-hidden rounded-xl border border-white/10 bg-black/90 py-1 text-sm shadow-2xl backdrop-blur">
                 {menu === 'main' && (

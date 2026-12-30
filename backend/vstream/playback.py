@@ -108,7 +108,9 @@ class PlaybackView(_CourseContentMixin, APIView):
         if video.status != 'READY':
             return _answer({'status': video.status})
         user = request.user
-        watermark = ' '.join(p for p in (user.full_name.strip(), user.phone_number) if p)
+        # drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)
+        name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
+        watermark = ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
         return _issue(request, lecture, video, domain_keys=('ALLOWED_DOMAIN',), viewer_id=f'lms-u{user.pk}',
                       watermark='' if is_content_staff(user) else watermark,
                       access_seconds=_access_seconds_left(user, course))

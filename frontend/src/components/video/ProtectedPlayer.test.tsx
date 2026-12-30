@@ -10,6 +10,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }
 Object.defineProperty(HTMLMediaElement.prototype, 'load', { configurable: true, value: () => {} })
 
 const { ProtectedPlayer } = await import('./ProtectedPlayer')
+const { VStreamTicketContext } = await import('./sourceRenewal')
 const video = { source: 'EXTERNAL' as const, provider: 'OTHER' as const, external_id: '', url: 'data:,' }
 const zOf = (cls: string) => Number(/(?:^|\s)z-(?:\[(\d+)\]|(\d+))(?:\s|$)/.exec(cls)?.slice(1).find(Boolean) ?? 0)
 
@@ -39,5 +40,17 @@ describe('ProtectedPlayer watermark layer', () => {
     const others = [...wrapper.children].filter((el) => el !== wm).map((el) => zOf(el.className))
     expect(Math.max(...others)).toBeLessThan(zOf(wm.className))
     expect(wm.querySelectorAll('.grid-cols-3 > span')).toHaveLength(24)
+  })
+})
+
+describe('ProtectedPlayer: VStream', () => {
+  it('leaves the watermark to VStream and shows no control its player cannot follow', () => {
+    const { container, queryByLabelText, queryAllByLabelText } = render(
+      <VStreamTicketContext.Provider value={async () => ({ status: 'PROCESSING' })}>
+        <ProtectedPlayer video={{ ...video, source: 'VSTREAM' }} watermark="Fixture · 01000000001" />
+      </VStreamTicketContext.Provider>)
+    expect(container.textContent).not.toContain('01000000001')
+    for (const name of ['player.mute', 'player.volume', 'player.settings']) expect(queryByLabelText(name)).toBeNull()
+    expect(queryAllByLabelText('player.play').length).toBeGreaterThan(0)
   })
 })
