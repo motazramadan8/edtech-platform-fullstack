@@ -237,7 +237,8 @@ def apply_event(body, *, expected_library, now=None):
 
 def reconcile(client, *, now=None, limit=500):
     """Poll `get_status` for non-final videos older than 2 minutes and apply it; mark UPLOADING videos older than 24 h
-    ABANDONED (row kept). First try again the READY videos whose lecture did not take them. One failing call (404 = gone, a transient error) never stops the others. Returns counts."""
+    ABANDONED (row kept). First try again the READY videos whose lecture did not take them. One failing call (404 = gone,
+    a transient error) never stops the others. Returns counts."""
     from . import client as vc
     now = now or timezone.now()
     counts = {'polled': 0, 'updated': 0, 'abandoned': 0, 'deleted': 0, 'errors': 0}
