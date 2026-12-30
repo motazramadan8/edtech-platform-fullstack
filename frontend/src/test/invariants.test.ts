@@ -258,7 +258,10 @@ describe('watermark (docs/design/redesign.md §4.1)', () => {
       'opacity: 0.75',
       "textShadow: '0 0 3px rgba(0,0,0,0.85), 0 0 1px rgba(0,0,0,0.9)'",
       "background: 'rgba(0,0,0,0.12)'",
-      'setPos({ x: 4 + Math.random() * 72, y: 6 + Math.random() * 80 })',
+      // the same random draw; only an exam on a phone moves it off the title and timer (watermarkPlacement.ts)
+      'const x = 4 + Math.random() * 72',
+      'const y = 6 + Math.random() * 80',
+      'y: fixed ? clearTop(y, markRef.current?.offsetHeight ?? 0, window.innerHeight, clearZones()) : y',
       "if (!el || !el.isConnected) return tamperRef.current?.()",
       "if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) < 0.15) {",
       '}, 1000)',
