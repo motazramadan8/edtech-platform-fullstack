@@ -140,6 +140,8 @@ describe('vstreamEngine', () => {
     say(player({ event: 'seeked', currentTime: 0, duration: 30 }))
     await vi.advanceTimersByTimeAsync(1_000)
     expect(sent.mock.calls.map(([m]) => m)).toEqual([{ source: 'vstream-host', command: 'seek', time: 0 }])
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(sent).toHaveBeenCalledTimes(3) // then it leaves the player alone
     const exit = vi.fn(async () => {})
     Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit })
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: frame() })

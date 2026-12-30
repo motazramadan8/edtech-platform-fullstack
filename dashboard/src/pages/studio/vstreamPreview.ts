@@ -112,7 +112,13 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     // until something moves, their bar shows the length where the time belongs: a seek to 0 once they finished loading
     if (Number(d.duration) > 0 && !zeroed && !playing) {
       window.clearTimeout(zero);
-      zero = window.setTimeout(() => { zeroed = true; if (!playing && current === 0) send("seek", 0); }, SETTLED_MS);
+      const toZero = (left: number) => {   // and twice more while nothing moved: they do not say when they are done
+        zeroed = true;
+        if (playing || current !== 0) return;
+        send("seek", 0);
+        if (left) zero = window.setTimeout(() => toZero(left - 1), 3 * SETTLED_MS);
+      };
+      zero = window.setTimeout(() => toZero(2), SETTLED_MS);
     }
     if (d.event === "ready" && playing) send("play");
     else if (d.event === "play") playing = true;
