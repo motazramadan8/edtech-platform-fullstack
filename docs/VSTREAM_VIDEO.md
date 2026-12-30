@@ -105,6 +105,15 @@ edit that lecture.
 
 Keep the feature OFF for clients until V5: students cannot play a VStream lecture yet.
 
+## Student playback (V5)
+
+`GET /api/courses/<course>/lectures/<id>/vstream/`: the same checks as opening the lecture, then `{status: 'READY',
+embed_url, token_expires_at}`, or `{status}` alone while the video is not ready. The token is signed on this server
+(no call to VStream), names one student, one video and the site `VSTREAM_ALLOWED_DOMAIN` (required, else 503), lasts the
+lecture's length plus 15 minutes (at most 4 hours, never past the end of the student's access) and carries the
+student's name and phone as the player's moving watermark. **Both are sent to VStream.** A lock or a removal made after
+a token was issued takes effect when it expires. Each issue is recorded (`VStreamPlaybackGrant`, no token text).
+
 ## Later PRs
 
 V2 client, fakes and signing; V3 models, webhook, reconcile, usage snapshots; V4 staff upload; V5 student playback;

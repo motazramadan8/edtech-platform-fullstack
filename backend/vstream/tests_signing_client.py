@@ -164,7 +164,7 @@ class TokenTests(SimpleTestCase):
 
     def test_ttl_default_floor_cap(self):
         self.assertEqual(sg.effective_ttl(), 600)
-        self.assertEqual(sg.effective_ttl(5000), 600)                     # hard ceiling
+        self.assertEqual(sg.effective_ttl(10**6), 4 * 3600)               # hard ceiling
         self.assertEqual(sg.effective_ttl(10), 60)                        # floor
         self.assertEqual(sg.effective_ttl(600, access_seconds_left=None), 600)   # unlimited access
         self.assertEqual(sg.effective_ttl(600, access_seconds_left=300), 300)    # cap = access left
@@ -177,11 +177,11 @@ class TokenTests(SimpleTestCase):
                 self.sign(access_seconds_left=left)
         self.assertTrue(issubclass(sg.AccessEnded, sg.SigningError))
 
-    def test_exp_minus_iat_never_over_600(self):
+    def test_exp_minus_iat_never_over_the_ceiling(self):
         for ttl in (1, 60, 599, 600, 601, 86400):
             for left in (None, 30, 61, 600, 10**9):
                 res = self.sign(ttl_seconds=ttl, access_seconds_left=left)
-                self.assertLessEqual(res.expires_at - res.issued_at, 600)
+                self.assertLessEqual(res.expires_at - res.issued_at, sg.MAX_TTL_SECONDS)
                 self.assertGreaterEqual(res.expires_at - res.issued_at, 60)
 
     def test_bad_input_is_a_typed_error(self):

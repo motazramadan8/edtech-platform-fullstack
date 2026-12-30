@@ -102,7 +102,7 @@ MODULES: dict[str, Module] = {
     # Gated per view with requires_feature (vstream/views.py); needs `lecture_studio`.
     'vstream_video': Module(
         routes=('vstream-webhook', 'vstream-videos', 'vstream-video', 'vstream-video-reprocess', 'vstream-upload-session',
-                'vstream-upload-status', 'vstream-demo-tus'),
+                'vstream-upload-status', 'vstream-demo-tus', 'course-lecture-vstream'),
         models=('vstream.VStreamVideo', 'vstream.VStreamWebhookEvent', 'vstream.VStreamPlaybackGrant',
                 'vstream.VStreamUsageSnapshot'),
         tasks=('vstream.tasks.reconcile_videos', 'vstream.tasks.snapshot_usage'),
