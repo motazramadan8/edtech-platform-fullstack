@@ -105,7 +105,9 @@ answers "check while a deploy runs: ready" check ready '"uat"' $N 0
 free; hold deploy.lock $'EDTECH_STAGE=live\n'
 answers "live on a Live server while a deploy runs: already (nothing to write)" live already '"live"' $N 0
 free; reset; touch /opt/app/.deploy/in_progress
-answers "live after an unfinished deploy: deploy_running (3)" live refused null '"deploy_running"' 3
+for m in live check; do answers "$m after an unfinished deploy: deploy_running (3)" $m refused null '"deploy_running"' 3; done
+reset $'EDTECH_STAGE=live\n'; touch /opt/app/.deploy/in_progress
+answers "check on a Live server after an unfinished deploy: ready live" check ready '"live"' $N 0
 rm /opt/app/.deploy/in_progress /opt/app/.deploy/*.lock
 run check; is "check makes no lock file" "$RC $(ls /opt/app/.deploy)" "0 current_version"
 run live; run live; is "the locks are free after a run" "$RC $OUT" "0 $(line already '"live"' $N 0)"

@@ -14,7 +14,8 @@
 #
 # The stage is EDTECH_STAGE in /etc/edtech/deploy.conf; purge-demo.sh deletes demo data only while it is uat.
 #   check: answers `ready` with the stage as it is. Writes nothing, takes no lock. The panel asks every server this BEFORE
-#          it deletes anything, so a server that cannot be set Live later is found while its data is still there.
+#          it deletes anything, so a server that cannot be set Live later is found while its data is still there. On uat
+#          an unfinished deploy (.deploy/in_progress) is `deploy_running`, as for live.
 #   live:  uat becomes live, under purge-demo.sh's lock and deploy.sh's lock. Already live: nothing is written. Only
 #          the EDTECH_STAGE line changes: a temporary file in the same folder, checked, then renamed over the old one
 #          (root:root 0600). On any failure the file stays as it was.
@@ -74,7 +75,10 @@ answer_unless_uat() {  # read as purge-demo.sh reads it: the last line, quotes r
   esac
 }
 answer_unless_uat
-[ "$MODE" = live ] || answer ready uat "" 0
+if [ "$MODE" = check ]; then
+  [ ! -e "$STATE_DIR/in_progress" ] || answer refused "" deploy_running 3   # an unfinished deploy: `live` would refuse too
+  answer ready uat "" 0
+fi
 
 # ── live: never beside a purge, another set-stage or a deploy (the locks of purge-demo.sh and deploy.sh) ─────────────
 exec 8> "$STATE_DIR/purge-demo.lock"

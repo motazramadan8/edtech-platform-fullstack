@@ -561,7 +561,9 @@ owner writes it with `edtech-ops-setup.sh --stage uat|live`; at Go-Live the cont
 `set-stage.sh` on the server: re-run `edtech-ops-setup.sh` from the release that ships it first (an older server answers with
 the dispatcher's rejection, exit 126).
 
-- **`set-stage check`** answers the stage as it is. It writes nothing, takes no lock, and answers during a purge or a deploy.
+- **`set-stage check`** answers the stage as it is. It writes nothing, takes no lock, and answers `ready` while a purge or a
+  deploy holds its lock. After an unfinished deploy (`.deploy/in_progress`) a `uat` server answers `refused`,
+  `deploy_running` (exit 3), because `live` would refuse there too: run the deploy again first.
   The panel asks every server this **before it deletes anything**: a server with old scripts (126), without a stage, or of
   another client is then found while its demo data is still there, not after the purge.
 - **`set-stage live`** goes to every server once all of them are purged. `uat` becomes `live`; from then on `purge-demo`
