@@ -122,6 +122,13 @@ def delete_dir(hls_dir, storage=default_storage):
         delete_dir(f'{hls_dir}/{sub}', storage)
 
 
+def delete_unused_dir(hls_dir, storage=default_storage):
+    """Delete an old stream version unless a lecture still plays it: a copied lecture shares its original's stream."""
+    from .models import Lecture
+    if hls_dir and not Lecture.objects.filter(hls_dir=hls_dir).exists():
+        delete_dir(hls_dir, storage)
+
+
 # ── Playback tokens ─────────────────────────────────────────────────────────
 def make_token(lecture, user, course_id):
     exp = int(time.time()) + settings.MEDIA_VIDEO_SIGNED_URL_TTL

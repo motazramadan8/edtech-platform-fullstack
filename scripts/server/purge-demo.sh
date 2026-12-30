@@ -36,12 +36,12 @@
 # counts hold model labels and numbers only, never a name, phone, e-mail or title; the line from the command is
 # checked against that exact shape before it is passed on, anything else is `failed`.
 # reason: wrong_client not_uat bad_request unknown_rows staff_in_registry users_would_change real_lock_rule
-#   real_content_in_demo plan_changed
+#   real_content_in_demo real_usage plan_changed
 #         backup_failed busy deploy_running command_missing, plus apply_failed / plan_failed (the command failed and rolled back) and
 #         command_failed (no usable answer from the command), config_error (no deploy.conf, APP_DIR, .env or CLIENT_SLUG)
 # Exit: 0 planned / applied / nothing; 2 bad_request or wrong_client; 3 busy or deploy_running; 4 config_error;
 #       5 backup_failed; 6 refused: not_uat (this script) or by the command
-#       (unknown_rows staff_in_registry users_would_change real_lock_rule real_content_in_demo plan_changed);
+#       (unknown_rows staff_in_registry users_would_change real_lock_rule real_content_in_demo real_usage plan_changed);
 #       7 the command failed (apply_failed plan_failed command_failed command_missing).
 set -uo pipefail
 umask 077

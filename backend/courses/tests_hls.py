@@ -147,6 +147,27 @@ class PlaybackTests(StreamFixture):
         self.assertEqual((lecture.hls_status, lecture.hls_dir, lecture.hls_key), ('NONE', '', ''))
         self.assertFalse(default_storage.exists(f'{old_dir}/master.m3u8'))
 
+    def test_a_copy_keeps_the_stream_when_the_originals_video_goes_or_is_replaced(self):
+        from courses.tasks import clear_hls, transcode_lecture_hls
+        from courses.tree import duplicate_entity
+        old_dir = self.lecture_dir()
+        copy = duplicate_entity('lecture', self.lecture.pk)
+        self.assertEqual(copy.hls_dir, old_dir)
+        with mock.patch('shutil.which', return_value='/x/ffmpeg'), mock.patch('courses.tasks._probe'), \
+                mock.patch('courses.hls.upload_dir'), \
+                mock.patch('courses.hls.transcode', return_value=(tempfile.mkdtemp(), 'out', 'ab' * 16, [360])):
+            transcode_lecture_hls.apply(args=[self.lecture.pk], throw=True)       # a new video on the original
+        self.assertNotEqual(self.lecture_dir(), old_dir)
+        self.assertTrue(default_storage.exists(f'{old_dir}/master.m3u8'))
+        Lecture.objects.filter(pk=self.lecture.pk).update(hls_dir=old_dir)
+        clear_hls(Lecture.objects.get(pk=self.lecture.pk))                        # the original leaves "upload"
+        self.assertTrue(default_storage.exists(f'{old_dir}/master.m3u8'), 'the copy still plays it')
+        clear_hls(Lecture.objects.get(pk=copy.pk))                                # the last one: now it goes
+        self.assertFalse(default_storage.exists(f'{old_dir}/master.m3u8'))
+
+    def lecture_dir(self):
+        return Lecture.objects.values_list('hls_dir', flat=True).get(pk=self.lecture.pk)
+
 
 @skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'ffmpeg not installed')
 class RealTranscodeTests(BaseAPITest):

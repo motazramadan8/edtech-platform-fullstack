@@ -6,7 +6,7 @@
 Removes ONLY the rows registered in core.DemoRecord (what a demo seed registered), through the same removal code as
 `seed_demo --remove`: a demo user's profile, orders, enrollments, attempts, sessions and notes go with the user, and a
 demo course that a real (non-registered) user is enrolled in, has progress on, started an exam of or holds in a cart is
-KEPT with its content and counted in `kept`. The plan is what the removal itself deletes: it runs inside one database
+KEPT with its content and counted in `kept`; a demo lecture, exam or question a real person used in any course is kept too. The plan is what the removal itself deletes: it runs inside one database
 transaction that a dry run always rolls back, so the plan cannot differ from the apply.
 
 Refuses the whole run, nothing deleted (status `refused`, exit 2), when
@@ -19,6 +19,9 @@ Refuses the whole run, nothing deleted (status `refused`, exit 2), when
   * a real (non-registered) unit, lecture, document or exam is placed in a demo course or unit that would be deleted, so
     it would lose its place there (`real_content_in_demo`). Without --json the containers and the real items are listed
     by id; the --json line carries the code only (its fields are fixed by the contract);
+  * a row of a real (non-registered) user, such as progress, an exam start or an answer, also of an account deleted since,
+    would be deleted with a demo item or lose the course, lecture or exam it names (`real_usage`): usage is never deleted.
+    The removal keeps every demo item a real person used, so this is the second lock (core.usage_guard);
   * the registry holds a row of a model this command does not know (`unknown_rows`);
   * a registered user is staff or a superuser (`staff_in_registry`);
   * the removal would delete or change the set of non-registered users (`users_would_change`);
@@ -44,11 +47,12 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand, CommandError
 from django.db import models, transaction
-from django.db.models.deletion import Collector
 from django.db.models.signals import pre_delete
 
 from core.management.commands.seed_demo import Command as SeedDemoCommand
 from core.models import DemoRecord
+from core.stored_files import delete_unused
+from core.usage_guard import NullLinks
 from courses.models import Course
 
 User = get_user_model()
@@ -76,41 +80,13 @@ class Refused(Exception):
         self.details = details   # "<label>:<pk>" lines for the plain output: ids only, never a title
 
 
-class NullLinks:
-    """While active, notes every row whose field the removal sets to empty (Collector.field_updates) in `rows`."""
-
-    def __init__(self, rows):
-        self.rows = rows
-        self.owners = {}   # (set_null label, pk) -> the owner row's (model label, pk)
-
-    def __enter__(self):
-        self.original = Collector.delete
-        rows, owners, original = self.rows, self.owners, self.original
-
-        def delete(collector):
-            for (field, _value), groups in collector.field_updates.items():
-                meta = field.model._meta
-                label = f'set_null.{meta.app_label}_{meta.model_name}_{field.name}'
-                for group in groups:
-                    pks = group.values_list('pk', flat=True) if isinstance(group, models.QuerySet) else [o.pk for o in group]
-                    for pk in list(pks):
-                        rows.add((label, pk))
-                        owners[(label, pk)] = (meta.label_lower, pk)
-            return original(collector)
-        Collector.delete = delete
-        return self
-
-    def __exit__(self, *exc):
-        Collector.delete = self.original
-
-
 class Seed(SeedDemoCommand):
     """The seed's own removal, also noting how many demo courses it keeps for real users."""
     kept_courses = 0
 
-    def _content_in_real_use(self, ids):
+    def _content_in_real_use(self, ids, of_deleted_accounts=None):
         from courses.models import Course
-        kept = SeedDemoCommand._content_in_real_use(ids)
+        kept = SeedDemoCommand._content_in_real_use(ids, of_deleted_accounts)
         self.kept_courses = len(kept[Course])
         return kept
 
@@ -177,11 +153,7 @@ class Command(BaseCommand):
             self.stderr.write(f'purge_uat_demo failed: {type(exc).__name__}')
             result.update(status='failed', reason='apply_failed' if apply else 'plan_failed', exit_code=1)
         else:
-            for storage, name in files:   # after the commit only
-                try:
-                    storage.delete(name)
-                except Exception:  # noqa: BLE001 - best effort, as seed_demo --remove
-                    pass
+            delete_unused(files)   # after the commit only; a file a real copy still points at stays
         self.emit(result, json, details)
         if result['exit_code']:
             raise CommandError(f"{result['status']}: {result['reason']}", returncode=result['exit_code'])
@@ -269,6 +241,9 @@ class Command(BaseCommand):
                 elif (set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True)) != real_before
                         or any(label == 'accounts.user' and pk not in registered for label, pk in recorder.rows)):
                     refusal = 'users_would_change'
+                elif seed.lost_usage:
+                    refusal = 'real_usage'
+                    details = [f'{label}:{pk}' for label, pk in sorted(seed.lost_usage)]
                 elif apply and not nothing and expect and expect != result['plan_sha256']:
                     refusal = 'plan_changed'
                 if refusal or not apply:

@@ -53,6 +53,8 @@ from django.utils import timezone
 
 from core.dev_seed import refuse_in_production
 from core.models import DemoRecord
+from core.stored_files import delete_unused
+from core.usage_guard import UsageGuard
 
 User = get_user_model()
 YOUTUBE_IDS = ['jNQXAC9IVRw', 'dQw4w9WgXcQ']  # placeholders — replace with your own lecture videos
@@ -421,19 +423,22 @@ class Command(BaseCommand):
         from courses.models import (
             Assessment, ContentPlacement, Course, CourseModule, Document, Lecture, Question, QuestionTopic,
         )
-        self.remove_vstream()
         ids = defaultdict(set)
         for ct_id, oid in DemoRecord.objects.values_list('content_type_id', 'object_id'):
             ids[ContentType.objects.get_for_id(ct_id).model_class()].add(oid)
         if not ids:
+            self.remove_vstream()
             self.stdout.write('No demo data found.')
             return []
         users = User.objects.filter(pk__in=ids[User])
         storage_files = self._user_files(users)
-        with transaction.atomic():
+        registry = {(model._meta.label_lower, pk) for model, pks in ids.items() if model for pk in pks}
+        with transaction.atomic(), UsageGuard(registry, set(ids[User])) as guard:
+            self.remove_vstream()
+            of_deleted_accounts = self._usage_of_deleted_accounts(ids)   # before the demo users go: then all look alike
             n_users = users.count()
             users.delete()  # cascades: profiles, attempts, sessions, events, progress, orders, enrollments, notes
-            kept = self._content_in_real_use(ids)
+            kept = self._content_in_real_use(ids, of_deleted_accounts)
             for model, pks in kept.items():
                 ids[model] -= pks
             storage_files += [d.file for d in Document.objects.filter(pk__in=ids[Document]) if d.file]
@@ -447,8 +452,12 @@ class Command(BaseCommand):
             for model in (Assessment, Lecture, Document, CourseModule, Question, QuestionTopic, Course, SpeakingSettings):
                 try:
                     model.objects.filter(pk__in=ids[model]).delete()
-                except ProtectedError as exc:
-                    blocked.append(f'{model.__name__}: {exc.args[0]}')
+                except ProtectedError:   # one row in use must not keep all the others: row by row, only it stays
+                    for row in model.objects.filter(pk__in=ids[model]):
+                        try:
+                            row.delete()
+                        except ProtectedError as exc:
+                            blocked.append(f'{model.__name__} {row.pk}: {exc.args[0]}')
             # the registry forgets only rows that are gone; kept rows stay demo rows (a later --remove retries)
             for ct_id in set(DemoRecord.objects.values_list('content_type_id', flat=True)):
                 model = ContentType.objects.get_for_id(ct_id).model_class()
@@ -456,6 +465,10 @@ class Command(BaseCommand):
                 if model is not None:
                     records = records.exclude(object_id__in=model.objects.values('pk'))
                 records.delete()
+            self.lost_usage = guard.lost()
+            if self.lost_usage and not defer_files:   # (purge_uat_demo reports it with its own code, and rolls back)
+                raise CommandError('Refused, nothing was removed: usage of real people would be lost: '
+                                   + ', '.join(f'{label}:{pk}' for label, pk in sorted(self.lost_usage)))
         if kept[Course]:
             titles = ', '.join(Course.objects.filter(pk__in=kept[Course]).values_list('title', flat=True))
             self.stdout.write(self.style.WARNING(f'Kept demo courses that real users use (enrolled, in progress, '
@@ -469,23 +482,61 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(f'Kept (used by real data): {b}'))
 
     @staticmethod
-    def _content_in_real_use(ids):
+    def _usage_of_deleted_accounts(ids):
+        """{model: pks} of demo content named by usage whose user is empty: a real account that was deleted since. Such
+        rows outlive their user (openings, watch beats, video grants) and must keep saying what was watched."""
+        from courses.models import Course, Lecture, LectureOpening, WatchBeat
+        from vstream.models import VStreamPlaybackGrant
+        found = defaultdict(set)
+        for item, model, path in ((Course, LectureOpening, 'course_id'), (Course, WatchBeat, 'course_id'),
+                                  (Lecture, LectureOpening, 'lecture_id'), (Lecture, WatchBeat, 'lecture_id'),
+                                  (Lecture, VStreamPlaybackGrant, 'lecture_id')):
+            found[item] |= set(model.objects.filter(user__isnull=True, **{f'{path}__in': ids[item]})
+                               .values_list(path, flat=True))
+        return found
+
+    @staticmethod
+    def _content_in_real_use(ids, of_deleted_accounts=None):
         """{model: pks} of demo content to keep: every demo course a remaining (real) user is enrolled in, has
         progress, an exam start or attempt, a speaking recording, an in-video answer or a cart item on, or has ordered
         (any order status: a pending order could not be approved without its course, a paid or cancelled one is sales
         history), with everything placed in it and the questions it uses; and any
-        demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds."""
+        demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds; and any
+        demo question that a real exam or a real lecture asks; and any demo lecture, exam or question that a real person
+        used, in whatever course (their progress, starts, answers and viewing would go with it), also one whose account was
+        deleted since (`of_deleted_accounts`)."""
         from courses.models import (
             Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule,
-            Document, Lecture, LectureProgress, Question, QuestionTopic,
+            Document, Lecture, LectureOpening, LectureProgress, Question, QuestionTopic, WatchBeat,
         )
         from interactive.models import CheckpointAttempt, LectureCheckpoint
         from payments.models import CartItem, Enrollment, OrderItem
-        from speaking.models import SpeakingAttempt
-        kept = defaultdict(set)
+        from speaking.models import MinutesRefusal, SpeakingAttempt
+        from vstream.models import VStreamPlaybackGrant
+        kept = defaultdict(set, {model: set(pks) for model, pks in (of_deleted_accounts or {}).items()})
+
+        def used(item, model, path, **where):   # the demo users are gone by now: a row with a user is a real person's
+            kept[item] |= set(model.objects.filter(**{f'{path}__in': ids[item]}, **where).values_list(path, flat=True))
         for model in (Enrollment, LectureProgress, AssessmentStart, AssessmentAttempt, SpeakingAttempt, CheckpointAttempt,
                       CartItem, OrderItem):
-            kept[Course] |= set(model.objects.filter(course_id__in=ids[Course]).values_list('course_id', flat=True))
+            used(Course, model, 'course_id')
+        for model in (LectureOpening, WatchBeat):   # without a user: of_deleted_accounts
+            used(Course, model, 'course_id', user__isnull=False)
+            used(Lecture, model, 'lecture_id', user__isnull=False)
+        # usage is never deleted: an item a real person used stays, whatever course it was used in, also when it is
+        # placed nowhere any more
+        used(Lecture, VStreamPlaybackGrant, 'lecture_id', user__isnull=False)
+        used(Lecture, LectureProgress, 'lecture_id')
+        used(Lecture, CheckpointAttempt, 'checkpoint__lecture_id')
+        for model in (AssessmentStart, AssessmentAttempt, SpeakingAttempt, MinutesRefusal):
+            used(Assessment, model, 'assessment_id')
+        for model in (SpeakingAttempt, MinutesRefusal):
+            used(Question, model, 'question_id')
+        # a question a real person answered, also when it was taken out of the exam since: the attempt names it by its id
+        # only, and the results read its topic from the question
+        for answers in AssessmentAttempt.objects.values_list('answers', flat=True).iterator():
+            kept[Question] |= ids[Question] & {r.get('id') for r in answers or [] if isinstance(r, dict)
+                                               and isinstance(r.get('id'), int)}
         # demo content placed (by staff) straight in a real course or a real unit stays too, with what it holds
         demo_item = (Qx(module_id__in=ids[CourseModule]) | Qx(lecture_id__in=ids[Lecture])
                      | Qx(document_id__in=ids[Document]) | Qx(assessment_id__in=ids[Assessment]))
@@ -503,6 +554,11 @@ class Command(BaseCommand):
                               .values_list('question_id', flat=True))
         kept[Question] |= set(LectureCheckpoint.objects.filter(lecture_id__in=kept[Lecture])
                               .values_list('question_id', flat=True))
+        # a demo question that staff put in a real exam or a real lecture stays, and only it
+        kept[Question] |= set(AssessmentQuestion.objects.filter(question_id__in=ids[Question])
+                              .exclude(assessment_id__in=ids[Assessment]).values_list('question_id', flat=True))
+        kept[Question] |= set(LectureCheckpoint.objects.filter(question_id__in=ids[Question])
+                              .exclude(lecture_id__in=ids[Lecture]).values_list('question_id', flat=True))
         kept[QuestionTopic] |= set(Question.objects.filter(pk__in=kept[Question], topic__isnull=False)
                                    .values_list('topic_id', flat=True))
         return kept
@@ -520,11 +576,7 @@ class Command(BaseCommand):
 
     @staticmethod
     def _delete_files(files):
-        for f in files:
-            try:
-                f.storage.delete(f.name)
-            except Exception:  # noqa: BLE001 - best effort file cleanup
-                pass
+        delete_unused((f.storage, f.name) for f in files)
 
     # ── passwords (never printed) ────────────────────────────────────────────
     @staticmethod
