@@ -657,13 +657,13 @@ def attempt_grade(attempt):
 
 
 # ─── What students and parents see ────────────────────────────────────────────
-def family_records(attempt):
+def family_records(attempt, *, own=False):
     """Effective answers (teacher marks + comments included) for the student / parent.
 
     Correct answers are withheld when the assessment is set to never reveal them
     (assessment.reveal_answers == 'NEVER'); the student's own answer and the teacher's comment
     are always shown. Empty for an attempt whose questions are withheld (`questions_withheld`), and while the
-    exam's answer details are hidden (courses.results_detail).
+    exam's answer details are hidden (courses.results_detail). `own`: the student themselves, not a parent.
     """
     if details_hidden(attempt.assessment) or questions_withheld(attempt):
         return []
@@ -671,7 +671,7 @@ def family_records(attempt):
     records = effective_records(attempt)
     if is_speaking_on():
         from speaking import services as speaking
-        speaking.enrich_records(attempt, records, staff=False)
+        speaking.enrich_records(attempt, records, staff=False, own=own)
     if hide:
         for r in records:
             r['correct_ids'] = []

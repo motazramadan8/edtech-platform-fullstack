@@ -1,4 +1,4 @@
-import type { PronunciationGuide } from '@/types/api'
+import type { PronunciationGuide, SpeakingPauses } from '@/types/api'
 import { baseApi } from './baseApi'
 
 /**
@@ -33,6 +33,7 @@ export interface SpeakingRecording {
   word_errors?: SpeakingWordError[]
   /** how the sentence is read well, when the teacher shows it with the result */
   guide?: PronunciationGuide
+  pauses?: SpeakingPauses
   /** why a failed recording failed */
   error?: string
 }

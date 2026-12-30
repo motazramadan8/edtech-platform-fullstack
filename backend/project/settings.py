@@ -297,6 +297,9 @@ AI_SPEAKING = {
     'URL': config('AISR_URL', default=''),
     'API_KEY': config('AISR_API_KEY', default=''),
     'TIMEOUT': config('AISR_TIMEOUT', default=8, cast=int),
+    # "You paused here / you did not" (speaking/pauses.py): off on a server until real recordings have confirmed the
+    # service's limits. On with DEBUG, so a local demo shows it.
+    'SHOW_PAUSES': config('SPEAKING_SHOW_PAUSES', default=DEBUG, cast=bool),
 }
 
 # LOCAL DEMO ONLY (docs/LOCAL_DEMO_DATA.md): serve canned reviewer data (minutes, packs, extra-minute requests, a tone as the

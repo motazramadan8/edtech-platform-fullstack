@@ -40,6 +40,7 @@ class Probe:
     feature: str = ''               # module key: skipped (not failed) while it is OFF on this server
     fields: tuple[str, ...] = ()    # dotted paths that must all be non-empty; default: the list / `results`
     expect: tuple[tuple[str, object], ...] = ()   # exact values (not an emptiness check), e.g. not paused
+    flag: str = ''                  # release flag (core/flags.py): skipped (not failed) while it is off
 
 
 PROBES: tuple[Probe, ...] = (
@@ -246,6 +247,9 @@ PROBES: tuple[Probe, ...] = (
     Probe('student /exams/:id · my recordings of a speaking question', 'speaking-recordings',
           '/api/courses/{speaking_course}/assessments/{speaking_assessment}/speaking/{speaking_question}/recordings/',
           STUDENT, feature='ai_speaking'),
+    Probe('student /exams/:id · rhythm and pauses of a marked recording', 'speaking-recordings',
+          '/api/courses/{speaking_course}/assessments/{speaking_assessment}/speaking/{speaking_question}/recordings/',
+          STUDENT, feature='ai_speaking', flag='pronunciation_reference', fields=('results.0.pauses.marks',)),
     Probe('student /account · my speaking minutes', 'my-speaking-usage', '/api/students/me/speaking-usage/', STUDENT,
           feature='ai_speaking', fields=('recent_recordings', 'allowance_minutes', 'used_minutes')),
     # ── VStream (signed feature vstream_video; the screen arrives with PR-V4, the read endpoint is seeded now) ──

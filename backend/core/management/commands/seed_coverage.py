@@ -17,6 +17,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from core import feature_entitlements as fe
 from core.dev_seed import refuse_in_production
+from core.feature_flags import is_enabled
 from core.management.commands import seed_demo as demo
 from core.seed_coverage_map import PROBES
 
@@ -168,6 +169,10 @@ class Coverage:
             if probe.feature and not fe.module_on(probe.feature):
                 self.skipped.append(probe)
                 self.lines.append(f'SKIP   {probe.page} -> {url} (module {probe.feature} is OFF here)')
+                continue
+            if probe.flag and not is_enabled(probe.flag):
+                self.skipped.append(probe)
+                self.lines.append(f'SKIP   {probe.page} -> {url} (flag {probe.flag} is off here)')
                 continue
             for role in probe.roles:
                 response = clients[role].get(url)
