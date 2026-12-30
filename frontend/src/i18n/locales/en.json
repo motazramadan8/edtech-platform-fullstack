@@ -552,6 +552,7 @@
     "tampered": "Playback stopped because the watermark was removed or hidden. Reload the page to continue.",
     "unmute": "Unmute",
     "volume": "Volume",
+    "frameTitle": "Lecture video",
     "sourceRetired": "This video is no longer available here. Your teacher will replace it soon.",
     "preparing": "The video is still being prepared. Try again in a few minutes."
   },

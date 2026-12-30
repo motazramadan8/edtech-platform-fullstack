@@ -4,10 +4,12 @@
  * happened in `event`. The address carries a short-lived token: it is renewed in place before it expires. A blocked
  * frame fires `load` too, so only a message from the player shows that it runs.
  */
+import { contrast, mix } from "../../../../clients/brand-colors";
 import type { VStreamTicket } from "@/services/studioApi";
 
 const RENEW_AT = 0.8;
 const MIN_RENEW_MS = 30_000;
+const RETRY_MS = 60_000;   // a renewal that failed is asked for again, while the present address still holds
 const SILENT_MS = 20_000;   // no message from the player for this long after an address: it did not start
 
 /** The page's own theme scope: the OUTERMOST `.staff-v2`. The video stage inside it is always dark, and would give the
@@ -18,12 +20,20 @@ function pageScope(host: Element): Element {
   return scope ?? document.documentElement;
 }
 
+/** The nearest shade that is seen on their dark bar and carries their white icons: 3:1 each (as in the student player). */
+function onDarkBar(hex: string): string {
+  let shade = hex;
+  for (let i = 1; i <= 20 && contrast(shade, "#000000") < 3; i++) shade = mix(hex, "#ffffff", i / 20);
+  for (let i = 1; i <= 20 && contrast(shade, "#ffffff") < 3; i++) shade = mix(hex, "#000000", i / 20);
+  return shade;
+}
+
 /** The brand colour on this page and theme, as their `color` parameter takes it: six hex digits (as brandColor in the
  *  student player). */
 function brandColor(el: Element): string | null {
   const css = getComputedStyle(el);
   const value = (css.getPropertyValue("--ui-primary-ink") || css.getPropertyValue("--brand-primary")).trim();
-  return /^#[0-9a-f]{6}$/i.test(value) ? value.slice(1) : null;
+  return /^#[0-9a-f]{6}$/i.test(value) ? onDarkBar(value).slice(1) : null;
 }
 
 export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: () => Promise<VStreamTicket>,
@@ -35,18 +45,20 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   let timer: number | undefined;
   let watchdog: number | undefined;
   let color: string | null = null;
+  let expires = 0;
 
   const send = (command: "play" | "pause" | "seek", time?: number) =>
     frame?.contentWindow?.postMessage({ source: "vstream-host", command, ...(time === undefined ? {} : { time }) }, origin);
 
-  async function load() {
+  /** `quiet`: the player on the page still works (a timed renewal): a failure is not shown, it is asked for again. */
+  async function load(quiet = false) {
     if (loading || destroyed) return;
     loading = true;
     window.clearTimeout(timer);
     try {
       const ticket = await fetchTicket();
       if (destroyed) return;
-      if (ticket.status !== "READY" || !ticket.embed_url) { fail(); return; }
+      if (ticket.status !== "READY" || !ticket.embed_url) { if (quiet) retryQuietly(); else fail(); return; }
       const url = new URL(ticket.embed_url);
       color = brandColor(scope);
       if (color) url.searchParams.set("color", color);
@@ -63,13 +75,20 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       frame.src = url.toString();
       window.clearTimeout(watchdog);
       watchdog = window.setTimeout(fail, SILENT_MS);
-      const left = Date.parse(ticket.token_expires_at ?? "") - Date.now();
-      if (left > 0) timer = window.setTimeout(() => void load(), Math.max(MIN_RENEW_MS, left * RENEW_AT));
+      expires = Date.parse(ticket.token_expires_at ?? "") || 0;
+      const left = expires - Date.now();
+      if (left > 0) timer = window.setTimeout(() => void load(true), Math.max(MIN_RENEW_MS, left * RENEW_AT));
     } catch {
-      if (!destroyed) fail();
+      if (destroyed) return;
+      if (quiet) retryQuietly();
+      else fail();
     } finally {
       loading = false;
     }
+  }
+
+  function retryQuietly() {
+    if (Date.now() + RETRY_MS < expires) timer = window.setTimeout(() => void load(true), RETRY_MS);
   }
 
   function onMessage(e: MessageEvent) {
@@ -92,7 +111,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
 
   // The theme changed: their player takes its colour from the address only, so it is loaded again at the same second,
   // but never while it plays (then at the next pause).
-  const recolor = () => { if (frame && !playing && brandColor(scope) !== color) void load(); };
+  const recolor = () => { if (frame && !playing && brandColor(scope) !== color) void load(true); };
   const theme = new MutationObserver(recolor);
   // the staff tokens are scoped to `.staff-v2` and its data-staff-theme, not to <html>
   theme.observe(scope, { attributes: true });

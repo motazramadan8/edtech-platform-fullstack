@@ -64,7 +64,9 @@ Any cleanup needs the Supervisor and the owner.
 401, nothing stored (a log line and a cache counter with the reason only). Valid signature: the event is stored by
 `event_id` and answered 200 `{ok, result}`: `applied`, `duplicate` (same id again: no effect), `ignored` (unknown video,
 `security.event`, unknown event) or `rejected` (a signed event of ANOTHER library, or no id: nothing changes; 2xx so
-VStream does not retry it). Throttle scope `vstream_webhook` (`THROTTLE_VSTREAM_WEBHOOK`, default 600/min).
+VStream does not retry it). Throttle scope `vstream_webhook` (`THROTTLE_VSTREAM_WEBHOOK`, default 600/min). Player addresses: `vstream_ticket`
+(`THROTTLE_VSTREAM_TICKET`, default 20/min per viewer), because the key's 600 calls a minute serve everybody. After a 429
+the whole server waits as long as VStream asked (at most 120 s), through the cache.
 
 State machine (`vstream/services.py`, shared by the webhook and the reconcile task): `UPLOADING -> PROCESSING -> READY | FAILED`.
 `READY` is never downgraded (only `video.deleted` ends it), `DELETED` is final, `FAILED -> READY` is allowed (a reprocess),

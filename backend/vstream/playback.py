@@ -11,13 +11,14 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
-from accounts.access import is_content_staff
 from core.feature_entitlements import requires_feature
+from core.feature_flags import is_enabled
 from interactive.permissions import LectureStudioPermission
 from courses.models import Lecture
-from courses.views import STUDENT_PERMS, HasCourseAccess, PlaybackRenewThrottle, _CourseContentMixin
+from courses.views import STUDENT_PERMS, HasCourseAccess, _CourseContentMixin
 from payments.access import valid_enrollments
 
 from . import client as vc, factory, signing
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 def _access_seconds_left(user, course):
     """Seconds until this student's access to the course ends; None when it has no end."""
     if user.is_staff or course.is_free and course.is_active:
+        return None
+    if not is_enabled('course_access_duration'):   # as valid_enrollments: an old end date then ends nothing
         return None
     ends = list(valid_enrollments(user=user, course=course).values_list('expires_at', flat=True))
     if not ends or None in ends:
@@ -112,14 +115,27 @@ def _issue(request, lecture, video, *, domain_key, viewer_id, watermark, access_
     user = request.user
     VStreamPlaybackGrant.objects.create(user=user, lecture=lecture, user_ref=user.pk, lecture_ref=lecture.pk,
                                         video_uuid=video.uuid, issued_at=issued, expires_at=expires)
-    return _answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed})
+    return _answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed,
+                    'watermarked': _watermark_accepted(ticket, watermark)})
+
+
+def _watermark_accepted(ticket, text):
+    """True only when VStream's answer carries exactly this viewer's text in the token its player draws from (claim
+    `wmk`). Anything else and the page draws our own watermark: a video never plays without one."""
+    claims = ticket.get('claims')
+    return bool(text) and isinstance(claims, dict) and claims.get('wmk') == text
+
+
+class TicketThrottle(UserRateThrottle):
+    """Per viewer. Opening a lecture asks once and the player renews rarely; nobody may use up the server's key."""
+    scope = 'vstream_ticket'
 
 
 class PlaybackView(_CourseContentMixin, APIView):
     """GET /api/courses/<course_pk>/lectures/<pk>/vstream/ -> {status: 'READY', embed_url, token_expires_at}, or
     {status} alone while the video is not ready. 404 when the feature is off, as for every other VStream route."""
     permission_classes = [requires_feature('vstream_video'), *STUDENT_PERMS, HasCourseAccess]
-    throttle_classes = [PlaybackRenewThrottle]
+    throttle_classes = [TicketThrottle]
 
     def get(self, request, course_pk, pk):
         course = self.course()
@@ -133,7 +149,7 @@ class PlaybackView(_CourseContentMixin, APIView):
         name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
         watermark = ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
         return _issue(request, lecture, video, domain_key='ALLOWED_DOMAIN', viewer_id=f'lms-u{user.pk}',
-                      watermark='' if is_content_staff(user) else watermark,
+                      watermark=watermark,
                       access_seconds=_access_seconds_left(user, course))
 
 
@@ -141,7 +157,7 @@ class StaffPlaybackView(APIView):
     """GET /api/vstream/lectures/<pk>/playback/: the lecture studio's preview. The studio's own read rule (dashboard
     access + courses.view_lecture). No name or phone goes to VStream, and the viewer is never counted as a student."""
     permission_classes = [requires_feature('vstream_video'), requires_feature('lecture_studio'), LectureStudioPermission]
-    throttle_classes = [PlaybackRenewThrottle]
+    throttle_classes = [TicketThrottle]
 
     def get(self, request, pk):
         lecture = get_object_or_404(Lecture.objects.select_related('vstream_video'), pk=pk)
