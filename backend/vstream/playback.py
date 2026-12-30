@@ -1,8 +1,8 @@
-"""Student playback (PR-V5, docs/VSTREAM_VIDEO.md): a signed player address for one student and one lecture, issued
-only after the same checks as opening the lecture. The token is signed here (no call to VStream per play); it is never
-stored or logged, only who asked for which video and until when (VStreamPlaybackGrant, kept like every VStream row)."""
+"""Student playback (PR-V5, docs/VSTREAM_VIDEO.md): a protected player address for one student and one lecture, asked
+from VStream only after the same checks as opening the lecture. The address is never stored or logged, only who asked
+for which video and until when (VStreamPlaybackGrant, kept like every VStream row)."""
 import datetime
-from urllib.parse import urlencode
+import logging
 
 from django.conf import settings
 from django.shortcuts import get_object_or_404
@@ -17,23 +17,12 @@ from courses.models import Lecture
 from courses.views import STUDENT_PERMS, HasCourseAccess, PlaybackRenewThrottle, _CourseContentMixin
 from payments.access import valid_enrollments
 
-from . import client as vclient
-from . import signing
+from . import factory, signing
+from .client import VStreamError
 from .models import VStreamPlaybackGrant
 
-DEFAULT_PLAYER_ORIGIN = 'https://app.v-stream.net'   # their guide's address; confirm on the first real test
 TTL_MARGIN_SECONDS = 15 * 60   # the lecture's length plus this, so pausing does not cut a sitting short
-
-
-def _config(video):
-    """What signing needs, or None when this server is not set up for it."""
-    if vclient.demo_mode():
-        return {'secret': 'demo-signing-secret', 'key_id': 'vskid_demo', 'library': video.library_uuid,
-                'domain': 'localhost', 'origin': 'http://localhost'}
-    cfg = getattr(settings, 'VSTREAM', {}) or {}
-    out = {'secret': cfg.get('SIGNING_SECRET'), 'key_id': cfg.get('SIGNING_KEY_ID'), 'library': cfg.get('LIBRARY_UUID'),
-           'domain': cfg.get('ALLOWED_DOMAIN'), 'origin': (cfg.get('PLAYER_ORIGIN') or DEFAULT_PLAYER_ORIGIN).rstrip('/')}
-    return out if all(str(v or '').strip() for v in out.values()) else None
+logger = logging.getLogger(__name__)
 
 
 def _access_seconds_left(user, course):
@@ -61,28 +50,39 @@ class PlaybackView(_CourseContentMixin, APIView):
             raise NotFound
         if video.status != 'READY':
             return self._answer({'status': video.status})
-        cfg = _config(video)
-        if cfg is None:
+        cfg = getattr(settings, 'VSTREAM', {}) or {}
+        client, domain = factory.get_client(), str(cfg.get('ALLOWED_DOMAIN') or '').strip()
+        if client is None or not domain:
             return Response({'code': 'not_configured', 'detail': 'مشغّل الفيديو لسه مش متظبط على السيرفر.'}, status=503)
-        if video.library_uuid != cfg['library']:
+        library = getattr(client, 'library_uuid', None)
+        if library and video.library_uuid != library and str(cfg.get('LIBRARY_UUID') or '') == library:
             raise NotFound   # a video of another library cannot be played with this server's key
         user = request.user
         length = video.duration_seconds or lecture.duration_seconds
         watermark = ' '.join(p for p in (user.full_name.strip(), user.phone_number) if p)
         try:
-            token = signing.sign_playback_token(
-                signing_secret=cfg['secret'], key_id=cfg['key_id'], library_uuid=cfg['library'], video_uuid=video.uuid,
-                user_id=user.pk, domain=cfg['domain'], watermark=None if is_content_staff(user) else watermark,
-                ttl_seconds=int(length) + TTL_MARGIN_SECONDS if length else signing.DEFAULT_TTL_SECONDS,
-                access_seconds_left=_access_seconds_left(user, course))
+            ttl = signing.effective_ttl(int(length) + TTL_MARGIN_SECONDS if length else signing.DEFAULT_TTL_SECONDS,
+                                        _access_seconds_left(user, course))
         except signing.AccessEnded:
             raise NotFound from None
-        issued = datetime.datetime.fromtimestamp(token.issued_at, tz=datetime.timezone.utc)
-        expires = datetime.datetime.fromtimestamp(token.expires_at, tz=datetime.timezone.utc)
+        issued = timezone.now()
+        try:
+            ticket = client.create_playback_token(
+                video.uuid, viewer_id=f'lms-u{user.pk}', allowed_domain=domain, ttl_seconds=ttl,
+                watermark_text='' if is_content_staff(user) else watermark)
+        except VStreamError as exc:
+            return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'},
+                            status=503 if exc.transient else 502)
+        embed = ticket.get('embed_url') if isinstance(ticket, dict) else None
+        if not isinstance(embed, str) or not embed.startswith('https://'):
+            # their answer's field names are not documented: say which names came, never the values
+            logger.warning('vstream playback: no embed_url in the answer (fields: %s)',
+                           sorted(ticket) if isinstance(ticket, dict) else type(ticket).__name__)
+            return Response({'code': 'vstream_unavailable', 'detail': 'مشغّل الفيديو مش متاح دلوقتي. جرّب تاني.'}, status=502)
+        expires = issued + datetime.timedelta(seconds=ttl)
         VStreamPlaybackGrant.objects.create(user=user, lecture=lecture, user_ref=user.pk, lecture_ref=lecture.pk,
                                             video_uuid=video.uuid, issued_at=issued, expires_at=expires)
-        return self._answer({'status': 'READY', 'token_expires_at': expires.isoformat(),
-                             'embed_url': f"{cfg['origin']}/player/{video.uuid}?{urlencode({'token': token.token})}"})
+        return self._answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed})
 
     @staticmethod
     def _answer(body):

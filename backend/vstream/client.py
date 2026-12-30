@@ -102,6 +102,10 @@ class VStreamClient:
     def analytics(self):
         raise NotImplementedError
 
+    def create_playback_token(self, video_uuid, *, viewer_id, watermark_text, allowed_domain, ttl_seconds):
+        """-> {'embed_url', 'token'?}: a protected player address for one viewer."""
+        raise NotImplementedError
+
     def signing_credentials(self):
         """Setup only: {signing_key_id, signing_secret, webhook_secret}. Never shown to a browser or logged."""
         raise NotImplementedError
@@ -231,6 +235,11 @@ class RealVStreamClient(VStreamClient):
     def analytics(self):
         return self._data(self._call('analytics', 'GET', self._lib('/analytics')))
 
+    def create_playback_token(self, video_uuid, *, viewer_id, watermark_text, allowed_domain, ttl_seconds):
+        body = {'video_uuid': str(video_uuid), 'viewer_id': viewer_id, 'watermark_text': watermark_text[:190],
+                'allowed_domain': allowed_domain, 'ttl_seconds': int(ttl_seconds)}
+        return self._data(self._call('create_playback_token', 'POST', self._lib('/playback-tokens'), body=body))
+
     def signing_credentials(self):
         return self._data(self._call('signing_credentials', 'GET', self._lib('/signing-credentials')))
 
@@ -341,6 +350,12 @@ class FakeVStreamClient(VStreamClient):
             raise Rejected('not failed', status=422)
         v.update(status='processing', progress=0, failed_reason='')
         return dict(v)
+
+    def create_playback_token(self, video_uuid, *, viewer_id, watermark_text, allowed_domain, ttl_seconds):
+        self.playback_calls = [*getattr(self, 'playback_calls', []), {
+            'video_uuid': str(video_uuid), 'viewer_id': viewer_id, 'watermark_text': watermark_text,
+            'allowed_domain': allowed_domain, 'ttl_seconds': ttl_seconds}]
+        return {'embed_url': f'https://player.example.test/player/{video_uuid}?token=vst.fake', 'token': 'vst.fake'}
 
     def analytics(self):
         self._enter('analytics')

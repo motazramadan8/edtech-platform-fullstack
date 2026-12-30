@@ -314,9 +314,8 @@ VSTREAM = {
     'SIGNING_SECRET': config('VSTREAM_SIGNING_SECRET', default=''),
     'WEBHOOK_SECRET': config('VSTREAM_WEBHOOK_SECRET', default=''),
     'API_BASE': config('VSTREAM_API_BASE', default=''),
-    # Student playback: the student web host a token is tied to, and where VStream's player page is served.
+    # Student playback: the student web host a playback token is tied to.
     'ALLOWED_DOMAIN': config('VSTREAM_ALLOWED_DOMAIN', default=''),
-    'PLAYER_ORIGIN': config('VSTREAM_PLAYER_ORIGIN', default=''),
     # Storage warning in the studio (design: quota is not in the VStream panel yet): both OFF (0) by default. With a quota in
     # bytes and a percentage (e.g. 80) the upload status route reports `storage_warning` once the latest usage snapshot
     # reaches it. A warning only: it never blocks an upload.

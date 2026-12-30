@@ -147,9 +147,9 @@ def _positive_int(value, name):
 
 
 def sign_playback_token(*, signing_secret, key_id, library_uuid, video_uuid, user_id, domain, now=None,
-                        ttl_seconds=DEFAULT_TTL_SECONDS, access_seconds_left=None, watermark=None) -> SignedToken:
+                        ttl_seconds=DEFAULT_TTL_SECONDS, access_seconds_left=None) -> SignedToken:
     """The local-HMAC playback token (design 8.2). Claims, exactly and only: kid, lib, vid, sub (`lms-u<id>`, opaque),
-    wmk (`watermark`, the text the player moves over the picture; `u<id>` when none is given), dom, iat, exp. Never `dl`, `device_id` or offline fields."""
+    wmk (`u<id>`, no phone digits), dom, iat, exp. Never `dl`, `device_id` or offline fields."""
     key = _as_bytes(signing_secret)
     if not key:
         raise SigningError('signing secret not configured')
@@ -159,7 +159,7 @@ def sign_playback_token(*, signing_secret, key_id, library_uuid, video_uuid, use
     uid = _positive_int(user_id, 'user_id')
     ttl = effective_ttl(ttl_seconds, access_seconds_left)
     iat = int(time.time() if now is None else now)
-    claims = {'kid': key_id, 'lib': library_uuid, 'vid': video_uuid, 'sub': f'lms-u{uid}', 'wmk': watermark or f'u{uid}',
+    claims = {'kid': key_id, 'lib': library_uuid, 'vid': video_uuid, 'sub': f'lms-u{uid}', 'wmk': f'u{uid}',
               'dom': domain, 'iat': iat, 'exp': iat + ttl}
     payload = _b64url(json.dumps(claims, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
     signature = _b64url(hmac.new(key, payload.encode('ascii'), hashlib.sha256).digest())
