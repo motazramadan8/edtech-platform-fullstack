@@ -306,6 +306,7 @@ expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, featur
 expect "P-ROT case 1: break-glass features-trust-reset.sh is root:root 0700 and in no sudoers rule; /etc/edtech/features is root 0755" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/features-trust-reset.sh)\" = 'root:root 700' ] && ! sudo -l -U edtech-ops | grep -q trust-reset && ! grep -rq trust-reset /etc/sudoers /etc/sudoers.d/ && [ \"\$(stat -c '%U %a' /etc/edtech/features)\" = 'root 755' ]"
 expect "sudo: features-install.sh rotate --without-paired-file is refused (root shell only)" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh rotate --without-paired-file' < /dev/null > /dev/null 2>&1"
 expect "sudo: the break-glass is refused for edtech-ops" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-trust-reset.sh --pubkey x --fingerprint y' < /dev/null > /dev/null 2>&1"
+expect "video-install.sh is root:root 0700, in no sudoers rule, and refused for edtech-ops" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/video-install.sh)\" = 'root:root 700' ] && ! grep -rq video-install /etc/sudoers /etc/sudoers.d/ && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/video-install.sh --status' < /dev/null > /dev/null 2>&1"
 expect "sudo: features-install.sh with any argument (--init-floor) is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh --init-floor' < /dev/null > /dev/null 2>&1"
 expect "setup: features floor written once at install: version 0, root:root 0600 in a root 0700 folder" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "sudo: panel-endpoints.sh with another argument (or none, or two) is refused" sx "for a in '' x 'show x' 'set --force'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/panel-endpoints.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
@@ -333,6 +334,7 @@ for cmd in "report-token" "report-token install x" "report-token  install" "repo
            "panel-endpoints reset" "panel-endpoints restore" "panel-endpoints show set" "sudo -n /usr/local/lib/edtech/panel-endpoints.sh show" \
            "purge-demo" "purge-demo x" "purge-demo dry-run x" "purge-demo  dry-run" "purge-demo apply; id" "purge-demo apply --force" \
            "purge-demo dry-run apply" "purge-demo Apply" "purge-demo reset" "sudo -n /usr/local/lib/edtech/purge-demo.sh apply" \
+           "video-install" "video-install --status" "sudo -n /usr/local/lib/edtech/video-install.sh --status" \
            "ping x" "ping; id" " ping" "ping " "Ping" "ping --sudo" $'ping\n'; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi

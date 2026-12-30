@@ -22,9 +22,10 @@ WEBHOOK_TOLERANCE_SECONDS = 300     # a signature older than this is refused (re
 WEBHOOK_FUTURE_SKEW_SECONDS = 30    # clocks differ a little; further in the future is refused
 
 TOKEN_PREFIX = 'vst'
-DEFAULT_TTL_SECONDS = 600           # Supervisor 24 Dec 15:44: 10 minutes is fine
+DEFAULT_TTL_SECONDS = 600
 MIN_TTL_SECONDS = 60                # the API variant's lower bound (ASSUMPTION A2: the same for local exp - iat)
-MAX_TTL_SECONDS = 15 * 60           # hard ceiling: a lock or a removal takes effect within this; the player renews it
+MAX_TTL_SECONDS = 15 * 60           # hard ceiling for opening or renewing. It does not stop a player that is already open: VStream's media
+                                    # address inside it runs to its own end (docs/VSTREAM_VIDEO.md)
 
 # Webhook outcomes (`WebhookCheck.reason`). `ok` is the only accepting one.
 OK = 'ok'
