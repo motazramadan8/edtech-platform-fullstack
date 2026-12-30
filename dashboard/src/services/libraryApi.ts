@@ -126,7 +126,7 @@ export const {
   useGetUsagesQuery,
   useGetCourseTreeQuery, useAddPlacementMutation, useMovePlacementMutation, useRemovePlacementMutation,
   useReorderPlacementsMutation, useListQuestionsQuery, useSaveQuestionMutation, useDeleteQuestionMutation,
-  useListTopicsQuery, useCreateTopicMutation, useGetQuestionQuery, useGetAssessmentQuery, useAddAssessmentQuestionMutation, useReleaseAssessmentDetailsMutation,
+  useListTopicsQuery, useCreateTopicMutation, useGetQuestionQuery, useLazyGetQuestionQuery, useGetAssessmentQuery, useAddAssessmentQuestionMutation, useReleaseAssessmentDetailsMutation,
   useUpdateAssessmentQuestionMutation, useRemoveAssessmentQuestionMutation, useReorderAssessmentQuestionsMutation,
 } = libraryApi;
 

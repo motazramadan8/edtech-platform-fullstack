@@ -180,7 +180,7 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
           ))}
         </fieldset>
       )}
-      <QuestionImageField url={question.image_url} change={image} onChange={setImage} error={imageError} />
+      <QuestionImageField questionId={question.id} url={question.image_url} change={image} onChange={setImage} error={imageError} />
       <p className="text-xs text-ui-ink-muted">{t("studio.v2.bankNote")}</p>
       <ErrorBox message={error} />
       <div className="flex items-center gap-2">

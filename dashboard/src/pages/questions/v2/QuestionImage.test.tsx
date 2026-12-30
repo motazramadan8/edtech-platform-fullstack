@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReadOnlyContext } from "@/lib/suspension";
@@ -14,10 +14,11 @@ vi.mock("@/pages/speaking/useSpeakingEnabled", () => ({ useSpeakingEnabled: () =
 
 /* The question photo in the staff editors: choose, preview, remove, the type / size check, the API's own message, and
    read-only. A question without a photo change saves with exactly the one call it always made. Made-up data only. */
-const h = vi.hoisted(() => ({ saves: [] as { id?: number; body: unknown }[], fail: null as unknown, failImage: null as unknown }));
+const h = vi.hoisted(() => ({ saves: [] as { id?: number; body: unknown }[], fail: null as unknown, failImage: null as unknown, reads: [] as number[], fresh: null as string | null }));
 vi.mock("@/services/libraryApi", async (orig) => ({
   ...(await orig()),
   useListTopicsQuery: () => ({ data: [] }),
+  useLazyGetQuestionQuery: () => [(id: number) => { h.reads.push(id); return { unwrap: async () => ({ id, image_url: h.fresh }) }; }],
   useCreateTopicMutation: () => [async () => ({ unwrap: async () => ({ id: 1 }) })],
   useSaveQuestionMutation: () => [(arg: { id?: number; body: unknown }) => {
     h.saves.push(arg);
@@ -30,7 +31,7 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => "blob:fixture-preview");
   URL.revokeObjectURL = vi.fn();
 });
-afterEach(() => { cleanup(); h.saves = []; h.fail = null; h.failImage = null; });
+afterEach(() => { cleanup(); h.saves = []; h.fail = null; h.failImage = null; h.reads = []; h.fresh = null; });
 
 const png = (name = "photo.png", type = "image/png", size = 10) => new File([new Uint8Array(size)], name, { type });
 const input = () => screen.getByTestId("question-image-input") as HTMLInputElement;
@@ -180,5 +181,27 @@ describe("Studio question inspector photo", () => {
     expect(onSaved).not.toHaveBeenCalled();
     expect((await screen.findAllByText(/الملف ليس صورة/)).length).toBeGreaterThan(0);
     expect(screen.getByDisplayValue("Fixture edited")).toBeTruthy();
+  });
+});
+
+describe("a saved photo whose link has ended (bank form and studio panel)", () => {
+  const field = () => render(<QuestionImageField questionId={5} url="https://fixture.test/old.png" change={NO_IMAGE_CHANGE} onChange={() => {}} />);
+  const fail = () => act(async () => { fireEvent.error(screen.getByRole("img")); });
+
+  it("reads the question again for a fresh link", async () => {
+    h.fresh = "https://fixture.test/new.png";
+    field();
+    await fail();
+    expect(screen.getByRole("img")).toHaveAttribute("src", "https://fixture.test/new.png");
+    expect(h.reads).toEqual([5]);
+  });
+
+  it("a photo that cannot be had leaves a note, and it can still be replaced or removed", async () => {
+    field();
+    await fail();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("note")).toHaveTextContent("couldn't be loaded");
+    expect(screen.getByRole("button", { name: /Replace photo/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Remove photo/ })).toBeEnabled();
   });
 });

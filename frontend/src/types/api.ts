@@ -555,6 +555,8 @@ export interface AttemptReviewItem {
   selected_ids: number[]
   /** null when the assessment does not reveal answers */
   correct_choice_ids: number[] | null
+  /** a fresh link to the question's photo, when it has one */
+  image?: string
 }
 
 export interface AssessmentAttemptResult {

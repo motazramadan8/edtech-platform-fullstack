@@ -620,6 +620,7 @@
     "notFound": "الاختبار غير موجود",
     "prev": "السابق",
     "questionImage": "صورة السؤال",
+    "photoFailed": "الصورة مش بتفتح دلوقتي. تقدر تجاوب على السؤال عادي.",
     "questionUnit": "سؤال",
     "questions": "الأسئلة",
     "remaining_few": "{{count}} أسئلة متبقية",

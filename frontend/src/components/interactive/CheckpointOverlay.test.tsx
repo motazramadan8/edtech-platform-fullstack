@@ -62,3 +62,26 @@ describe("CheckpointOverlay when the server refuses", () => {
     expect(onDone).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("CheckpointOverlay photo", () => {
+  const withPhoto = { ...checkpoint, question: { ...checkpoint.question, image: "/p?old" } }
+  const photo = () => document.querySelector("img")
+
+  it("a link that ended is renewed; what was chosen stays", async () => {
+    render(<CheckpointOverlay checkpoint={withPhoto} onSubmit={vi.fn()} onDone={vi.fn()} renewPhoto={async () => "/p?new"} />)
+    fireEvent.click(screen.getByRole("radio", { name: "A" }))
+    await act(async () => { fireEvent.error(photo()!) })
+    expect(photo()!.getAttribute("src")).toBe("/p?new")
+    expect(screen.getByRole("radio", { name: "A" })).toBeChecked()
+  })
+
+  it("a photo that cannot be had leaves a note, and the question is still answered", async () => {
+    const onSubmit = vi.fn(async (): Promise<SubmitResult> => ({ ok: false, status: 409 }))
+    render(<CheckpointOverlay checkpoint={withPhoto} onSubmit={onSubmit} onDone={vi.fn()} renewPhoto={async () => null} />)
+    await act(async () => { fireEvent.error(photo()!) })
+    expect(screen.getByRole("note")).toHaveTextContent("quiz.photoFailed")
+    expect(photo()).toBeNull()
+    await answer()
+    expect(onSubmit).toHaveBeenCalledWith({ selected_choice_ids: [31], text_answer: "" })
+  })
+})
