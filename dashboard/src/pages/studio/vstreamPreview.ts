@@ -9,8 +9,10 @@ import type { VStreamTicket } from "@/services/studioApi";
 
 const RENEW_AT = 0.8;
 const MIN_RENEW_MS = 30_000;
+const PLAYER_LIFE_MS = 3.5 * 3_600_000;   // the media address inside an open player names an end 4 hours after its start
 const RETRY_MS = 60_000;   // a renewal that failed is asked for again, while the present address still holds
 const SETTLED_MS = 800;
+const LATE_RETRY_MS = 5 * 60_000;   // and after that: an open player goes on, so the access must still be checked
 const BACKOFF_MS = [2_000, 6_000];   // no address: asked for again after these, then it says so
 const MAX_WAIT_MS = 60_000;
 const SILENT_MS = 20_000;   // no message from the player for this long after an address: it did not start
@@ -40,11 +42,12 @@ function brandColor(el: Element): string | null {
 }
 
 /** What a refused request says: whether asking again can help, and after how long at least (as the student player). */
-function refusal(error: unknown): { final: boolean; wait: number } {
+function refusal(error: unknown): { final: boolean; ended: boolean; wait: number } {
   const { status, data } = (error ?? {}) as { status?: unknown; data?: { retry_after?: unknown } };
   const after = Number(data?.retry_after);
   return {
     final: typeof status === "number" && status >= 400 && status < 500 && status !== 429,
+    ended: status === 403 || status === 404,
     wait: Number.isFinite(after) && after > 0 ? after * 1000 : 0,
   };
 }
@@ -61,18 +64,59 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   let color: string | null = null;
   let expires = 0;
   let tries = 0;
+  let life: number | undefined;
+  let spare: VStreamTicket | null = null;   // the newest address, for the next time the player has to be loaded
   let wanted = false;   // told to play while the player was being loaded again: it could not hear it
 
   const send = (command: "play" | "pause" | "seek", time?: number) =>
     frame?.contentWindow?.postMessage({ source: "vstream-host", command, ...(time === undefined ? {} : { time }) }, origin);
 
-  /** `quiet`: the player on the page still works (a timed renewal): a failure is not shown, it is asked for again. */
+  const endOf = (ticket: VStreamTicket) => Date.parse(ticket.token_expires_at ?? "") || 0;
+
+  async function getTicket(): Promise<VStreamTicket> {
+    const kept = spare;
+    spare = null;
+    return kept && endOf(kept) - Date.now() > MIN_RENEW_MS ? kept : fetchTicket();
+  }
+
+  function renewLater(ticket: VStreamTicket) {
+    expires = endOf(ticket);
+    const left = expires - Date.now();
+    window.clearTimeout(timer);
+    if (left > 0) timer = window.setTimeout(() => void renew(), Math.max(MIN_RENEW_MS, left * RENEW_AT));
+  }
+
+  /** A new address is asked for (the server checks the access again) and kept; the open player is not touched. As in the
+   *  student player (vstreamEngine.ts). */
+  async function renew() {
+    if (loading || destroyed) return;
+    try {
+      const ticket = await fetchTicket();
+      if (destroyed) return;
+      if (ticket.status !== "READY" || !ticket.embed_url) { retryQuietly(); return; }
+      spare = ticket;
+      renewLater(ticket);
+    } catch (error) {
+      if (destroyed) return;
+      const { ended, wait } = refusal(error);
+      if (!ended) { retryQuietly(wait); return; }
+      for (const t of [timer, watchdog, zero, life]) window.clearTimeout(t);
+      playing = wanted = false;
+      spare = null;
+      frame?.remove();
+      frame = null;
+      report({ current, duration, playing });
+      fail();
+    }
+  }
+
+  /** `quiet`: the player on the page still works (a theme change): a failure is not shown, it is asked for again. */
   async function load(quiet = false) {
     if (loading || destroyed) return;
     loading = true;
     window.clearTimeout(timer);
     try {
-      const ticket = await fetchTicket();
+      const ticket = await getTicket();
       if (destroyed) return;
       if (ticket.status !== "READY" || !ticket.embed_url) { if (quiet) retryQuietly(); else fail(); return; }
       tries = 0;
@@ -95,9 +139,9 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       frame.src = url.toString();
       window.clearTimeout(watchdog);
       watchdog = window.setTimeout(fail, SILENT_MS);
-      expires = Date.parse(ticket.token_expires_at ?? "") || 0;
-      const left = expires - Date.now();
-      if (left > 0) timer = window.setTimeout(() => void load(true), Math.max(MIN_RENEW_MS, left * RENEW_AT));
+      window.clearTimeout(life);
+      life = window.setTimeout(() => void load(true), PLAYER_LIFE_MS);
+      renewLater(ticket);
     } catch (error) {
       if (destroyed) return;
       const { final, wait } = refusal(error);
@@ -113,7 +157,8 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
 
   function retryQuietly(wait = 0) {
     const after = Math.max(RETRY_MS, wait);
-    if (Date.now() + after < expires) timer = window.setTimeout(() => void load(true), after);
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void renew(), Date.now() + after < expires ? after : Math.max(LATE_RETRY_MS, wait));
   }
 
   function onMessage(e: MessageEvent) {
@@ -161,6 +206,6 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     play: () => { wanted = true; send("play"); },
     pause: () => { wanted = false; send("pause"); },
     seek: (s: number) => { current = Math.max(0, s); send("seek", current); report({ current, duration, playing }); },
-    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(watchdog); window.clearTimeout(zero); window.removeEventListener("message", onMessage); frame?.remove(); },
+    destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(watchdog); window.clearTimeout(zero); window.clearTimeout(life); window.removeEventListener("message", onMessage); frame?.remove(); },
   };
 }
