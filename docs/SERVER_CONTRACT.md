@@ -175,6 +175,10 @@ Target layout for a new server. Owner `root:root` unless stated.
 │                                                         "The server's stage"
 ├── features-trust-reset.sh                   root 0700   the P-ROT break-glass (§4.2): root shell only, in no sudoers
 │                                                         rule, not reachable through the dispatcher
+├── video-install.sh                          root 0700   a person sets the VSTREAM_* lines of backend/.env.prod
+│                                                         (VSTREAM_VIDEO.md "Setting the values on a server"): root
+│                                                         shell only, in no sudoers rule, no dispatcher verb. Takes
+│                                                         the deploy lock; recreates django and worker
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
                                                           optional REPORTING_AGENT=on|off (default off; §5.6);
@@ -324,7 +328,7 @@ is. Both writers replace the file atomically (temporary file in `/etc/edtech`, t
 
 | Key | Owner (writer) | Readers | Re-running the owner |
 | --- | --- | --- | --- |
-| `APP_DIR` | `edtech-ops-setup.sh` (`--app-dir`, required) | `deploy.sh`, `observability-setup.sh`, `report-token-install.sh`, `features-install.sh`, `features-trust-reset.sh`, the checker unit (`EnvironmentFile=`) | set to the argument |
+| `APP_DIR` | `edtech-ops-setup.sh` (`--app-dir`, required) | `deploy.sh`, `observability-setup.sh`, `report-token-install.sh`, `features-install.sh`, `features-trust-reset.sh`, `video-install.sh`, the checker unit (`EnvironmentFile=`) | set to the argument |
 | `BACKUP_DIR` | `edtech-ops-setup.sh` (`--backup-dir`, default `/root/backups`) | `deploy.sh` | set to the argument, or to `/root/backups` when the option is left out: **a re-run on a server with `/opt/edtech/<slug>/backups` MUST pass `--backup-dir` again** |
 | `HEALTH_TIMEOUT` | `edtech-ops-setup.sh` fills the default 300; an operator MAY tune it by hand (whole seconds, 30 to 3600) | `deploy.sh` | **kept** when valid; written as 300 when missing, and reset to 300 with a report line (`deploy.conf: HEALTH_TIMEOUT is not a whole number of seconds from 30 to 3600: reset to 300`) when it is anything else (empty, not a number, out of range, a leading zero) |
 | `REPORTING_AGENT` | `observability-setup.sh on\|off` (§5.6) | `deploy.sh`, `observability-setup.sh` | `edtech-ops-setup.sh` never writes it and keeps the line as it is |
@@ -379,6 +383,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `DB_CONNECT_TIMEOUT`, `DB_CONN_MAX_AGE` | DB tuning | `5`, `60` | no | optional |
 | `AWS_PRIVATE_BUCKET`, `AWS_PUBLIC_BUCKET`, `AWS_S3_REGION_NAME`, `AWS_CLOUDFRONT_DOMAIN`, `AWS_CLOUDFRONT_KEY_ID` | S3 media (only with `MEDIA_BACKEND=s3`) | names | no | only for S3 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_CLOUDFRONT_KEY` | S3 / CloudFront credentials (prefer an IAM role) | — | **yes** | only for S3 |
+| `VSTREAM_API_KEY`, `VSTREAM_WEBHOOK_SECRET`, `VSTREAM_LIBRARY_UUID`, `VSTREAM_ALLOWED_DOMAIN`, `VSTREAM_STAFF_DOMAIN` (and the optional `VSTREAM_SIGNING_KEY_ID`, `VSTREAM_SIGNING_SECRET`) | VStream video, only for a client with `vstream_video` on ([VSTREAM_VIDEO.md](VSTREAM_VIDEO.md)). Written by `video-install.sh`, not by hand; until the stack is healthy `.deploy/video-install.pending` (root 0600, **secret**: the last working env file) exists; the next run finishes a cut-off one and removes it | domains: `example.com,www.example.com`, `dashboard.example.com` | key and secrets **yes** | optional |
 | `SENTRY_DSN` | error tracking; empty = off, nothing is sent. No personal data is sent (`backend/core/error_tracking.py`) | `https://…@…/…` | treat as **yes** | optional |
 | `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1, default `0`: no tracing; outside that range Django refuses to start) | `<slug>`, `0` | no | optional |
 

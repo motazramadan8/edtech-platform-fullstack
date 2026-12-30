@@ -6,7 +6,8 @@ import time
 from django.conf import settings
 from django.core.cache import cache
 
-REQUIRED = ('API_KEY', 'LIBRARY_UUID', 'SIGNING_KEY_ID', 'SIGNING_SECRET', 'WEBHOOK_SECRET')
+# SIGNING_KEY_ID and SIGNING_SECRET are optional: playback asks VStream for its token with the API key.
+REQUIRED = ('API_KEY', 'LIBRARY_UUID', 'WEBHOOK_SECRET')
 
 
 class SharedWait:
@@ -27,8 +28,8 @@ def is_configured():
 
 
 def get_client():
-    """Local demo (VSTREAM_MODE=demo, DEBUG, not deployed) -> the Demo client; all five VSTREAM_* values set -> the
-    Real client; otherwise None. None too while `vstream.client` (PR-V2) is not in this tree. Tests patch this."""
+    """Local demo (VSTREAM_MODE=demo, DEBUG, not deployed) -> the Demo client; all REQUIRED values set -> the Real
+    client; otherwise None. None too while `vstream.client` (PR-V2) is not in this tree. Tests patch this."""
     try:
         from . import client
     except ImportError:   # PR-V2 not merged yet
