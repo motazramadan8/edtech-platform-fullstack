@@ -175,10 +175,12 @@ Target layout for a new server. Owner `root:root` unless stated.
 │                                                         "The server's stage"
 ├── features-trust-reset.sh                   root 0700   the P-ROT break-glass (§4.2): root shell only, in no sudoers
 │                                                         rule, not reachable through the dispatcher
-├── video-install.sh                          root 0700   a person sets the VSTREAM_* lines of backend/.env.prod
-│                                                         (VSTREAM_VIDEO.md "Setting the values on a server"): root
-│                                                         shell only, in no sudoers rule, no dispatcher verb. Takes
-│                                                         the deploy lock; recreates django and worker
+├── video-install.sh                          root 0755   sudoers pins its sha256 (exactly `show` or `set`): the VSTREAM_*
+│                                                         lines of backend/.env.prod, from the panel or typed by a
+│                                                         person (VSTREAM_VIDEO.md); the typed form is root shell
+│                                                         only. Takes the deploy lock; recreates django and worker
+├── env-seal.sh                               root 0755   sudoers pins its sha256 (exactly `seal`); EDTECH_OPS.md "Sealed
+│                                                         env files". `--set-recipient` is root shell only
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
                                                           optional REPORTING_AGENT=on|off (default off; §5.6);
@@ -188,6 +190,9 @@ Target layout for a new server. Owner `root:root` unless stated.
                                                           Written only by edtech-ops-setup.sh from the tag's
                                                           scripts/server/release-signing.pub; absent until that file
                                                           is committed (unsigned deploys, with a WARNING; §6.1)
+/etc/edtech/seal-recipient                    root 0644   the public key this server's env files are sealed to, one
+                                                          line. Written only by root: server-env.sh --seal-to
+                                                          (Prepare) or env-seal.sh --set-recipient; absent until then
 /etc/edtech/features/                         root 0755   signed flags folder (FEATURE_ENTITLEMENTS.md), mounted read-only into django and
 │                                                         worker at /run/edtech/features; created empty by compose if missing
 ├── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF.
@@ -216,7 +221,8 @@ Target layout for a new server. Owner `root:root` unless stated.
                                                           break-glass resets it to "<now> <64 zeros>"
 /etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
                                                           features-install.sh "" and features-install.sh rotate,
-                                                          panel-endpoints.sh show and set, purge-demo.sh dry-run and apply, set-stage.sh check and live, each by sha256
+                                                          panel-endpoints.sh show and set, purge-demo.sh dry-run and apply, set-stage.sh check and live,
+                                                          video-install.sh show and set, env-seal.sh seal, each by sha256
 /etc/edtech/panel-endpoints.d/                root 0700   GAP 15: the values before each `panel-endpoints set`
                                                           (<UTC time>.env, 0600, values only; the last 10 kept)
 /etc/edtech/report-signing/                   root:edtech-report-key 0750   the server's report-signing key

@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
-# video-install.sh: set this server's VStream video values, typed once by a person (docs/VSTREAM_VIDEO.md
-# "Setting the values on a server").
+# video-install.sh: set this server's VStream video values: typed once by a person, or sent by the control panel
+# (docs/VSTREAM_VIDEO.md "Setting the values on a server" and "Setting the values from the panel").
 #
+# 1. A person:
 #   sudo bash /usr/local/lib/edtech/video-install.sh --library <uuid> --site <host>[,<host>] [--staff <host>[,<host>]]
 #        [--replace-library] [--signing] [--other-domain]
 #   sudo bash /usr/local/lib/edtech/video-install.sh --status
 #
-# ROOT SHELL ONLY, at a terminal. Installed root:root 0700 by edtech-ops-setup.sh; it is in no sudoers rule, is no verb
-# of edtech-ops-dispatch, and refuses to run through sudo by edtech-ops.
+#    ROOT SHELL ONLY, at a terminal: refused through sudo by edtech-ops, and in no sudoers rule.
+# 2. The control panel, over SSH as edtech-ops (edtech-ops-dispatch -> sudo, pinned by sha256, exactly these two):
+#   video-install.sh set     the values as ONE line of compact JSON on stdin (at most 4096 bytes, the keys in this order):
+#     {"schema":"edtech-video-install/1","request_id":"<uuid>","client":"<slug>","library":"<uuid>","replace_library":false,
+#      "site":"<hosts>","staff":"<hosts>","api_key":"...","webhook_secret":"...","signing_key_id":"..."|null,"signing_secret":"..."|null}
+#   video-install.sh show    the values in force; changes nothing. stdin (at most 256 bytes): the first three keys only
+#   "client" must be this server's own CLIENT_SLUG, checked before anything else is read. Another library needs
+#   "replace_library":true and, when a signing pair is set now, a new pair too. There is no --other-domain here, and a
+#   server without PUBLIC_API_URL is refused. After `updated` and `unchanged` a signed test event goes to this server's own
+#   public webhook address (the app's `vstream_webhook_check`, which stores nothing); its result never changes the exit code.
+# Everything below holds for both, unless it speaks of questions.
 #
 # The API key and the webhook secret (with --signing also the signing key id and secret) are asked at the terminal
 # with hidden input; an empty answer keeps the value already set. They are never an argument, never in another
-# process's environment or arguments, never printed or logged: only bash builtins touch them, and the only files they
+# process's environment or arguments, never printed or logged: only bash builtins touch them (and, for set and show, pipes: into this script, and into openssl
+# for a fingerprint), and the only files they
 # are written to are backend/.env.prod (through a 0600 temporary file in the same folder, renamed over it) and, until
 # the stack is healthy, .deploy/video-install.pending (below).
 #
@@ -33,13 +44,20 @@
 # While it writes and restarts, Ctrl-C and a lost session are ignored; docker runs in its own session, because a
 # terminal sends Ctrl-C to every process of the foreground group and docker compose would act on it.
 #
-# Output: one JSON line on stdout, never a value; everything for the person goes to stderr:
+# Output of set and show (the values in force after the run; "set", "fingerprints" and "ready" are null when the run was
+# refused before the env file was read):
+#   {"step":"video-install","action":"set"|"show","request_id":"<uuid>"|null,"status":...,"set":{the seven},
+#    "fingerprints":{"api_key":"<16 hex>"|null,"webhook_secret":...,"signing_key_id":...,"signing_secret":...},"library":..,
+#    "site":..,"staff":..,"ready":..,"warning":..,"restarted":..,"webhook_check":"ok"|"failed"|"not_run","reason":..,"exit_code":N}
+#   fingerprint: the first 16 hex digits of HMAC-SHA256(key = library uuid, message = "edtech-video/1:<name>:<value>"), so the
+#   panel can tell which value is set; null for a value that is not set or shorter than 16 characters.
+# Output for a person: one JSON line on stdout, never a value; everything to read goes to stderr:
 #   {"step":"video-install","status":"ok"|"updated"|"unchanged"|"refused"|"busy"|"failed"|"rolled_back"|"rollback_failed",
 #    "set":{"VSTREAM_API_KEY":true|false,...the seven},"ready":true|false,"warning":"staff_domain_missing"|null,
 #    "restarted":true|false,"reason":"<code>"|null,"exit_code":N}
 #   set: what the file holds after the run. ready: API key, library, webhook secret and allowed domain are all set.
 #   reason: usage no_terminal bad_input new_secrets_needed deploy_running not_root config unfinished_deploy
-#     not_healthy_before write_failed library_differs other_domain not_healthy interrupted
+#     not_healthy_before write_failed library_differs other_domain not_healthy interrupted; set and show also wrong_client
 #   restarted: the containers were recreated (true also after a rollback).
 # Exit: 0 ok (--status) / updated / unchanged; 2 bad arguments or input, or no terminal; 3 a deploy holds the lock;
 #       4 not root, a configuration problem, or a stack that is not healthy to begin with (nothing changed);
@@ -70,7 +88,34 @@ readonly UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 
 declare -A CUR=() WANT=()
 RESTARTED=false; TMP=""; TMP2=""; TTY_STATE=""
+PANEL=""; REQ=""; ENV_READ=0; WEBHOOK=not_run; LOCK_WAIT=120
+if [ $# -eq 1 ] && [[ $1 =~ ^(set|show)$ ]]; then PANEL=$1; LOCK_WAIT=10; fi
 say() { printf 'video-install: %s\n' "$*" >&2; }
+js() { if [ -n "$1" ]; then printf '"%s"' "$1"; else printf 'null'; fi; }   # only for checked values: no " or \
+fingerprint() {  # fingerprint <name> <value> : the value goes through a pipe from a builtin, never as an argument
+  local hex=""
+  if [ ${#2} -ge 16 ] && [[ ${CUR[VSTREAM_LIBRARY_UUID]:-} =~ $UUID_RE ]]; then
+    hex=$(printf 'edtech-video/1:%s:%s' "$1" "$2" | openssl dgst -sha256 -hmac "${CUR[VSTREAM_LIBRARY_UUID]}" -r 2> /dev/null)
+    hex=${hex:0:16}; [[ $hex =~ ^[0-9a-f]{16}$ ]] || hex=""
+  fi
+  js "$hex"
+}
+out_panel() {  # out_panel <status> <reason or ""> <exit> <set> <ready> <warning> : the answer to the panel
+  local set=null prints=null ready=null warning=null library="" site="" staff=""
+  if [ $ENV_READ -eq 1 ]; then
+    set="{$4}"; ready=$5; warning=$6
+    prints=$(printf '{"api_key":%s,"webhook_secret":%s,"signing_key_id":%s,"signing_secret":%s}' \
+      "$(fingerprint api_key "${CUR[VSTREAM_API_KEY]}")" "$(fingerprint webhook_secret "${CUR[VSTREAM_WEBHOOK_SECRET]}")" \
+      "$(fingerprint signing_key_id "${CUR[VSTREAM_SIGNING_KEY_ID]}")" "$(fingerprint signing_secret "${CUR[VSTREAM_SIGNING_SECRET]}")")
+    # as the file has them, but only in the form this script writes: a line edited by hand must not break the JSON
+    [[ ! ${CUR[VSTREAM_LIBRARY_UUID]} =~ $UUID_RE ]] || library=${CUR[VSTREAM_LIBRARY_UUID]}
+    ! hosts_ok "${CUR[VSTREAM_ALLOWED_DOMAIN]}" || site=${CUR[VSTREAM_ALLOWED_DOMAIN]}
+    ! hosts_ok "${CUR[VSTREAM_STAFF_DOMAIN]}" || staff=${CUR[VSTREAM_STAFF_DOMAIN]}
+  fi
+  printf '{"step":"video-install","action":"%s","request_id":%s,"status":"%s","set":%s,"fingerprints":%s,"library":%s,"site":%s,"staff":%s,"ready":%s,"warning":%s,"restarted":%s,"webhook_check":"%s","reason":%s,"exit_code":%d}\n' \
+    "$PANEL" "$(js "$REQ")" "$1" "$set" "$prints" "$(js "$library")" "$(js "$site")" "$(js "$staff")" "$ready" "$warning" \
+    "$RESTARTED" "$WEBHOOK" "$(js "$2")" "$3"
+}
 out() {  # out <status> <reason or ""> <exit> [message for the person: never a value]
   local k set="" ready=true warning=null reason=null
   for k in "${KEYS[@]}"; do
@@ -82,6 +127,7 @@ out() {  # out <status> <reason or ""> <exit> [message for the person: never a v
   [ -n "${CUR[VSTREAM_STAFF_DOMAIN]:-}" ] || warning='"staff_domain_missing"'
   [ -z "$2" ] || reason="\"$2\""
   [ -z "${4:-}" ] || say "$4"
+  if [ -n "$PANEL" ]; then out_panel "$1" "$2" "$3" "$set" "$ready" "$warning"; exit "$3"; fi
   printf '{"step":"video-install","status":"%s","set":{%s},"ready":%s,"warning":%s,"restarted":%s,"reason":%s,"exit_code":%d}\n' \
     "$1" "$set" "$ready" "$warning" "$RESTARTED" "$reason" "$3"
   exit "$3"
@@ -107,6 +153,44 @@ hosts_ok() {  # hosts_ok <list> : host[:port] entries separated by commas; lower
   done
 }
 LIBRARY=""; SITE=""; STAFF=""; REPLACE=0; SIGNING=0; OTHER_DOMAIN=0; STATUS=0; ARGS=$#
+bad_request() { out refused bad_input 2 "$1: nothing changed"; }
+read_request() {  # read_request <most bytes> : LINE = the one line on stdin. A NUL byte becomes a line break, so it is refused
+  local raw
+  raw=$(timeout 30 head -c $(($1 + 2)) | tr '\0' '\n'; printf x)
+  raw=${raw%x}; raw=${raw%$'\n'}
+  [ -n "$raw" ] && [ ${#raw} -le "$1" ] && plain "$raw" || bad_request "stdin must be one line of at most $1 bytes"
+  LINE=$raw
+}
+if [ -n "$PANEL" ]; then
+  [ "$(id -u)" -eq 0 ] || out failed not_root 4 "run it as root (sudo)"
+  u='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'; slug='[a-z0-9]+(-[a-z0-9]+)*'; list='[a-z0-9.:,-]+'
+  secret='[A-Za-z0-9._~+/=:@%,-]+'   # SECRET_RE's characters
+  head="^\\{\"schema\":\"edtech-video-install/1\",\"request_id\":\"($u)\",\"client\":\"($slug)\""
+  if [ "$PANEL" = show ]; then
+    read_request 256
+    [[ $LINE =~ $head\}$ ]] || bad_request "not the request of show"
+    REQ=${BASH_REMATCH[1]}; CLIENT=${BASH_REMATCH[2]}; STATUS=1
+  else
+    read_request 4096
+    [[ $LINE =~ $head,\"library\":\"($u)\",\"replace_library\":(true|false),\"site\":\"($list)\",\"staff\":\"($list)\",\"api_key\":\"($secret)\",\"webhook_secret\":\"($secret)\",\"signing_key_id\":(null|\"$secret\"),\"signing_secret\":(null|\"$secret\")\}$ ]] \
+      || bad_request "not the request of set"
+    REQ=${BASH_REMATCH[1]}; CLIENT=${BASH_REMATCH[2]}; LIBRARY=${BASH_REMATCH[4]}
+    [ "${BASH_REMATCH[5]}" = false ] || REPLACE=1
+    SITE=${BASH_REMATCH[6]}; STAFF=${BASH_REMATCH[7]}
+    WANT[VSTREAM_API_KEY]=${BASH_REMATCH[8]}; WANT[VSTREAM_WEBHOOK_SECRET]=${BASH_REMATCH[9]}
+    signing_id=${BASH_REMATCH[10]}; signing_secret=${BASH_REMATCH[11]}
+    if [ "$signing_id" != null ] || [ "$signing_secret" != null ]; then
+      [ "$signing_id" != null ] && [ "$signing_secret" != null ] || bad_request "the signing key id and secret: both or neither"
+      WANT[VSTREAM_SIGNING_KEY_ID]=${signing_id:1:-1}; WANT[VSTREAM_SIGNING_SECRET]=${signing_secret:1:-1}
+    fi
+    for k in "${!WANT[@]}"; do
+      [ ${#WANT[$k]} -ge 16 ] && [ ${#WANT[$k]} -le 512 ] || bad_request "${k#VSTREAM_}: 16 to 512 characters"
+    done
+    hosts_ok "$SITE" && hosts_ok "$STAFF" || bad_request "site and staff: host names separated by commas"
+  fi
+  LINE=""
+  set --
+fi
 while [ $# -gt 0 ]; do
   case $1 in
     --library) [ $# -ge 2 ] && [ -z "$LIBRARY" ] || usage "--library takes one value"; LIBRARY=$2; shift 2 ;;
@@ -119,7 +203,8 @@ while [ $# -gt 0 ]; do
     *) usage "unknown argument" ;;   # never echoed: it could be a secret typed in the wrong place
   esac
 done
-if [ $STATUS -eq 1 ]; then
+if [ -n "$PANEL" ]; then :   # checked above
+elif [ $STATUS -eq 1 ]; then
   [ "$ARGS" -eq 1 ] || usage "--status takes no other argument"
 else
   [[ $LIBRARY =~ $UUID_RE ]] || usage "--library must be the library's uuid, in lower case"
@@ -127,12 +212,13 @@ else
   [ -z "$STAFF" ] || hosts_ok "$STAFF" || usage "--staff must be host names separated by commas, without https:// or a path"
 fi
 [ "$(id -u)" -eq 0 ] || out refused not_root 4 "run it as root (sudo)"
-[ "${SUDO_USER:-}" != edtech-ops ] || out refused not_root 4 "root shell only: never through the automation user"
+[ "${SUDO_USER:-}" != edtech-ops ] || [ -n "$PANEL" ] || out refused not_root 4 "root shell only: never through the automation user"
 
 # ── configuration: deploy.sh's own functions, from the copy installed next to this script ────────────────────
 # deploy.sh has no entry point for this (the version already running is a no-op), so its settings, compose command and
 # health check are loaded by name and not copied. A function that is not there stops this script before anything else.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+[ -z "$PANEL" ] || HERE=/usr/local/lib/edtech   # sudo runs a script pinned by sha256 as /dev/fd/N: "next to it" is not there
 docker() { setsid --wait docker "$@" 7>&-; }   # its own session: no Ctrl-C or hangup of the terminal reaches it
 for fn in conf_get load_config load_env compose_v wait_healthy; do
   def=$(awk -v f="$fn" 'index($0, f "() {") == 1 { on = 1 } on { print } on && $0 == "}" { exit }' "$HERE/deploy.sh" 2> /dev/null)
@@ -145,6 +231,11 @@ APP_DIR=""; HEALTH_TIMEOUT=""; STATE_DIR=""; TARGET=""
 SIGNED=0 WANT_IDS="" BACKUP_DIR="" REPORTING_AGENT=off
 msg=$(load_config 2>&1) || out failed config 4 "$msg"
 load_config > /dev/null
+if [ -n "$PANEL" ]; then   # the right server? Before backend/.env.prod is looked at
+  msg=$(load_env 2>&1) || out failed config 4 "$msg"
+  load_env > /dev/null
+  [ "$CLIENT" = "$CLIENT_SLUG" ] || out refused wrong_client 2 "the request is for another client than this server's"
+fi
 ENV_PROD=$APP_DIR/backend/.env.prod
 [ -f "$ENV_PROD" ] && [ ! -L "$ENV_PROD" ] && [ ! -L "$APP_DIR/backend" ] \
   || out failed config 4 "backend/.env.prod is missing or not a regular file"
@@ -228,6 +319,7 @@ write_env() {  # write_env <content> : temporary file in the same folder, then r
   sync "$APP_DIR/backend" 2> /dev/null || true
 }
 read_env || out failed config 4 "backend/.env.prod cannot be read"
+ENV_READ=1
 if [ $STATUS -eq 1 ]; then
   [ ! -e "$PENDING" ] || say "an earlier run was cut off or failed: run the command again to finish it (Enter keeps each value)"
   out ok "" 0
@@ -246,6 +338,8 @@ library_guard() {
   [ $REPLACE -eq 1 ] || out refused library_differs 6 "another library is already set on this server. Its videos would stop playing. Check the uuid; to change it on purpose add --replace-library"
   [ -n "${WANT[VSTREAM_API_KEY]:-}" ] && [ -n "${WANT[VSTREAM_WEBHOOK_SECRET]:-}" ] \
     || out refused new_secrets_needed 2 "a new library needs its own API key and webhook secret: type both"
+  [ -z "$PANEL" ] || [ -z "${CUR[VSTREAM_SIGNING_KEY_ID]}${CUR[VSTREAM_SIGNING_SECRET]}" ] || [ -n "${WANT[VSTREAM_SIGNING_SECRET]:-}" ] \
+    || out refused new_secrets_needed 2 "the signing pair set now belongs to the old library: a new pair is needed too"
 }
 # Before the questions too, so nobody types for nothing (the secrets are asked for next, so only the uuid is checked).
 if [ $REPLACE -eq 0 ]; then library_guard; fi
@@ -288,6 +382,8 @@ under_site() {
 say "this server: client $CLIENT_SLUG, API $([[ $api_host =~ ^[A-Za-z0-9.-]+$ ]] && echo "$api_host" || echo 'address not set')"
 if [ -n "$API_URL" ] && ! [[ $api_host =~ ^[a-z0-9.-]+$ ]]; then
   [ $OTHER_DOMAIN -eq 1 ] || out failed config 4 "PUBLIC_API_URL in .env is not an address, so the hosts cannot be compared with this server: correct it, or add --other-domain"
+elif [ -z "$API_URL" ] && [ -n "$PANEL" ]; then
+  out failed config 4 "PUBLIC_API_URL is not set in .env, so the hosts cannot be compared with this server"
 elif [ -z "$API_URL" ]; then
   say "PUBLIC_API_URL is not set in .env, so the hosts cannot be compared with this server: check them yourself"
 elif [ $OTHER_DOMAIN -eq 0 ]; then
@@ -296,6 +392,7 @@ elif [ $OTHER_DOMAIN -eq 0 ]; then
 fi
 
 # ── the questions ────────────────────────────────────────────────────────────────────────────────────────────
+if [ -z "$PANEL" ]; then
 { exec 7<> /dev/tty; } 2> /dev/null || out refused no_terminal 2 "run it at a terminal (over ssh: ssh -t): the secrets are typed, never piped"
 TTY_STATE=$(stty -g <&7 2> /dev/null) || TTY_STATE=""
 trap 'printf "\n" >&7; out refused interrupted 130 "interrupted: nothing changed"' HUP INT QUIT TERM
@@ -326,6 +423,7 @@ if [ $SIGNING -eq 1 ]; then
   ask VSTREAM_SIGNING_KEY_ID "VStream signing key id"
   ask VSTREAM_SIGNING_SECRET "VStream signing secret"
 fi
+fi
 library_guard   # the new library's secrets, before waiting for the lock
 WANT[VSTREAM_LIBRARY_UUID]=$LIBRARY
 WANT[VSTREAM_ALLOWED_DOMAIN]=$SITE
@@ -334,7 +432,7 @@ WANT[VSTREAM_ALLOWED_DOMAIN]=$SITE
 # ── under deploy.sh's lock: never beside a deploy ────────────────────────────────────────────────────────────
 [ -d "$STATE_DIR" ] || out failed config 4 "no release is deployed on this server yet: deploy one first"
 exec 9> "$STATE_DIR/deploy.lock" || out failed config 4 "the deploy lock cannot be opened"
-flock -w 120 9 || out busy deploy_running 3 "a deploy is running: try again when it has finished"
+flock -w "$LOCK_WAIT" 9 || out busy deploy_running 3 "a deploy is running: try again when it has finished"
 [ ! -e "$STATE_DIR/in_progress" ] || out failed unfinished_deploy 4 "a deploy was cut off: run the deploy again first"
 TARGET=$(tr -cd 'v0-9.' 2> /dev/null < "$STATE_DIR/current_version") || TARGET=""
 [[ $TARGET =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || out failed config 4 "no release is deployed on this server yet: deploy one first"
@@ -355,6 +453,11 @@ changed=()
 for k in "${KEYS[@]}"; do
   if [ -n "${WANT[$k]:-}" ] && [ "${WANT[$k]}" != "${CUR[$k]}" ]; then changed+=("$k"); else unset "WANT[$k]"; fi
 done
+check_webhook() {  # the answer to the panel only: a signed test event to this server's own public address
+  [ -n "$PANEL" ] || return 0
+  WEBHOOK=$(compose_v "$TARGET" exec -T django python manage.py vstream_webhook_check --address "${API_URL%/}" < /dev/null 2> /dev/null | tail -n 1)
+  [[ $WEBHOOK =~ ^(ok|failed)$ ]] || WEBHOOK=not_run   # also an image from before this command
+}
 csp_slot() {  # csp_slot <hosts> <slot> : set | empty | unknown, from the installed nginx site file (only read)
   local host hosts file
   IFS=, read -r -a hosts <<< "$1"
@@ -382,7 +485,7 @@ reminder() {
   csp_line staff "$staff" csp_upload '"https://<upload host>"' ' (the upload host is to be confirmed with VStream)'
   say 'nginx is never changed by this script: docs/CONTENT_SECURITY_POLICY.md "Turning on VStream"'
 }
-if [ ${#changed[@]} -eq 0 ] && [ -z "$GOOD" ]; then reminder; out unchanged "" 0 "nothing changed, nothing restarted"; fi
+if [ ${#changed[@]} -eq 0 ] && [ -z "$GOOD" ]; then reminder; check_webhook; out unchanged "" 0 "nothing changed, nothing restarted"; fi
 
 # Same images, healthy before: otherwise a failure afterwards would say nothing about the new values.
 if [ -z "$GOOD" ]; then
@@ -420,6 +523,7 @@ say "restarting the backend and the worker, then waiting until they are healthy 
 if restart_backend; then
   finished
   reminder
+  check_webhook
   out updated "" 0 "done: the backend and the worker are healthy"
 fi
 say "not healthy with these values: putting the last working ones back"

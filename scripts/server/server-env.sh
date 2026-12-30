@@ -16,6 +16,8 @@
 #   4. With --seal-to, snapshots the recipient file for validation and encryption, installs age if needed,
 #      and seals a deterministic tar in /root/edtech-env-<slug>.age. Its .meta sidecar records the recipient
 #      line and tar SHA-256 hashes. Both files are root:root 0600. An archive is reused when both hashes match.
+#      The same recipient line is fixed in /etc/edtech/seal-recipient (root:root 0644, the line as given with its
+#      comment, plus one newline): the only one env-seal.sh ever seals to. Not counted in "changed".
 # One run at a time (a lock in /run). Logs include key names only. Secret-bearing temporary files are private
 # and cleaned up on exit. Startup removes root-owned .edtech-env.* entries older than an hour in the app
 # directories. EDTECH_TEST_NPROC overrides nproc for the test suite only.
@@ -332,5 +334,13 @@ seal_env() {
     mv -fT -- "$tmp/meta" "$meta"
   fi
   SEALED_SHA256=$(sha256sum -- "$archive" | cut -d' ' -f1)
+  fix_recipient
+}
+fix_recipient() {  # for env-seal.sh: whoever this server's env files are sealed to is decided here, by root
+  local fixed=/etc/edtech/seal-recipient
+  [ -d /etc/edtech ] || install -d -o root -g root -m 0755 /etc/edtech || die "could not create /etc/edtech"
+  make_temp /etc/edtech
+  printf '%s\n' "$(< "$RECIPIENT")" > "$tmp/recipient" && chmod 0644 "$tmp/recipient" \
+    && mv -fT -- "$tmp/recipient" "$fixed" || die "could not fix the recipient for env-seal.sh"
 }
 if [ -n "$RECIPIENT" ]; then seal_env; fi
