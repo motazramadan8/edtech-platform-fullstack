@@ -11,7 +11,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => lan
 Object.defineProperty(HTMLMediaElement.prototype, 'load', { configurable: true, value: () => {} })
 
 const { ProtectedPlayer } = await import('./ProtectedPlayer')
-const { VStreamTicketContext } = await import('./sourceRenewal')
+const { PlaybackRenewalContext, VStreamTicketContext } = await import('./sourceRenewal')
 const video = { source: 'EXTERNAL' as const, provider: 'OTHER' as const, external_id: '', url: 'data:,' }
 const zOf = (cls: string) => Number(/(?:^|\s)z-(?:\[(\d+)\]|(\d+))(?:\s|$)/.exec(cls)?.slice(1).find(Boolean) ?? 0)
 
@@ -134,6 +134,7 @@ describe('ProtectedPlayer: VStream', () => {
 })
 
 describe('ProtectedPlayer: a language switch', () => {
+  const renewal = async () => null
   afterEach(() => { lang.prefix = ''; vi.restoreAllMocks() })
 
   it('never starts the player anew', async () => {
@@ -145,6 +146,49 @@ describe('ProtectedPlayer: a language switch', () => {
     expect(load).toHaveBeenCalledTimes(before)
     unmount()
     expect(load.mock.calls.length).toBeGreaterThan(before)
+  })
+
+  describe('an upload whose lecture is fetched again while it plays', () => {
+    const view = (over: object) => (
+      <PlaybackRenewalContext.Provider value={renewal}>
+        <ProtectedPlayer video={{ ...video, source: 'UPLOAD', hls: null, url: '/a.mp4?sig=1', version: 'one', ...over }} watermark="x" />
+      </PlaybackRenewalContext.Provider>)
+    const element = (c: HTMLElement) => c.querySelector('video')!
+    const shown = (c: HTMLElement) => [...c.querySelectorAll('[aria-label="player.pause"], [aria-label="player.play"]')].map((b) => b.getAttribute('aria-label'))
+    function playing() {
+      const view1 = render(view({}))
+      fireEvent.play(element(view1.container))
+      expect(shown(view1.container)).toContain('player.pause')
+      return view1
+    }
+
+    it('goes on with a new signature, also from a server that sends no version', () => {
+      const load = vi.spyOn(HTMLMediaElement.prototype, 'load')
+      const { container, rerender } = playing()
+      const before = element(container)
+      const loads = load.mock.calls.length
+      rerender(view({ url: '/a.mp4?sig=2' }))
+      rerender(view({ url: '/a.mp4?sig=3', version: undefined }))
+      expect(element(container)).toBe(before)
+      expect(load).toHaveBeenCalledTimes(loads)
+      expect(shown(container)).toContain('player.pause')
+    })
+
+    it.each([
+      ['the teacher replaced it', { url: '/b.mp4?sig=4', version: 'two' }],
+      ['its stream became ready', { url: null, hls: '/a/master.m3u8', version: 'three' }],
+    ])('gets a fresh player that can be played, and the old one is heard no more: %s', (_, over) => {
+      const { container, rerender } = playing()
+      const old = element(container)
+      rerender(view(over))
+      expect(element(container)).not.toBe(old)
+      expect(shown(container)).not.toContain('player.pause')
+      expect(shown(container)).toContain('player.play')
+      fireEvent.play(old)
+      expect(shown(container)).not.toContain('player.pause')
+      fireEvent.play(element(container))
+      expect(shown(container)).toContain('player.pause')
+    })
   })
 
   it('keeps the VStream frame and names it in the new language', async () => {

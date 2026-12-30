@@ -4,6 +4,7 @@ Answer keys (`is_correct`) are NEVER serialized here. Private files are only
 exposed as short-lived signed URLs, generated after the view has authorized
 access. Response shapes of the pre-library API are preserved (extra fields added).
 """
+from django.utils.crypto import salted_hmac
 from rest_framework import serializers
 
 from media_access.signing import public_url, signed_url, video_url
@@ -14,6 +15,13 @@ from .question_types import speaking_enabled as is_speaking_on
 
 def _request(ctx):
     return ctx.get('request')
+
+
+def upload_version(lecture, streaming):
+    """Changes when the uploaded video does, never with a new signature: the player tells a replaced video from a
+    renewed address by it. A keyed hash, so it says nothing about the file's name or place."""
+    name = lecture.hls_dir if streaming else (lecture.video_file.name if lecture.video_file else '')
+    return salted_hmac('courses.upload_version', name).hexdigest()[:16] if name else ''
 
 
 # ── Leaves ──────────────────────────────────────────────────────────────────
@@ -182,7 +190,8 @@ class LectureSerializer(serializers.ModelSerializer):
         if self._streaming(obj) and self.context.get('course_id'):
             from .hls import playback_url
             hls_url = playback_url(obj, _request(self.context), self.context['course_id'])
-        return {'source': obj.video_source, 'provider': obj.video_provider,
+        version = upload_version(obj, hls_url is not None) if obj.video_source == 'UPLOAD' else ''
+        return {'source': obj.video_source, 'provider': obj.video_provider, 'version': version,
                 'external_id': obj.external_video_id if obj.video_source == 'EXTERNAL' else '', 'url': url,
                 'hls': hls_url, 'qualities': sorted(obj.hls_renditions or []) if hls_url else [],
                 # PROCESSING while the stream is being prepared (the original plays meanwhile)

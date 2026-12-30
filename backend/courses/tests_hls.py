@@ -304,7 +304,7 @@ class PlaybackRenewalTests(StreamFixture):
         self.assertEqual(set(resp.data), {'video'})
         self.assertEqual(resp['Cache-Control'], 'no-store, private')
         video = resp.data['video']
-        self.assertEqual(set(video), {'source', 'provider', 'external_id', 'url', 'hls', 'qualities', 'stream_status'})
+        self.assertEqual(set(video), {'source', 'provider', 'external_id', 'url', 'hls', 'qualities', 'stream_status', 'version'})
         self.assertIsNone(video['url'])  # the original file is still never handed out
         self.assertNotEqual(video['hls'], first)
         self.assertFalse(LectureProgress.objects.exists())  # renewing is not opening the lecture again
@@ -316,6 +316,24 @@ class PlaybackRenewalTests(StreamFixture):
             self.assertEqual(self.client.get(f'{old_base}/key').status_code, 404)
             self.assertEqual(self.client.get(f'{new_base}/key').status_code, 200)
             self.assertEqual(self.client.get(f'{new_base}/480.m3u8').status_code, 200)
+
+    def test_the_version_changes_with_the_video_and_never_with_the_signature(self):
+        now = time.time()
+        def video(at=0):
+            with mock.patch('time.time', return_value=now + at):
+                return self.auth(self.student).get(self.url()).data['video']
+        first, renewed = video(), video(3000)
+        self.assertNotEqual(first['hls'], renewed['hls'])
+        self.assertTrue(first['version'])
+        self.assertEqual(first['version'], renewed['version'])
+        old = Lecture.objects.get(pk=self.lecture.pk)
+        self.assertNotIn(old.hls_dir.rsplit('/', 1)[-1], first['version'])
+        Lecture.objects.filter(pk=old.pk).update(hls_dir=f'{old.hls_dir}-new')          # a replaced upload, streamed
+        self.assertNotEqual(video()['version'], first['version'])
+        Lecture.objects.filter(pk=old.pk).update(hls_status='PROCESSING')               # its file while that is prepared
+        waiting = video()
+        Lecture.objects.filter(pk=old.pk).update(video_file='courses/lectures/other.mp4')
+        self.assertNotEqual(video()['version'], waiting['version'])
 
     def test_processing_stream_renews_the_signed_file(self):
         Lecture.objects.filter(pk=self.lecture.pk).update(hls_status='PROCESSING')

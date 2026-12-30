@@ -233,6 +233,8 @@ export interface LectureVideo {
   /** available stream heights, e.g. [360, 480, 720] */
   qualities?: number[]
   stream_status?: 'NONE' | 'PENDING' | 'PROCESSING' | 'READY' | 'FAILED'
+  /** an upload's own mark: another one is another video, a new address with the same one is only a new signature */
+  version?: string
 }
 
 export interface Lecture {
