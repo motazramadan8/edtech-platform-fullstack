@@ -125,9 +125,16 @@ def _issue(request, lecture, video, *, domain_key, viewer_id, watermark, access_
                     'watermarked': _watermark_accepted(ticket, watermark)})
 
 
+WATERMARK_NAME = 20
+
+
 def _watermark_of(user):
     """Drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)."""
-    name = user.full_name.strip()[:120]   # VStream keeps 190 characters: a long name must not push out the phone
+    name = ''    # whole words: their player writes one line and cuts what a phone's width does not hold; the phone number tells who it is
+    for word in user.full_name.split():
+        if name and len(name) + 1 + len(word) > WATERMARK_NAME:
+            break
+        name = f'{name} {word}'.strip()[:WATERMARK_NAME]
     return ' · '.join(p for p in (name, user.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)
 
 

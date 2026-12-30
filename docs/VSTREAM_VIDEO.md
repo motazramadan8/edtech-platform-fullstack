@@ -113,7 +113,7 @@ edit that lecture.
 embed_url, token_expires_at}`, or `{status}` alone while the video is not ready. The address is asked from VStream
 (`POST /libraries/{lib}/playback-tokens`, scope `playback:sign`) for one viewer (`lms-u<id>`) and the site
 `VSTREAM_ALLOWED_DOMAIN` (required, else 503). It lasts at most 15 minutes (never past the end of
-the student's access; the player asks for a new one while it plays) and carries the student's name and phone as the player's moving watermark.
+the student's access; the player asks for a new one while it plays) and carries the student's name (whole words, up to 20 characters), phone and the date as the player's moving watermark.
 **Both are sent to VStream.** Each issue is recorded (`VStreamPlaybackGrant`, no token).
 
 **The token's end does not stop an open player.** Tried on 30 Dec 2026: with a token of 60 seconds, the player still got
@@ -178,6 +178,8 @@ whole `player_settings`; the address cannot switch them): `features` `screenshot
 `airplay`, `download` and `fullscreen` off, and `fullscreen` out of `controls`. In a frame up to 860 px wide their own
 CSS shows the full-screen button all the same (seen 30 Dec 2026), so there our button lies exactly over it. The first five give away the picture or show it without the watermark;
 their own full screen is Apple's player on an iPhone (no watermark), and elsewhere a dead button beside ours.
+Also `watermark_settings.font_size: "sm"`: they write the watermark on one line and cut it at the edge, and in "md" name, phone
+and date do not fit a phone (390 px). Their bar has the current time only; no setting for the total was found.
 
 ### Local demo player
 

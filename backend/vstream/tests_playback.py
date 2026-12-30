@@ -53,6 +53,15 @@ class PlaybackTests(BaseAPITest):
         grant = VStreamPlaybackGrant.objects.get()
         self.assertEqual((grant.user_ref, grant.lecture_ref, grant.video_uuid), (self.student.pk, self.lecture.pk, UUID))
 
+    def test_the_watermark_fits_a_phone_whole_words_of_the_name_then_phone_and_date(self):
+        from types import SimpleNamespace as Person
+        from .playback import _watermark_of
+        for name, shown in (('Mona Ali', 'Mona Ali'), ('Abdelrahman Mohamed Elsayed Ibrahim', 'Abdelrahman Mohamed'),
+                            ('x' * 40, 'x' * 20), ('  ', None)):
+            text = _watermark_of(Person(full_name=name, phone_number='01000000001'))
+            end = f"01000000001 · {timezone.localdate().strftime('%d/%m/%Y')}"
+            self.assertEqual(text, f'{shown} · {end}' if shown else end)
+
     def test_a_student_on_www_gets_a_token_for_www(self):
         Enrollment.objects.create(user=self.student, course=self.course)
         with features('vstream_video', 'lecture_studio'), \
