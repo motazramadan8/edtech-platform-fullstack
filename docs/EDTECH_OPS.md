@@ -513,8 +513,8 @@ never touched. A real course's lock rule whose controlling exam is a demo exam w
 run is refused (`real_lock_rule`) until the teacher removes or changes that rule; the same holds for a real rule that has
 a demo unit, lecture, document or exam as a target (it would lose that target). A real unit, lecture, document or exam that
 staff placed in a demo course or unit about to be deleted refuses the run too (`real_content_in_demo`): move it out first. **Usage of real
-people is never deleted**: a demo lecture, exam or question that a real person used stays, whatever course it was used in and also when it is placed
-nowhere any more; should a row of a real person still be about to go, the whole run is refused (`real_usage`). The
+people is never deleted**: a demo lecture, exam or question that a real person used or answered (also one whose account was deleted since) stays, whatever course it was used in and also when it is placed
+nowhere any more; should a row of a real person still be about to go, or to lose the course, lecture or exam it names, the whole run is refused (`real_usage`). The
 result line carries only the code; `manage.py purge_uat_demo` without `--json` lists the demo containers and the real items by id. The command refuses the whole run, nothing deleted, when the registry holds a row of a model it does not
 know (`unknown_rows`), a registered user is staff or a superuser (`staff_in_registry`), or the set of other users would change
 (`users_would_change`). It is one database transaction, and the plan is what that transaction deletes (a dry run runs it and

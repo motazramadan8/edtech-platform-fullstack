@@ -550,10 +550,12 @@ class PurgeTests(TestCase):
 
     def test_the_run_is_refused_when_a_real_persons_row_would_still_go(self):
         items, rows = self.used_demo_content()
-        with mock.patch.object(SeedDemoCommand, '_content_in_real_use', staticmethod(lambda ids: defaultdict(set))):
+        with mock.patch.object(SeedDemoCommand, '_content_in_real_use', staticmethod(lambda ids, gone=None: defaultdict(set))):
             for args in ((), ('--apply',)):
                 result, code, _ = run(*args)
                 self.assertEqual((result['status'], result['reason'], code, result['counts']), ('refused', 'real_usage', 2, {}))
+            with override_settings(DEBUG=True), self.assertRaisesMessage(CommandError, 'courses.lectureprogress:'):
+                call_command('seed_demo', '--remove', stdout=StringIO())
         for row in (*rows, *items):
             self.assertTrue(type(row).objects.filter(pk=row.pk).exists(), row)
         self.assertTrue(User.objects.filter(pk=self.demo.pk).exists())
@@ -571,3 +573,33 @@ class PurgeTests(TestCase):
             ('lecture', 'vstream.vstreamplaybackgrant'), ('lecturecheckpoint', 'interactive.checkpointattempt'),
             ('assessment', 'courses.assessmentstart'), ('assessment', 'courses.assessmentattempt'),
             ('assessment', 'speaking.speakingattempt'), ('assessment', 'speaking.minutesrefusal')})
+
+    def test_a_demo_question_a_real_person_answered_stays_after_it_left_the_exam(self):
+        from courses.models import AssessmentAttempt, QuestionTopic
+        topic = track(QuestionTopic.objects.create(name='Tenses'))
+        asked, unused = track(Factory.question()), track(Factory.question())
+        asked.topic = topic
+        asked.save()
+        exam = Factory.assessment([(asked, 1)], title='real exam')
+        AssessmentAttempt.objects.create(user=self.real, assessment=exam, total_marks=1, answers=[{'id': asked.pk}])
+        exam.assessment_questions.all().delete()
+        self.assertEqual(run('--apply')[0]['status'], 'applied')
+        asked.refresh_from_db()
+        self.assertEqual(asked.topic, topic)
+        self.assertFalse(type(unused).objects.filter(pk=unused.pk).exists())
+
+    def test_viewing_of_a_real_account_deleted_since_keeps_its_course_and_lecture(self):
+        from courses.models import LectureOpening, WatchBeat
+        lecture, unused = track(Factory.lecture(title='seen')), track(Factory.lecture(title='only by the demo'))
+        rows = [WatchBeat.objects.create(user=None, course=self.real_course, lecture=lecture, position=5),
+                LectureOpening.objects.create(user=None, course=self.real_course, lecture=lecture)]
+        own = WatchBeat.objects.create(user=self.demo, course=self.real_course, lecture=unused, position=5)
+        with mock.patch.object(SeedDemoCommand, '_usage_of_deleted_accounts', staticmethod(lambda ids: {})):
+            self.assertEqual(run()[0]['reason'], 'real_usage', 'the second lock sees a lost link too')
+        self.assertEqual(run('--apply')[0]['status'], 'applied')
+        for row in rows:
+            row.refresh_from_db()
+            self.assertEqual(row.lecture, lecture)
+        own.refresh_from_db()   # the demo user's own viewing holds nothing back
+        self.assertEqual((own.user, own.lecture), (None, None))
+        self.assertEqual(run()[0]['status'], 'nothing', 'kept demo items do not block go-live')
