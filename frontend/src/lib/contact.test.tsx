@@ -18,13 +18,9 @@ describe('resolveContact', () => {
     expect(resolveContact({}, true, REAL).address).toBe('Cairo')
   })
 
-  it.each(['+20 100 000 0000', '+00 000 000 0000', '01000000000', ' ', ''])('never shows an invented phone: %j', (phone) => {
-    expect(resolveContact(undefined, false, { ...REAL, phone, whatsapp: phone })).toMatchObject({ phone: undefined, whatsapp: undefined, whatsappUrl: undefined })
-  })
-
-  it('never shows an invented e-mail, and keeps real numbers that hold zeros', () => {
-    for (const email of ['contact@example.com', 'hello@example.com', 'x@EXAMPLE.org']) expect(resolveContact(undefined, false, { ...REAL, email }).email).toBeUndefined()
-    expect(resolveContact(undefined, false, { ...REAL, phone: '+20 100 000 0001' }).phone).toBe('+20 100 000 0001')
+  it('changes nothing by itself: a built-in value is shown as it is, a placeholder too', () => {
+    expect(resolveContact(undefined, false, PLACEHOLDER)).toMatchObject(PLACEHOLDER)
+    expect(resolveContact({}, false, PLACEHOLDER)).toMatchObject(PLACEHOLDER)
   })
 
   it('what the server sets wins, line by line; an empty value hides the line', () => {
@@ -55,11 +51,12 @@ describe('where they are shown', () => {
     expect(screen.getByText('010 1234 5678').getAttribute('href')).toBe('tel:01012345678')
     expect(screen.getByText('office@school.test').getAttribute('href')).toBe('mailto:office@school.test')
     expect(document.body.textContent).toContain('Giza')
-    expect(document.body.textContent).not.toContain('100 000 0000')
+    expect(document.querySelectorAll('a[href^="tel:"]')).toHaveLength(1)
   })
 
-  it('no invented number while the server has not answered', () => {
+  it('an empty value set on the server hides the line', () => {
+    config.data = { contact: { phone: '', email: '', address: '' } }
     render(<MemoryRouter><Footer /></MemoryRouter>)
-    expect(document.body.textContent).not.toContain('100 000 0000')
+    expect(document.querySelector('a[href^="tel:"], a[href^="mailto:"]')).toBeNull()
   })
 })
