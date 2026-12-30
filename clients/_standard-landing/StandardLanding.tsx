@@ -12,6 +12,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { BRAND } from "@client/brand";
 import { SocialLinks } from "@/components/common/SocialLinks";
+import { useContact } from "@/lib/contact";
 import { hasSession as signedIn } from "@/lib/authSession";
 import { useTheme } from "@/hooks/useTheme";
 import { StandardLandingView } from "./StandardLandingView";
@@ -21,6 +22,7 @@ import { parseLanding } from "./types";
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export function StandardLanding({ content: raw }: { content: unknown }) {
+  const contact = useContact();
   const content = useMemo(() => parseLanding(raw), [raw]);
   const isPending = localStorage.getItem("pendingApproval") === "true";
   const redirect = signedIn() && !isPending;
@@ -65,6 +67,7 @@ export function StandardLanding({ content: raw }: { content: unknown }) {
       effects
       withLoader={withLoader}
       socialLinks={<SocialLinks />}
+      contact={contact}
     />
   );
 }

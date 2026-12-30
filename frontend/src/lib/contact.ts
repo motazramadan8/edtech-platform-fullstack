@@ -38,8 +38,8 @@ export function resolveContact(set: ClientConfig['contact'], english: boolean, b
   }
 }
 
-/** Follows the server's answer and the language. `builtIn`: another brand than this build's (the wizard's preview). */
-export function useContact(builtIn: BuiltIn = BRAND.contact): Contact {
+/** Follows the server's answer and the language. */
+export function useContact(): Contact {
   const { data } = useClientConfigQuery()
-  return resolveContact(data?.contact, currentLanguage() === 'en', builtIn)
+  return resolveContact(data?.contact, currentLanguage() === 'en')
 }

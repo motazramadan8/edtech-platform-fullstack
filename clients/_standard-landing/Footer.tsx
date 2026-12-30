@@ -1,15 +1,19 @@
 import { Link } from "react-router-dom";
 import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
-import { useContact } from "@/lib/contact";
+import type { Contact } from "@/lib/contact";
 import type { ReactNode } from "react";
 import { ActionLink, Wordmark, useLanding } from "./primitives";
 
-export function Footer({ socialLinks }: { socialLinks?: ReactNode }) {
+/** `contact`: what the site shows (useContact); without it, the wizard's preview, the brand's own values as they were typed. */
+export function Footer({ socialLinks, contact: shown }: { socialLinks?: ReactNode; contact?: Contact }) {
   const { brand, content, ui, label } = useLanding();
   const linkCls = "sl-footer-link rounded-sm text-white/75 transition-colors hover:text-[var(--sl-accent)]";
   const legal = brand.meta.lang === "ar" ? brand.legalName : brand.legalNameEn ?? brand.legalName;
   const big = content.footer?.bigName ?? (brand.meta.lang === "ar" ? brand.legalName : brand.name.primary);
-  const contact = useContact(brand.contact);
+  const contact: Contact = shown ?? {
+    ...brand.contact,
+    whatsappUrl: brand.contact.whatsapp && `https://wa.me/${brand.contact.whatsapp.replace(/\D/g, "")}`,
+  };
   const bigNameStyle = content.footer?.bigName ? "wrap-anywhere text-[9.75vw]" : "whitespace-nowrap text-[13vw]";
   return (
     <footer className="sl-footer text-white">
