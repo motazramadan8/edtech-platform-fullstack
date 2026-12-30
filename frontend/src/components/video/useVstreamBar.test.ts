@@ -96,7 +96,7 @@ describe('useVstreamBar', () => {
     expect(bar().shown).toBe(false)
   })
 
-  it('leaves the menu's corner alone however long the mouse was out of it', () => {
+  it('leaves the corner of the menu alone however long the mouse was out of it', () => {
     const { bar } = playing()
     toTheBar(bar)
     wait(1000)
