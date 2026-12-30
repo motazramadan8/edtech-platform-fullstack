@@ -171,6 +171,8 @@ Target layout for a new server. Owner `root:root` unless stated.
 │                                                         EDTECH_OPS.md "Panel endpoints"
 ├── purge-demo.sh                             root 0755   sudoers pins its sha256 (exactly `dry-run` or `apply`); EDTECH_OPS.md
 │                                                         "Demo purge"
+├── set-stage.sh                              root 0755   sudoers pins its sha256 (exactly `check` or `live`); EDTECH_OPS.md
+│                                                         "The server's stage"
 ├── features-trust-reset.sh                   root 0700   the P-ROT break-glass (§4.2): root shell only, in no sudoers
 │                                                         rule, not reachable through the dispatcher
 └── edtech-ops-dispatch                       root 0755
@@ -210,7 +212,7 @@ Target layout for a new server. Owner `root:root` unless stated.
                                                           break-glass resets it to "<now> <64 zeros>"
 /etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
                                                           features-install.sh "" and features-install.sh rotate,
-                                                          panel-endpoints.sh show and set, purge-demo.sh dry-run and apply, each by sha256
+                                                          panel-endpoints.sh show and set, purge-demo.sh dry-run and apply, set-stage.sh check and live, each by sha256
 /etc/edtech/panel-endpoints.d/                root 0700   GAP 15: the values before each `panel-endpoints set`
                                                           (<UTC time>.env, 0600, values only; the last 10 kept)
 /etc/edtech/report-signing/                   root:edtech-report-key 0750   the server's report-signing key
@@ -326,6 +328,7 @@ is. Both writers replace the file atomically (temporary file in `/etc/edtech`, t
 | `BACKUP_DIR` | `edtech-ops-setup.sh` (`--backup-dir`, default `/root/backups`) | `deploy.sh` | set to the argument, or to `/root/backups` when the option is left out: **a re-run on a server with `/opt/edtech/<slug>/backups` MUST pass `--backup-dir` again** |
 | `HEALTH_TIMEOUT` | `edtech-ops-setup.sh` fills the default 300; an operator MAY tune it by hand (whole seconds, 30 to 3600) | `deploy.sh` | **kept** when valid; written as 300 when missing, and reset to 300 with a report line (`deploy.conf: HEALTH_TIMEOUT is not a whole number of seconds from 30 to 3600: reset to 300`) when it is anything else (empty, not a number, out of range, a leading zero) |
 | `REPORTING_AGENT` | `observability-setup.sh on\|off` (§5.6) | `deploy.sh`, `observability-setup.sh` | `edtech-ops-setup.sh` never writes it and keeps the line as it is |
+| `EDTECH_STAGE` | `edtech-ops-setup.sh --stage uat\|live`; `set-stage.sh live` turns `uat` into `live` at Go-Live | `purge-demo.sh`, `set-stage.sh` | set to `--stage`; without the option the line is kept, and none is added |
 
 `edtech-ops-setup.sh` on an existing file: each of its three keys is written once, in place of the first line that
 had it; a later line with the same key is dropped (`deploy.conf: line N: a second KEY line, dropped`). A missing one
