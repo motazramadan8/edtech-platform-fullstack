@@ -40,6 +40,7 @@ vi.mock("@/services/coursesApi", () => ({
   useGetCourseTreeQuery: (...a: unknown[]) => { treeCalls.push(a); return { data: tree }; },
   // signed-URL renewal (SEC-7): the page provides it to the player, which only uses it for uploads
   useLazyGetLecturePlaybackQuery: () => [vi.fn()],
+  useLazyGetVStreamTicketQuery: () => [vi.fn()],
 }));
 
 const { default: LecturePage } = await import("./LecturePage");
