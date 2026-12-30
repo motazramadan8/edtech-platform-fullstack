@@ -30,7 +30,6 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       if (destroyed) return;
       if (ticket.status !== "READY" || !ticket.embed_url) { fail(); return; }
       const url = new URL(ticket.embed_url);
-      url.searchParams.set("controls", "0");   // ours only
       if (current > 1) url.searchParams.set("t", String(Math.floor(current)));
       origin = url.origin;
       if (!frame) {
@@ -38,8 +37,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
         frame.title = title;
         frame.allow = "autoplay; fullscreen; encrypted-media";
         frame.referrerPolicy = "strict-origin-when-cross-origin";
-        frame.setAttribute("tabindex", "-1");
-        Object.assign(frame.style, { position: "absolute", inset: "0", width: "100%", height: "100%", border: "0", pointerEvents: "none" });
+        Object.assign(frame.style, { position: "absolute", inset: "0", width: "100%", height: "100%", border: "0", pointerEvents: "auto" });   // their controls are the only ones
         host.replaceChildren(frame);
       }
       frame.src = url.toString();

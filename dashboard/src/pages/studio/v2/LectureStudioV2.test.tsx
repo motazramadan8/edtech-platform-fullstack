@@ -80,6 +80,23 @@ function open(version: UiVersion, features = ALL, path = "/studio/lectures/4") {
 const outline = () => screen.getByRole("region", { name: "Lecture outline" });
 const inspector = () => screen.getByRole("complementary", { name: "Inspector" });
 
+describe("VStream shows its own controls only", () => {
+  const bar = () => screen.queryByRole("button", { name: "Play" });
+
+  it("draws no bar under a VStream preview, and keeps the timeline", () => {
+    h.data.useGetStudioLectureQuery = { ...LECTURE, video_source: "VSTREAM", preview: { kind: "vstream", src: "v1" } };
+    open("v2");
+    expect(bar()).toBeNull();
+    expect(screen.queryByRole("button", { name: /forward/i })).toBeNull();
+    expect(screen.getByTestId("studio-v2-question-track")).toBeInTheDocument();
+  });
+
+  it("keeps the bar under an uploaded or linked video", () => {
+    open("v2");
+    expect(bar()).toBeInTheDocument();
+  });
+});
+
 describe("the switch", () => {
   it("v1 keeps the current studio; v2 draws the new layout inside the staff surface", () => {
     open("v1");

@@ -8,10 +8,13 @@
   #bar { width: 70%; height: 6px; background: #444; border-radius: 3px; overflow: hidden; }
   #fill { display: block; width: 0; height: 100%; background: #e5b84b; }
   p { margin: 0; }
+  #bar { cursor: pointer; }
+  button { font: inherit; padding: 4px 16px; cursor: pointer; }
 </style>
 <p>Demo player (local stand-in, no video)</p>
 <p id="time"></p>
 <div id="bar"><i id="fill"></i></div>
+<button id="toggle" type="button">Play</button>
 <script>
   // Speaks the player's side of VStream's frame protocol (dashboard/src/pages/studio/vstreamPreview.ts). Demo data only.
   var duration = __DURATION__, timer = null;
@@ -19,6 +22,7 @@
   function draw() {
     document.getElementById('time').textContent = Math.floor(time) + ' / ' + duration + ' s';
     document.getElementById('fill').style.width = (time / duration) * 100 + '%';
+    document.getElementById('toggle').textContent = timer ? 'Pause' : 'Play';
   }
   var videoUuid = location.pathname.split('/').filter(Boolean).pop();
   function post(event) {
@@ -43,6 +47,13 @@
     else if (d.command === 'pause') stop('pause');
     else if (d.command === 'seek' && isFinite(d.time)) { time = Math.min(duration, Math.max(0, d.time)); post('seeked'); }
   });
+  // the real player has its own controls, and those are all the pages show
+  document.getElementById('toggle').onclick = function () { if (timer) stop('pause'); else play(); };
+  document.getElementById('bar').onclick = function (e) {
+    var box = this.getBoundingClientRect();
+    time = Math.min(duration, Math.max(0, ((e.clientX - box.left) / box.width) * duration));
+    post('seeked');
+  };
   post('ready');
 </script>
 </html>

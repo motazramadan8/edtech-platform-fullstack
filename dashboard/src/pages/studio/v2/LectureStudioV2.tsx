@@ -230,7 +230,8 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const canAddQuestion = canEdit && questionsOn && !studentView && duration > 0;
   const activeTab = tab ?? (contentOn ? "content" : canEdit ? "video" : null);
   const selected = selection?.kind === "question" && questionsOn ? checkpoints.find((c) => c.id === selection.id) : undefined;
-  const transport = !!lecture.preview && lecture.preview.kind !== "vimeo";
+  const transport = !!lecture.preview && lecture.preview.kind !== "vimeo";   // the preview reports its time
+  const ownBar = transport && lecture.preview?.kind !== "vstream";   // VStream shows its own controls, and only those
   // the selected question's card stands over the video at its time (selecting one pauses there); a Vimeo embed
   // reports no time, so there it shows while the question is selected
   const atQuestion = (cp: StudioCheckpoint) => !transport || Math.abs(time.current - cp.at_seconds) <= CARD_WINDOW;
@@ -343,7 +344,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
               </div>
             )}
           </div>
-          {transport && (
+          {ownBar && (
             <div dir="ltr" className="flex items-center gap-3 rounded-2xl border border-ui-line bg-ui-card px-3 py-2 text-[13.5px] text-ui-ink-soft">
               <button type="button" aria-label={t("studio.v2.back5")} disabled={!!asked} onClick={() => seek(Math.max(0, time.current - SKIP))}
                 className="grid size-9 place-items-center rounded-full hover:bg-ui-sunken disabled:opacity-40"><RotateCcw size={19} /></button>

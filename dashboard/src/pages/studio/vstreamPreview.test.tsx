@@ -11,7 +11,7 @@ describe("studio preview of a VStream lecture", () => {
     let control: StudioControl | undefined;
     render(<StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={onTime} onControl={(c) => { control = c; }} />);
     const frame = await waitFor(() => { const f = document.querySelector("iframe"); expect(f).not.toBeNull(); return f!; });
-    expect(frame.src).toBe("https://player.example.test/player/v1?token=x&controls=0");
+    expect(frame.src).toBe("https://player.example.test/player/v1?token=x");
 
     const data = { source: "vstream-player", version: 1, event: "play", currentTime: 5, duration: 60 };
     const post = (origin: string) => act(() => { window.dispatchEvent(new MessageEvent("message", { data, origin, source: frame.contentWindow })); });
@@ -23,6 +23,43 @@ describe("studio preview of a VStream lecture", () => {
     const sent = vi.spyOn(frame.contentWindow!, "postMessage");
     act(() => control!.seek(20));
     expect(sent).toHaveBeenCalledWith({ source: "vstream-host", command: "seek", time: 20 }, "https://player.example.test");
+  });
+
+  it("shows their controls only: the frame takes clicks and keys, with no shield or bar of ours", async () => {
+    const ticket = vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1" });
+    render(<StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={() => {}} onControl={() => {}} />);
+    const frame = await waitFor(() => { const f = document.querySelector("iframe"); expect(f).not.toBeNull(); return f!; });
+    expect(frame.style.pointerEvents).toBe("auto");
+    expect(frame.hasAttribute("tabindex")).toBe(false);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(frame.parentElement!.parentElement!.children).toHaveLength(1);   // nothing lies over their frame
+  });
+
+  it("leaves their full screen when a question appears", async () => {
+    const ticket = vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1" });
+    const exit = vi.fn().mockResolvedValue(undefined);
+    const props = { preview: { kind: "vstream" as const, src: "v1" }, vstreamTicket: ticket, onTime: () => {}, onControl: () => {} };
+    const { rerender } = render(<StudioPlayer {...props} />);
+    const frame = await waitFor(() => { const f = document.querySelector("iframe"); expect(f).not.toBeNull(); return f!; });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exit });
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => frame });
+    try {
+      expect(exit).not.toHaveBeenCalled();
+      rerender(<StudioPlayer {...props} overlay={<p>question</p>} />);
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("question")).toBeTruthy();
+    } finally {
+      Reflect.deleteProperty(document, "fullscreenElement");
+      Reflect.deleteProperty(document, "exitFullscreen");
+    }
+  });
+
+  it("keeps our bar for the other sources", () => {
+    render(<StudioPlayer preview={{ kind: "url", src: "https://example.test/v.mp4" }} onTime={() => {}} onControl={() => {}} />);
+    expect(screen.getByRole("slider")).toBeTruthy();
+    expect(screen.getByRole("button")).toBeTruthy();
+    cleanup();
   });
 
   it("counts a player as running only once it speaks, not on the frame's load", async () => {

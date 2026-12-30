@@ -157,7 +157,10 @@ ports dropped); with no match or no `Origin`, the first. An `Origin` that is not
 **Frame protocol** (seen from the real player): messages are `{source: 'vstream-player', version: 1, videoUuid, event,
 currentTime, duration, percent, paused, muted, errorCode?}`; `event` is one of `ready play pause timeupdate seeked
 ended error resize`. Commands: `{source: 'vstream-host', command: 'play'|'pause'|'seek', time}`. The address takes
-`controls=0` and `t=<seconds>`. A blocked frame fires `load` too: the player counts as running only once it sends a
+`t=<seconds>`.
+The studio preview shows only VStream's own controls (the library's player settings decide them): no bar or click shield
+of ours; our timeline, chapters and questions follow the player's messages, and a preview question leaves their full
+screen. A blocked frame fires `load` too: the player counts as running only once it sends a
 message, and none in 20 s is an error.
 
 ### Local demo player

@@ -199,6 +199,11 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
 
   const blocked = overlay != null;
   useEffect(() => { if (blocked && time.playing) controlRef.current?.pause(); }, [blocked, time.playing]);
+  // VStream's own full-screen button puts their frame alone on screen: leave it, or the question is not seen
+  useEffect(() => {
+    const full = document.fullscreenElement;
+    if (kind === "vstream" && blocked && full && hostRef.current?.contains(full)) void document.exitFullscreen().catch(() => {});
+  }, [kind, blocked]);
 
   if (!preview) return null;
   const pct = time.duration ? (time.current / time.duration) * 100 : 0;
@@ -214,7 +219,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         <video ref={videoRef} playsInline preload="metadata" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
           onClick={() => !blocked && (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
       )}
-      {(kind === "youtube" || kind === "vstream") && <div style={{ position: "absolute", inset: 0 }} onClick={() => !blocked && (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />}
+      {kind === "youtube" && <div style={{ position: "absolute", inset: 0 }} onClick={() => !blocked && (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />}
 
       {error && (
         <div role="alert" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.75)", color: "var(--text-100)", fontSize: 13, padding: 16, textAlign: "center" }}>
@@ -228,7 +233,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         </div>
       )}
 
-      {controls && kind !== "vimeo" && !blocked && (
+      {controls && kind !== "vimeo" && kind !== "vstream" && !blocked && (   // VStream shows its own controls, and only those
         <div style={{ position: "absolute", insetInline: 0, bottom: 0, padding: "18px 12px 8px", background: "linear-gradient(to top, rgba(0,0,0,0.8), transparent)", display: "flex", alignItems: "center", gap: 10, zIndex: 2 }}>
           <button type="button" className="btn-secondary" style={{ padding: "4px 8px" }}
             aria-label={time.playing ? t("studio.pause") : t("studio.play")}
