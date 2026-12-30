@@ -543,7 +543,7 @@ function StartScreen({
         <span className={`text-xs font-bold px-3 py-1 rounded-full ${isExam ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400" : "bg-astral/10 text-astral"}`}>
           {isExam ? t('quiz.typeExam') : t('quiz.typeQuizShort')}
         </span>
-        <h1 data-watermark-clear className="text-xl font-bold text-foreground mt-3 leading-snug"><span dir="auto">{title}</span></h1>
+        <h1 className="text-xl font-bold text-foreground mt-3 leading-snug"><span dir="auto">{title}</span></h1>
         {description && (
           <p className="text-sm text-muted-foreground mt-2 leading-relaxed"><span dir="auto">{description}</span></p>
         )}
@@ -1184,7 +1184,7 @@ export default function AssessmentPage() {
           recording shared during / after the exam shows whose account it came from. */}
       <MovingWatermark fixed text={watermarkText(me)} intervalMs={4500} />
       {/* Breadcrumb */}
-      <nav data-watermark-clear className="flex items-center gap-2 text-sm text-muted-foreground mb-5 flex-wrap">
+      <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-5 flex-wrap">
         <Link to="/courses" className="hover:text-gold transition-colors duration-150 flex items-center gap-1 cursor-pointer">
           <ArrowRight className="w-4 h-4 ltr:rotate-180" />
           {t('nav.courses')}
@@ -1328,7 +1328,7 @@ export default function AssessmentPage() {
           <div className="flex-1 min-w-0 space-y-5">
             {/* Sticky header */}
             <div className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm border-b border-border pb-3 pt-1 -mx-1 px-1">
-              <div data-watermark-clear className="flex items-center justify-between gap-4">
+              <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className="font-bold text-foreground text-sm line-clamp-1"><span dir="auto">{assessment.title}</span></p>
                   <p className="text-xs text-muted-foreground mt-0.5">

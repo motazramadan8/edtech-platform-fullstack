@@ -1,5 +1,5 @@
 /**
- * Where the exam watermark's moving copy may rest on a phone: off the elements marked `data-watermark-clear`
+ * Where the redesigned exam's moving watermark may rest on a phone: off the elements marked `data-watermark-clear`
  * (the exam's title and timer), which it is wide enough to hide there. Everywhere else, and on wider screens,
  * the placement is the plain random one.
  */
@@ -22,19 +22,27 @@ export function clearZones(): Zone[] {
     .map((r) => ({ top: r.top, bottom: r.bottom }))
 }
 
-/**
- * The top (percent) for a mark `height` px tall that wants `y`: `y` itself when it hides nothing, else the same
- * random draw spread over the free parts of the band, so the mark stays as unpredictable as before. With no free
- * part at all the mark keeps `y`: it is never dropped or pushed off the screen.
- */
-export function clearTop(y: number, height: number, viewport: number, zones: Zone[]): number {
-  const blocked = zones
+/** The open intervals of `y` (percent) at which a mark `height` px tall would hide one of the zones. */
+function blockedBy(height: number, viewport: number, zones: Zone[]): number[][] {
+  return zones
     .map((z) => [((z.top - height - GAP) / viewport) * 100, ((z.bottom + GAP) / viewport) * 100])
     .sort((a, b) => a[0] - b[0])
-  if (!blocked.some(([from, to]) => y > from && y < to)) return y
+}
+
+export function hides(y: number, height: number, viewport: number, zones: Zone[]): boolean {
+  return blockedBy(height, viewport, zones).some(([from, to]) => y > from && y < to)
+}
+
+/**
+ * Maps a plain random draw `y` (percent, uniform over the band) onto the free parts of the band, so the top stays
+ * uniform over them: nothing piles up beside a zone. With no zones it is `y` itself. With no free part at all the
+ * mark keeps `y`: it is never dropped or pushed off the screen.
+ */
+export function clearTop(y: number, height: number, viewport: number, zones: Zone[]): number {
+  if (!zones.length) return y
   const free: number[][] = []
   let start = MIN
-  for (const [from, to] of blocked) {
+  for (const [from, to] of blockedBy(height, viewport, zones)) {
     if (from > start) free.push([start, Math.min(from, MAX)])
     start = Math.max(start, to)
   }

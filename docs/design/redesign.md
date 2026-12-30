@@ -279,7 +279,7 @@ Same content, same density, same behaviour. The one change is **where it is rend
     - Exams pass no `onTamper`, so there the check has no effect.
     - The redesign neither adds nor removes a tamper action.
 - **Where it appears**: `ProtectedPlayer.tsx` (lectures) and `AssessmentPage.tsx` (exams).
-- **Exams on a phone (below 640 px)**: the moving copy rests off the exam's title and timer (the elements marked
+- **The redesigned exam (`ui_v2`) on a phone (below 640 px)**; the current exam screen is placed as before: the moving copy rests off the exam's title and timer (the elements marked
   `data-watermark-clear`; `components/video/watermarkPlacement.ts`). Placement only: its look, interval and tamper check,
   and the tiled copy, are unchanged; with no free room it stays where the draw put it.
 - **Exams: rendered at the top level of the page** (owner's decision).

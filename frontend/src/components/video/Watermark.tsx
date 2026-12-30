@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { clearTop, clearZones } from './watermarkPlacement'
+import { clearTop, clearZones, hides } from './watermarkPlacement'
 
 /**
  * Moving, semi-transparent identity watermark (student name · phone · date — lib/watermark.ts).
@@ -9,7 +9,7 @@ import { clearTop, clearZones } from './watermarkPlacement'
  * tiled copy covers the whole surface so even a partial screenshot shows who took it.
  * If it is removed or hidden (e.g. through dev tools) `onTamper` fires — the player pauses.
  *
- * On a phone the exam's moving copy rests off whatever the page marks `data-watermark-clear` (the exam's title and
+ * On a phone the redesigned exam's (`fixed` + `raised`) moving copy rests off whatever the page marks `data-watermark-clear` (the exam's title and
  * timer; watermarkPlacement.ts). Placement only: the tiled copy still covers those too.
  *
  * `raised` is the redesign's layering (docs/design/redesign.md §4.1), used only by the ui_v2 screens; without it
@@ -35,40 +35,48 @@ export function MovingWatermark({
   /** the ui_v2 layering (§4.1); see above */
   raised?: boolean
 }) {
-  const [pos, setPos] = useState({ x: 12, y: 14, glide: true })
+  const [pos, setPos] = useState<{ x: number; y: number; jump?: boolean }>({ x: 12, y: 14 })
   const markRef = useRef<HTMLDivElement>(null)
   const tamperRef = useRef(onTamper)
   useEffect(() => { tamperRef.current = onTamper }, [onTamper])
+  // only the redesigned exam places its mark around the title and timer; the current screens and lectures never do
+  const offTitle = fixed && raised
 
   useEffect(() => {
     const id = window.setInterval(() => {
+      if (!offTitle) {
+        setPos({ x: 4 + Math.random() * 72, y: 6 + Math.random() * 80 })
+        return
+      }
       const x = 4 + Math.random() * 72
-      const y = 6 + Math.random() * 80
-      setPos({ x, y: fixed ? clearTop(y, markRef.current?.offsetHeight ?? 0, window.innerHeight, clearZones()) : y, glide: true })
+      const y = clearTop(6 + Math.random() * 80, markRef.current?.offsetHeight ?? 0, window.innerHeight, clearZones())
+      setPos({ x, y })
     }, intervalMs)
     return () => window.clearInterval(id)
-  }, [fixed, intervalMs])
+  }, [offTitle, intervalMs])
 
-  // Exams on a phone: the page can bring the title or the timer under a resting mark (first draw, a scroll, the
-  // start of the exam). The mark then steps off them at once; nothing else about it changes.
+  // On a phone the page can bring the title or the timer under a resting mark (first draw, a scroll, the start of
+  // the exam). The mark then takes a new free place at once; nothing else about it changes.
   useLayoutEffect(() => {
-    if (!fixed) return
+    if (!offTitle) return
     const step = () => {
       const el = markRef.current
       if (!el) return
-      const box = el.getBoundingClientRect()
       const zones = clearZones()
-      if (!zones.some((z) => box.top < z.bottom && box.bottom > z.top)) return
+      if (!zones.length) return
+      const draw = 6 + Math.random() * 80
       setPos((p) => {
-        const y = clearTop(p.y, el.offsetHeight, window.innerHeight, zones)
-        return y === p.y ? p : { x: p.x, y, glide: false }
+        const height = el.offsetHeight
+        if (!hides(p.y, height, window.innerHeight, zones)) return p
+        const y = clearTop(draw, height, window.innerHeight, zones)
+        return hides(y, height, window.innerHeight, zones) ? p : { x: p.x, y, jump: true }
       })
     }
     step()
     const id = window.setInterval(step, 500)
     window.addEventListener('resize', step)
     return () => { window.clearInterval(id); window.removeEventListener('resize', step) }
-  }, [fixed, text]) // `text` arrives after the first draw: the mark is placed as soon as it exists
+  }, [offTitle, text]) // `text` arrives after the first draw: the mark is placed as soon as it exists
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -111,7 +119,7 @@ export function MovingWatermark({
           left: `${pos.x}%`,
           top: `${pos.y}%`,
           opacity: 0.75,
-          transition: pos.glide ? `left ${intervalMs * 0.6}ms ease-in-out, top ${intervalMs * 0.6}ms ease-in-out` : 'none',
+          transition: pos.jump ? 'none' : `left ${intervalMs * 0.6}ms ease-in-out, top ${intervalMs * 0.6}ms ease-in-out`,
           textShadow: '0 0 3px rgba(0,0,0,0.85), 0 0 1px rgba(0,0,0,0.9)',
           background: 'rgba(0,0,0,0.12)',
         }}
