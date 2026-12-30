@@ -18,12 +18,15 @@ vi.mock('@/components/dashboard/DashboardLayout', () => ({ DashboardLayout: ({ c
 vi.mock('@/lib/authSession', async (original) => ({ ...(await original<object>()), hasSession: () => true }))
 
 let asked: string[] = []
+let revoked = false
 function server(video: () => object, features: string[]) {
   asked = []
+  revoked = false
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname
     const lang = request.headers.get('Accept-Language')
     asked.push(`${lang} ${path}`)
+    if (revoked && path.endsWith('/lectures/7/')) return new Response(JSON.stringify({ detail: 'x' }), { status: 403, headers: { 'content-type': 'application/json' } })
     const body: unknown = path === '/api/auth/me/' ? { id: 1, user_type: 'STUDENT', is_approved: true, full_name: 'Fixture', phone_number: '01000000001' }
       : path === '/api/features/' ? features
       : path.endsWith('/vstream/') ? { status: 'READY', embed_url: 'https://player.test/player/v1?token=a', expires_in: 900 }
@@ -73,4 +76,26 @@ describe('a language switch on the lecture page', () => {
       expect(asked.filter((a) => a.endsWith('/vstream/')).length).toBeLessThanOrEqual(1)
       expect(asked).toContain('en /api/auth/me/')
     })
+
+  it.each(['v1', 'v2'] as const)('%s: a lecture that is refused by then leaves no player behind', async (version) => {
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    server(sources.UPLOAD, ['lecture_chapters'])
+    await i18n.changeLanguage('ar')
+    const { container } = render(
+      <Provider store={store}>
+        <UiVersionContext.Provider value={version}>
+          <LanguageToggle />
+          <MemoryRouter initialEntries={['/courses/3/lectures/7']}>
+            <Routes><Route path="/courses/:courseId/lectures/:lectureId" element={<AuthGuard><LecturePage /></AuthGuard>} /></Routes>
+          </MemoryRouter>
+        </UiVersionContext.Provider>
+      </Provider>,
+    )
+    await waitFor(() => expect(container.querySelector('video')).not.toBeNull())
+    revoked = true
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: i18n.t('common.switchLanguage') })[0]) })
+    await waitFor(() => expect(container.querySelector('video')).toBeNull())
+    await waitFor(() => expect(asked.filter((a) => a === 'en /api/courses/3/lectures/7/').length).toBeGreaterThan(1))
+    expect(container.querySelector('video')).toBeNull()
+  })
 })
