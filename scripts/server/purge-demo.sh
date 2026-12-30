@@ -50,13 +50,14 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 CONF=${EDTECH_DEPLOY_CONF:-/etc/edtech/deploy.conf}
 ACTION=${1:-}
 MODE=""; REQ=""; CLIENT=""; EXPECT=""
+BACKUP_JSON=""   # set once the backup is taken: every line after that names it, also a failure
 [ "$ACTION" = dry-run ] && MODE=dry-run
 [ "$ACTION" = apply ] && MODE=apply
 
 js() { if [ -n "$1" ]; then printf '"%s"' "$1"; else printf 'null'; fi; }   # values are validated: no " or \
 fail_line() {  # fail_line <status> <reason> <exit>
-  printf '{"step":"purge_demo","mode":"%s","status":"%s","request_id":%s,"plan_sha256":null,"counts":{},"kept":0,"backup":null,"reason":"%s","exit_code":%d}\n' \
-    "${MODE:-dry-run}" "$1" "$(js "$REQ")" "$2" "$3"
+  printf '{"step":"purge_demo","mode":"%s","status":"%s","request_id":%s,"plan_sha256":null,"counts":{},"kept":0,"backup":%s,"reason":"%s","exit_code":%d}\n' \
+    "${MODE:-dry-run}" "$1" "$(js "$REQ")" "${BACKUP_JSON:-null}" "$2" "$3"
   exit "$3"
 }
 [ $# -eq 1 ] && [ -n "$MODE" ] || fail_line refused bad_request 2

@@ -16,7 +16,7 @@
 #   check: answers `ready` with the stage as it is. Writes nothing, takes no lock. The panel asks every server this BEFORE
 #          it deletes anything, so a server that cannot be set Live later is found while its data is still there. On uat
 #          an unfinished deploy (.deploy/in_progress) is `deploy_running`, as for live.
-#   live:  uat becomes live, under purge-demo.sh's lock and deploy.sh's lock. Already live: nothing is written. Only
+#   live:  only when purge-demo.sh finds no demo data any more (`nothing`): uat becomes live, under purge-demo.sh's lock and deploy.sh's lock. Already live: nothing is written. Only
 #          the EDTECH_STAGE line changes: a temporary file in the same folder, checked, then renamed over the old one
 #          (root:root 0600). On any failure the file stays as it was.
 #
@@ -25,7 +25,8 @@
 #    "stage":"uat"|"live"|"unset"|null,"reason":null|"<code>","exit_code":N}
 # stage: uat or live on a success; `unset` with not_uat (no line, or any other value); null on every other refusal.
 # Exit: 0 ready / set / already; 2 bad_request or wrong_client; 3 busy (a purge or another set-stage) or deploy_running;
-#       4 config_error (no deploy.conf, APP_DIR, .env, CLIENT_SLUG or .deploy folder) or write_failed; 6 not_uat.
+#       4 config_error (no deploy.conf, APP_DIR, .env, CLIENT_SLUG or .deploy folder) or write_failed; 6 not_uat, or
+#       demo_data (live: registered demo data is still there); 7 demo_check_failed (live: the app did not say whether it is).
 set -uo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
@@ -79,6 +80,19 @@ if [ "$MODE" = check ]; then
   [ ! -e "$STATE_DIR/in_progress" ] || answer refused "" deploy_running 3   # an unfinished deploy: `live` would refuse too
   answer ready uat "" 0
 fi
+
+# ── live: only without demo data. purge-demo.sh's own dry run answers (it changes nothing), so a purge that was skipped
+#    or did not finish cannot go Live, also when the caller forgot it. It takes the two locks below itself: hence before.
+left=$(printf '{"schema":"edtech-purge-demo/1","request_id":"%s","client":"%s"}\n' "$REQ" "$CLIENT" \
+  | EDTECH_DEPLOY_CONF=$CONF bash "$(dirname "$0")/purge-demo.sh" dry-run 2> /dev/null | tail -n 1)
+case $left in
+  '{"step":"purge_demo","mode":"dry-run","status":"nothing",'*) ;;
+  *'"status":"refused",'*'"reason":"busy",'*) answer refused "" busy 3 ;;
+  *'"status":"refused",'*'"reason":"deploy_running",'*) answer refused "" deploy_running 3 ;;
+  *'"status":"refused",'*'"reason":"not_uat",'*) answer_unless_uat; answer failed "" demo_check_failed 7 ;;
+  *'"status":"planned",'* | *'"status":"refused",'*) answer refused "" demo_data 6 ;;   # a refused plan: demo rows are there
+  *) answer failed "" demo_check_failed 7 ;;   # the app does not answer, or has no such command: not known, so not Live
+esac
 
 # ── live: never beside a purge, another set-stage or a deploy (the locks of purge-demo.sh and deploy.sh) ─────────────
 exec 8> "$STATE_DIR/purge-demo.lock"

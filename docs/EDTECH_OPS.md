@@ -566,7 +566,9 @@ the dispatcher's rejection, exit 126).
   `deploy_running` (exit 3), because `live` would refuse there too: run the deploy again first.
   The panel asks every server this **before it deletes anything**: a server with old scripts (126), without a stage, or of
   another client is then found while its demo data is still there, not after the purge.
-- **`set-stage live`** goes to every server once all of them are purged. `uat` becomes `live`; from then on `purge-demo`
+- **`set-stage live`** goes to every server once all of them are purged. `uat` becomes `live`, but only when the demo
+  purge's own dry run finds nothing left: a skipped or unfinished purge answers `demo_data` (exit 6), and an app that cannot say
+  so `demo_check_failed` (exit 7); the server stays `uat`. From then on `purge-demo`
   refuses `not_uat`. A repeat answers `already`, so a lost answer can be asked for again. There is no way back to `uat` over
   SSH: that is `edtech-ops-setup.sh --stage uat`, by the server's owner.
 
@@ -585,14 +587,15 @@ Result: exactly one line on stdout:
 
 | `EDTECH_STAGE` now | `check` | `live` |
 | --- | --- | --- |
-| `uat` | `ready`, stage `uat`, exit 0 | `set`, stage `live`, exit 0 |
+| `uat` | `ready`, stage `uat`, exit 0 | `set`, stage `live`, exit 0; with demo data left `refused`, `demo_data`, exit 6 |
 | `live` | `ready`, stage `live`, exit 0 | `already`, stage `live`, exit 0; nothing written |
 | no line, or any other value | `refused`, stage `unset`, reason `not_uat`, exit 6 | the same |
 
 Every other refusal has `stage` null: `refused` with `bad_request` or `wrong_client` (exit 2); `failed` with `config_error`
 (exit 4: no `deploy.conf`, `APP_DIR`, `.env`, `CLIENT_SLUG` or `.deploy` folder, so also a server that was never deployed). Only
 `live`, and only when it has to write: `refused` with `busy` (a purge or another `set-stage` holds `.deploy/purge-demo.lock`)
-or `deploy_running` (deploy.sh's lock, or an unfinished deploy), exit 3; `failed` with `write_failed`, exit 4.
+or `deploy_running` (deploy.sh's lock, or an unfinished deploy), exit 3; `demo_data`, exit 6;
+`failed` with `demo_check_failed`, exit 7, or `write_failed`, exit 4.
 
 `live` changes only the `EDTECH_STAGE` line and keeps every other byte: a temporary file in the same folder, checked, then
 renamed over `deploy.conf` (root:root 0600). When any step fails the file stays as it was, still `uat`. Tests:

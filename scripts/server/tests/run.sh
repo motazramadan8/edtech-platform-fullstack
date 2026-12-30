@@ -392,9 +392,18 @@ sx "sed -i '/^EDTECH_STAGE=/d' /etc/edtech/deploy.conf && echo EDTECH_STAGE=uat 
 ss_run "$C" live; [ "$ss" = "4 failed None config_error" ] && sx "[ ! -e $APP/.deploy ]" && pass "set-stage live before the first deploy (no .deploy folder): config_error, nothing created" || fail "set-stage without .deploy ($ss)"
 sx "mkdir -m 700 $APP/.deploy"
 ss_run "$C" check; [ "$ss" = "0 ready uat None" ] && pass "set-stage check: ready, uat" || fail "set-stage check ($ss)"
+ss_run "$C" live; [ "$ss" = "7 failed None demo_check_failed" ] && sx "grep -qx EDTECH_STAGE=uat /etc/edtech/deploy.conf" && pass "set-stage live while the app cannot say whether demo data is left: demo_check_failed, still uat" || fail "set-stage live without the app ($ss)"
+# no app runs yet: from here purge-demo.sh's own answer is played, first "planned" (demo data left), then "nothing"
+sx "cp -a /usr/local/lib/edtech/purge-demo.sh /tmp/pd.keep"
+pd_says() {
+  printf '#!/bin/bash\necho '"'"'{"step":"purge_demo","mode":"dry-run","status":"%s",'"'"'\n' "$1" > "$WORK/pd-says"
+  docker exec -i "$SRV" sh -c 'cat > /usr/local/lib/edtech/purge-demo.sh' < "$WORK/pd-says"
+}
+pd_says planned; ss_run "$C" live; [ "$ss" = "6 refused None demo_data" ] && pass "set-stage live with demo data left: demo_data" || fail "set-stage live with demo data ($ss)"
+pd_says nothing
 ss_run "$C" live; [ "$ss" = "0 set live None" ] && sx "grep -qx EDTECH_STAGE=live /etc/edtech/deploy.conf" && pass "set-stage live: set" || fail "set-stage live ($ss)"
 ss_run "$C" live; [ "$ss" = "0 already live None" ] && pass "set-stage live again: already" || fail "set-stage live again ($ss)"
-sx "cat /tmp/ss.conf > /etc/edtech/deploy.conf && rm -r /tmp/ss.conf $APP/.deploy"
+sx "cp -a /tmp/pd.keep /usr/local/lib/edtech/purge-demo.sh && cat /tmp/ss.conf > /etc/edtech/deploy.conf && rm -r /tmp/ss.conf $APP/.deploy"
 expect "sudo: a modified set-stage.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/set-stage.sh /tmp/ss.bak && echo '# tampered' >> /usr/local/lib/edtech/set-stage.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/set-stage.sh check' < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/ss.bak /usr/local/lib/edtech/set-stage.sh; exit \$rc"
 expect "rejected requests are logged to syslog" sx "grep -c 'edtech-ops.*rejected' /var/log/auth.log | grep -qv '^0$'"
 out=$(ssh "${SSH_OPTS[@]}" -tt edtech-ops@127.0.0.1 'deploy v1.0.0 --dry-run' < /dev/null 2>&1)

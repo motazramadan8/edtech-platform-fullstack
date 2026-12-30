@@ -6,6 +6,7 @@
 # Proves: every malformed request is refused (bad_request; wrong_client for another slug) and changes nothing; `check`
 # answers the stage as it is, writes nothing (same inode, same mtime) and answers while a purge or a deploy holds its lock; `live`
 # turns uat into live and changes no other byte of deploy.conf, root:root 0600; a repeat is `already` and writes nothing;
+# demo data that is still there is demo_data, and an app that does not say so is demo_check_failed (uat stays);
 # no stage or any other value is not_uat; a purge lock is busy and a deploy lock (or an unfinished deploy) is
 # deploy_running; a write that fails at any step is write_failed with the file untouched and no temporary file left;
 # afterwards the real purge-demo.sh refuses not_uat; the dispatcher passes on exactly the two literals. What sudo allows
@@ -20,10 +21,29 @@ is() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1: got [$2], 
 yes() { local name=$1; shift; if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; FAILS=$((FAILS + 1)); fi; }
 REQ=00000000-0000-4000-8000-0000000000aa
 mkdir -p /etc/edtech /opt/app
+# Fake docker: only `purge_uat_demo --json` is ever asked, never with --apply. /tmp/demo: nothing | planned | refused:<reason> |
+# failed | junk | down | missing.
+cat > /usr/bin/docker <<'EOF'
+#!/bin/bash
+echo "$*" >> /tmp/calls.log
+line() { printf '{"step":"purge_demo","mode":"dry-run","status":"%s","request_id":null,"plan_sha256":%s,"counts":%s,"kept":0,"backup":null,"reason":%s,"exit_code":%s}\n' "$@"; }
+D='"1111111111111111111111111111111111111111111111111111111111111111"'
+case $(cat /tmp/demo) in
+  nothing) line nothing $D '{}' null 0 ;;
+  planned) line planned $D '{"accounts.user":12}' null 0 ;;
+  refused:*) line refused null '{}' "\"$(cut -d: -f2 /tmp/demo)\"" 2; exit 2 ;;
+  failed) line failed null '{}' '"plan_failed"' 1; exit 1 ;;
+  junk) echo '"status":"nothing"' ;;
+  missing) echo "Unknown command: 'purge_uat_demo'" >&2; exit 1 ;;
+  down) echo "no such container" >&2; exit 1 ;;
+esac
+EOF
+chmod 755 /usr/bin/docker
 reset() {  # reset [the EDTECH_STAGE line(s), or nothing]
   printf '# the owner'"'"'s note: a=b "x" \\n\nAPP_DIR=/opt/app\n%sBACKUP_DIR=/opt/app/backups\nHEALTH_TIMEOUT=450\n\nREPORTING_AGENT=off\nstray text & more\nNOT_EDTECH_STAGE=uat\n#EDTECH_STAGE=uat\n' "${1-EDTECH_STAGE=uat$'\n'}" > $CONF
   chmod 600 $CONF; chown root:root $CONF; rm -rf /opt/app/.deploy; mkdir -p /opt/app/.deploy
   printf 'CLIENT_SLUG=demo-client\nDB_USER=app\n' > /opt/app/.env; echo v1.4.0 > /opt/app/.deploy/current_version
+  echo nothing > /tmp/demo; : > /tmp/calls.log
   cp -p $CONF /tmp/before; ID=$(stat -c '%i %y' $CONF)
 }
 req() { printf '{"schema":"edtech-set-stage/1","request_id":"%s","client":"%s"}\n' "$REQ" "${1:-demo-client}"; }
@@ -88,6 +108,18 @@ reset $'EDTECH_STAGE=live\nEDTECH_STAGE=uat\n'; run live; is "two lines, the las
 reset; printf 'LAST=x' >> $CONF; run live; is "a last line without a newline is kept as it is" "$RC $(tail -c 6 $CONF)" "0 LAST=x"
 reset; chmod 644 $CONF; run live; is "a file that was open to others becomes 0600" "$RC $(stat -c %a $CONF)" "0 600"
 
+# ── live only without demo data ──
+reset; run live; is "live asks the app once, and never for a deletion" "$(grep -c purge_uat_demo /tmp/calls.log) $(grep -c -e --apply /tmp/calls.log)" "1 0"
+for d in planned refused:real_lock_rule refused:real_content_in_demo refused:real_usage refused:unknown_rows; do
+  reset; echo $d > /tmp/demo; answers "live, demo data is still there ($d): demo_data (6)" live refused null '"demo_data"' 6
+done
+for d in failed junk down missing; do
+  reset; echo $d > /tmp/demo; answers "live, the app does not say ($d): demo_check_failed (7)" live failed null '"demo_check_failed"' 7
+done
+reset; rm /opt/app/.deploy/current_version; answers "live, no version is deployed: demo_check_failed (7)" live failed null '"demo_check_failed"' 7
+reset; echo planned > /tmp/demo; answers "check does not look at demo data" check ready '"uat"' $N 0; is "  nor ask the app" "$(wc -c < /tmp/calls.log)" 0
+reset $'EDTECH_STAGE=live\n'; echo down > /tmp/demo; answers "live on a Live server does not need the app" live already '"live"' $N 0
+
 # ── no stage, or another value ──
 for st in "" $'EDTECH_STAGE=\n' $'EDTECH_STAGE=UAT\n' $'EDTECH_STAGE=uat;id\n' $'EDTECH_STAGE=uat \n' $'EDTECH_STAGE=prod\n' $'EDTECH_STAGE=uat\nEDTECH_STAGE=x\n' $' EDTECH_STAGE=uat\n' $'EDTECH_STAGE=uat\r\n'; do
   for m in live check; do reset "$st"; answers "$m, stage '$(printf %q "$st")': not_uat (6)" $m refused '"unset"' '"not_uat"' 6; done
@@ -131,7 +163,7 @@ breaks() {  # breaks <name> <tool> <what the tool does instead>
   is "$1: write_failed (4)" "$o" "4 $(line failed null '"write_failed"' 4)"
   yes "  deploy.conf untouched, no temporary file left" untouched
 }
-breaks "no temporary file (folder not writable)" mktemp 'exit 1'
+breaks "no temporary file (folder not writable)" mktemp '[[ $* == *set-stage* ]] && exit 1; exec /tmp/tool.keep "$@"'
 breaks "the disk fills up (an error)" sed 'echo "APP_DIR=/opt/app"; exit 4'
 breaks "a cut file without an error" sed 'echo EDTECH_STAGE=live; exit 0'
 breaks "a copy that still says uat" sed 'cat "$2"'

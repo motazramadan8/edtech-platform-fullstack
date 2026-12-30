@@ -47,6 +47,7 @@ case $mode in
            else echo "some warning on stdout"; line planned '"'$(cat /tmp/plan)'"' "$COUNTS" 1 null 0; fi ;;
   nothing) line nothing '"2222222222222222222222222222222222222222222222222222222222222222"' '{}' 0 null 0 ;;
   refused:*) line refused null '{}' 0 '"'${mode#refused:}'"' 2; exit 2 ;;
+  apply_junk) if [ $apply = 1 ]; then echo "killed"; exit 137; else line planned '"'$(cat /tmp/plan)'"' "$COUNTS" 1 null 0; fi ;;
   apply_failed) if [ $apply = 1 ]; then line failed null '{}' 0 '"apply_failed"' 1; exit 1; else line planned '"'$(cat /tmp/plan)'"' "$COUNTS" 1 null 0; fi ;;
   labels64|labels65) n=64; [ "$mode" = labels65 ] && n=65
            c=$(python3 -c "import json,sys; print(json.dumps({'a_%s.b' % (chr(97+i//26)+chr(97+i%26)): 1 for i in range(int(sys.argv[1]))}, separators=(',',':')))" $n)
@@ -172,6 +173,9 @@ check "apply refused by the command (unknown_rows): passed on (6), mode apply, n
 reset; echo apply_failed > /tmp/mode; o=$(app | bash $S apply); rc=$?
 check "the command fails during the deletion (rolled back): failed apply_failed (7), the backup named" bash -c \
   "[ '$(summary $rc "$o")' = '7 failed apply_failed 7' ] && [ '$(field backup <<< "$o")' != null ]"
+reset; echo apply_junk > /tmp/mode; o=$(app | bash $S apply); rc=$?
+check "no usable answer from the deletion: failed command_failed (7), the backup taken before it still named" test \
+  "$(summary $rc "$o") $(field backup <<< "$o" | grep -o '"id":"purge-[^"]*"')" = '7 failed command_failed 7 "id":"purge-20261224-101500"'
 
 # ── the command's answer must have exactly the contract's shape ──
 for m in junk named nostack missing; do
