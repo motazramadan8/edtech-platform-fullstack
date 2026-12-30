@@ -279,6 +279,9 @@ Same content, same density, same behaviour. The one change is **where it is rend
     - Exams pass no `onTamper`, so there the check has no effect.
     - The redesign neither adds nor removes a tamper action.
 - **Where it appears**: `ProtectedPlayer.tsx` (lectures) and `AssessmentPage.tsx` (exams).
+- **Exams on a phone (below 640 px)**: the moving copy rests off the exam's title and timer (the elements marked
+  `data-watermark-clear`; `components/video/watermarkPlacement.ts`). Placement only: its look, interval and tamper check,
+  and the tiled copy, are unchanged; with no free room it stays where the draw put it.
 - **Exams: rendered at the top level of the page** (owner's decision).
   - The layer is rendered through a portal into `document.body` and covers the viewport, as `fixed` already means.
   - So no container in the new shell can clip it, or turn its `fixed` position into a box-relative one (a
