@@ -96,10 +96,11 @@ export function ProtectedPlayer({ video: latest, watermark, interactive, raisedW
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
   // Asking for the lecture again (a language switch) brings a new address of the same upload: the running one stays, and
-  // the renewal replaces it in time.
+  // the renewal replaces it in time. Another version is another video (the teacher replaced it): that one is loaded.
   const [held, setHeld] = useState(latest)
   const same = fetchFresh !== null && latest.source === 'UPLOAD' && held.source === 'UPLOAD'
     && !latest.hls === !held.hls && !latest.url === !held.url
+    && (!latest.version || !held.version || latest.version === held.version) // a server before v1.4.3 sends none
   if (!same && held !== latest) setHeld(latest)
   const video = same ? held : latest
   const kind = engineKind(video)

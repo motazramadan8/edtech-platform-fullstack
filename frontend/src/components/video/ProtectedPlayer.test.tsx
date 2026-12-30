@@ -11,7 +11,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => lan
 Object.defineProperty(HTMLMediaElement.prototype, 'load', { configurable: true, value: () => {} })
 
 const { ProtectedPlayer } = await import('./ProtectedPlayer')
-const { VStreamTicketContext } = await import('./sourceRenewal')
+const { PlaybackRenewalContext, VStreamTicketContext } = await import('./sourceRenewal')
 const video = { source: 'EXTERNAL' as const, provider: 'OTHER' as const, external_id: '', url: 'data:,' }
 const zOf = (cls: string) => Number(/(?:^|\s)z-(?:\[(\d+)\]|(\d+))(?:\s|$)/.exec(cls)?.slice(1).find(Boolean) ?? 0)
 
@@ -134,6 +134,7 @@ describe('ProtectedPlayer: VStream', () => {
 })
 
 describe('ProtectedPlayer: a language switch', () => {
+  const renewal = async () => null
   afterEach(() => { lang.prefix = ''; vi.restoreAllMocks() })
 
   it('never starts the player anew', async () => {
@@ -144,6 +145,21 @@ describe('ProtectedPlayer: a language switch', () => {
     rerender(<ProtectedPlayer video={video} watermark="x" />)
     expect(load).toHaveBeenCalledTimes(before)
     unmount()
+    expect(load.mock.calls.length).toBeGreaterThan(before)
+  })
+
+  it('a new signature leaves the running upload alone; a video the teacher replaced is loaded', () => {
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load')
+    const view = (url: string, version?: string) => (
+      <PlaybackRenewalContext.Provider value={renewal}>
+        <ProtectedPlayer video={{ ...video, source: 'UPLOAD', hls: null, url, version }} watermark="x" />
+      </PlaybackRenewalContext.Provider>)
+    const { rerender } = render(view('/a.mp4?sig=1', 'one'))
+    const before = load.mock.calls.length
+    rerender(view('/a.mp4?sig=2', 'one'))
+    rerender(view('/a.mp4?sig=3'))                    // a server that sends no version
+    expect(load).toHaveBeenCalledTimes(before)
+    rerender(view('/b.mp4?sig=4', 'two'))
     expect(load.mock.calls.length).toBeGreaterThan(before)
   })
 
