@@ -267,6 +267,26 @@ is "the same foreign hosts again: already set, no flag needed" "$rc $(field stat
 installed; sed -i.bak 's/^PUBLIC_API_URL=.*//' /opt/app/.env; run '["\n","\n"]' --library $LIB --site other.example
 is "no PUBLIC_API_URL: said, not refused" "$rc $(grep -c 'PUBLIC_API_URL is not set' /tmp/err)" "0 1"
 
+# <what> | <the line in .env> | <--site> | <exit code and reason>
+while IFS='|' read -r -u 3 what line site want; do
+  installed; grep -v '^PUBLIC_API_URL=' /opt/app/.env > /tmp/dotenv; { cat /tmp/dotenv; printf '%b\n' "$line"; } > /opt/app/.env
+  run '["\n","\n"]' --library $LIB --site "$site"
+  is "PUBLIC_API_URL $what, --site $site: $want" "$rc $(field reason)" "$want"
+done 3<<'EOF2'
+in capitals|PUBLIC_API_URL=https://API.School.Example|b.example|6 other_domain
+in capitals|PUBLIC_API_URL=https://API.School.Example|www.school.example|0 null
+with a Windows line end|PUBLIC_API_URL=https://api.school.example\r|b.example|6 other_domain
+with a Windows line end|PUBLIC_API_URL=https://api.school.example\r|school.example|0 null
+with a comment|PUBLIC_API_URL=https://api.school.example # the API|b.example|6 other_domain
+indented|  PUBLIC_API_URL=https://api.school.example|b.example|6 other_domain
+exported and quoted|export PUBLIC_API_URL="https://api.school.example/"|b.example|6 other_domain
+with a dot at the end|PUBLIC_API_URL=https://api.school.example.|school.example|0 null
+under edu.eg|PUBLIC_API_URL=https://api.school.edu.eg|edu.eg|6 other_domain
+under edu.eg|PUBLIC_API_URL=https://api.school.edu.eg|school.edu.eg|0 null
+under a longer name|PUBLIC_API_URL=https://api.lms.school.example|school.example|0 null
+that is no address|PUBLIC_API_URL=https://api_school!|school.example|4 config
+EOF2
+
 # ── what the caller exported ──
 installed
 OLD=x NEW=x answer=x LINE=x REST=x VALUE=x GOOD=x OURS=x OTHERS=x back=x v=x k=x key=x WANT=x CUR=x first=x mine=x def=x \
@@ -301,6 +321,16 @@ for kind in good bad; do
     is "$kind key, killed before $(sed -n "${at}p" /tmp/points.$kind | sed 's/\.[A-Za-z0-9]\{6\}$/.*/'): the next run settles it" \
       "$killed $([ $rc = 0 ] || [ "$kind $rc" = 'bad 20' ] && echo done) $(settled $kind && echo whole)" "137 done whole"
   done
+done
+# killed while it changes the library, then run again with Enter, Enter: refused (both secrets are needed), but no file
+# with the new secrets stays; Enter, Enter for the library that is set settles it
+NL2="[\"$AK2\n\",\"$WS2\n\"]"; OTHER_LIB=99999999-8888-4777-8666-555555555555
+for at in $(seq 1 "$(grep -n -m 1 'mv .env.prod$' /tmp/points.good | cut -d: -f1)"); do
+  prepare; echo 0 > /tmp/kill-n; echo "$at" > /tmp/kill-at
+  run "$NL2" --library $OTHER_LIB --site school.example --replace-library; killed=$rc; rm -f /tmp/kill-at
+  run '["\n","\n"]' --library $OTHER_LIB --site school.example --replace-library; keep
+  is "another library, killed at moment $at, then Enter, Enter: refused, no new secret in a file" \
+    "$killed $rc $(field reason) $(grep -rlF -e "$AK2" -e "$WS2" /opt/app | wc -l | tr -d ' ')" "137 2 new_secrets_needed 0"
 done
 at=$(grep -m 1 'docker up' /tmp/points.bad | cut -d' ' -f1)
 prepare; echo 0 > /tmp/kill-n; echo "$at" > /tmp/kill-at; touch /tmp/kill-go-on

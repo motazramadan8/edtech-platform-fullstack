@@ -233,6 +233,14 @@ if [ $STATUS -eq 1 ]; then
   out ok "" 0
 fi
 
+# Temporary files with these two names hold secrets. When no other run is alive they are left over from one that was
+# killed, and they go before anything can be refused below. (A run that is alive has the lock: then the next one does it.)
+clean_leftovers() { rm -f -- "$ENV_PROD".video-install.?????? "$STATE_DIR"/video-install.new.??????; }
+if [ -d "$STATE_DIR" ] && { exec 9> "$STATE_DIR/deploy.lock"; } 2> /dev/null; then
+  if flock -n 9; then clean_leftovers; fi
+  exec 9>&-   # the questions are asked without the lock
+fi
+
 library_guard() {
   [ -n "${CUR[VSTREAM_LIBRARY_UUID]}" ] && [ "${CUR[VSTREAM_LIBRARY_UUID]}" != "$LIBRARY" ] || return 0
   [ $REPLACE -eq 1 ] || out refused library_differs 6 "another library is already set on this server. Its videos would stop playing. Check the uuid; to change it on purpose add --replace-library"
@@ -245,15 +253,25 @@ if [ $REPLACE -eq 0 ]; then library_guard; fi
 # The wrong server: every host must share the domain of this server's API address.
 msg=$(load_env 2>&1) || out failed config 4 "$msg"
 load_env > /dev/null
-api_host=${PUBLIC_API_URL#*://}; api_host=${api_host%%[/:]*}
+# Read here as compose reads it (an indented line, `export`, quotes, a comment, a Windows line end), not as deploy.sh does.
+API_URL=""; REST=$(cat -- "$APP_DIR/.env") || out failed config 4 ".env cannot be read"
+while [ -n "$REST" ]; do
+  next_line
+  if [[ $LINE =~ ^[[:blank:]]*(export[[:blank:]]+)?PUBLIC_API_URL[[:blank:]]*[=:](.*)$ ]]; then value_of "${BASH_REMATCH[2]}"; API_URL=$VALUE; fi
+done
+api_host=${API_URL#*://}; api_host=${api_host%%[/:]*}; api_host=${api_host,,}; api_host=${api_host%.}
 api_domain=${api_host#api.}
+# a name that many owners share (com, edu.eg, co.uk): being above the API's host says nothing
+readonly SHARED_RE='^((ac|co|com|edu|eun|gob|gov|info|mil|name|net|org|sch|sci|tv)\.[a-z]{2}|[a-z0-9-]+)$'
 domain_guard() {  # domain_guard <flag> <hosts> <the value set now>
   local rest=$2, entry
   [ "$2" != "$3" ] || return 0
   while [ -n "$rest" ]; do
     entry=${rest%%,*}; rest=${rest#*,}; entry=${entry%%:*}; entry=${entry#www.}
     # related: the API's domain or under it, or the API is under it, or (staff) under one of the --site hosts
-    [[ $entry != "$api_domain" && $entry != *."$api_domain" && $api_host != *."$entry" ]] || continue
+    if ! [[ $entry =~ $SHARED_RE ]]; then
+      [[ $entry != "$api_domain" && $entry != *."$api_domain" && $api_host != *."$entry" ]] || continue
+    fi
     if [ "$1" = --staff ] && under_site "$entry"; then continue; fi
     out refused other_domain 6 "$1 names $entry, but this server is client $CLIENT_SLUG with the API at $api_host. Is this the right server? If it is, add --other-domain"
   done
@@ -267,7 +285,9 @@ under_site() {
   return 1
 }
 say "this server: client $CLIENT_SLUG, API $([[ $api_host =~ ^[A-Za-z0-9.-]+$ ]] && echo "$api_host" || echo 'address not set')"
-if ! [[ $api_host =~ ^[a-z0-9.-]+$ ]]; then
+if [ -n "$API_URL" ] && ! [[ $api_host =~ ^[a-z0-9.-]+$ ]]; then
+  [ $OTHER_DOMAIN -eq 1 ] || out failed config 4 "PUBLIC_API_URL in .env is not an address, so the hosts cannot be compared with this server: correct it, or add --other-domain"
+elif [ -z "$API_URL" ]; then
   say "PUBLIC_API_URL is not set in .env, so the hosts cannot be compared with this server: check them yourself"
 elif [ $OTHER_DOMAIN -eq 0 ]; then
   domain_guard --site "$SITE" "${CUR[VSTREAM_ALLOWED_DOMAIN]}"
@@ -319,10 +339,9 @@ TARGET=$(tr -cd 'v0-9.' 2> /dev/null < "$STATE_DIR/current_version") || TARGET="
 [[ $TARGET =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || out failed config 4 "no release is deployed on this server yet: deploy one first"
 load_env > /dev/null || out failed config 4 ".env changed meanwhile and is not valid"
 read_env || out failed config 4 "backend/.env.prod cannot be read"   # as it is now, under the lock
+clean_leftovers
 library_guard
 
-# Under the lock no other run is alive: temporary files with these two names are left over from one that was killed.
-rm -f -- "$ENV_PROD".video-install.?????? "$STATE_DIR"/video-install.new.??????
 GOOD=""   # the last values known to work, when an earlier run was cut off
 if [ -e "$PENDING" ] || [ -L "$PENDING" ]; then
   [ -f "$PENDING" ] && [ ! -L "$PENDING" ] && GOOD=$(cat -- "$PENDING" && printf x) \
