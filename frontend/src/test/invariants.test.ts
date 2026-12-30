@@ -118,6 +118,7 @@ describe('feature and flag checks, per file', () => {
       'components/dashboard/v2/TopBarV2.tsx useFeature online_sales',
       // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
       'components/dashboard/v2/TopBarV2.tsx useFlag cart',
+      'components/video/earlyTicket.ts useFeature vstream_video',
       // AI Speaking Reviewer (student): the menu entry's gate and the Speaking question card; nothing renders and no
       // request is made while the feature is off
       'pages/auth/Login.tsx useFlag parent_dashboard',
