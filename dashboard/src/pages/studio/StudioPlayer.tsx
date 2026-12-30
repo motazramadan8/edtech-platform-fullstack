@@ -257,8 +257,8 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
           full screen lies without a picture over their button that does nothing (up to 860 px), or takes the place of
           their "fill the screen" button beside the settings (wider); between 621 and 860 px a blurred spot covers that one */}
       {kind === "vstream" && !barCovered && bar.watch && (
-        <div data-testid="bar-watch" className={`absolute inset-0 z-[1] ${bar.watch.asking ? "[clip-path:polygon(0_0,100%_0,100%_calc(100%_-_300px),calc(100%_-_300px)_calc(100%_-_300px),calc(100%_-_300px)_calc(100%_-_64px),0_calc(100%_-_64px))]" : ""}`}
-          onMouseEnter={bar.watch.onMouseEnter} onMouseMove={bar.watch.onMouseMove}
+        <div data-testid="bar-watch" className="absolute inset-0 z-[1] [clip-path:polygon(0_0,100%_0,100%_calc(100%_-_260px),calc(100%_-_260px)_calc(100%_-_260px),calc(100%_-_260px)_calc(100%_-_64px),0_calc(100%_-_64px))]"
+          onMouseOver={bar.watch.onMouseOver} onMouseMove={bar.watch.onMouseMove}
           onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
       )}
       {kind === "vstream" && !barCovered && (

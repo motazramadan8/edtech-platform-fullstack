@@ -44,7 +44,7 @@ describe("studio preview of a VStream lecture", () => {
 
   it("while the mouse rests on a playing video, what is ours in their bar goes with it, and is back at a move", async () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"], shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     try {
       const ticket = vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1" });
       const { container } = render(<StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={() => {}} onControl={() => {}} />);
@@ -57,7 +57,7 @@ describe("studio preview of a VStream lecture", () => {
       fireEvent.mouseEnter(container.firstElementChild!);
       says("ready", true); says("play", false);
       expect(screen.queryByTestId("bar-watch")).toBeNull();   // the mouse is theirs
-      act(() => { vi.advanceTimersByTime(2100); });
+      act(() => { vi.advanceTimersByTime(2300); });
       fireEvent.mouseOver(screen.getByTestId("bar-watch"), { clientX: 9, clientY: 9, relatedTarget: frame });   // it came from their frame
       expect(cover()).toContain("opacity-0");
       fireEvent.mouseMove(screen.getByTestId("bar-watch"), { clientX: 12, clientY: 9 });

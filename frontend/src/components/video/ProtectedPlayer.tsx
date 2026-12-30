@@ -309,8 +309,8 @@ export function ProtectedPlayer({ video: latest, watermark, interactive, raisedW
       {ownControls && !barCovered && bar.watch && (
         <div
           data-testid="bar-watch"
-          className={`absolute inset-0 z-[5] ${bar.watch.asking ? '[clip-path:polygon(0_0,100%_0,100%_calc(100%_-_300px),calc(100%_-_300px)_calc(100%_-_300px),calc(100%_-_300px)_calc(100%_-_64px),0_calc(100%_-_64px))]' : ''}`}
-          onMouseEnter={bar.watch.onMouseEnter}
+          className="absolute inset-0 z-[5] [clip-path:polygon(0_0,100%_0,100%_calc(100%_-_260px),calc(100%_-_260px)_calc(100%_-_260px),calc(100%_-_260px)_calc(100%_-_64px),0_calc(100%_-_64px))]"
+          onMouseOver={bar.watch.onMouseOver}
           onMouseMove={bar.watch.onMouseMove}
           onClick={togglePlay}
         />

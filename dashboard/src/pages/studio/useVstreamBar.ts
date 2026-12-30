@@ -2,56 +2,47 @@ import { useEffect, useRef, useState } from "react";
 
 /** VStream's bar hides 2 s after the last mouse move, and at once when the mouse leaves its frame. */
 export const BAR_REST_MS = 2000;
-/** how soon the browser says that the mouse rests on a layer that has just appeared under it */
-const REST_ANSWER_MS = 300;
+/** a mouse that moves meets the layer well within this */
+export const BAR_ANSWER_MS = 200;
 
 type Phase = "shown" | "asking" | "hidden";
+type Place = { clientX: number; clientY: number };
 
 /**
  * Is VStream's bar on the screen? Their frame sends no message about it, and a mouse over it sends this page no move.
- * So a clear layer (`watch`) asks from time to time: 2 s after the last known move it appears over the picture, never
- * over the bar and its settings menu. The mouse rests on it: the bar goes (their frame sees the mouse leave), and so
- * does what we draw beside it. The first move on the layer takes it away again, and the next one is theirs, which
- * brings their bar back. Without a mouse (`asks` false: a touch screen) nothing is asked and it counts as shown.
+ * So a clear layer (`watch`) asks from time to time: 2 s after the last known move it lies over the picture, never over
+ * the bar and its settings menu. A mouse that moves meets it at once: it goes away, and the next move is theirs again.
+ * No move: the mouse rests, their bar goes, and what we draw in it goes too, until the first move on the layer.
+ * A mouse on the bar itself looks the same as one at rest; their own button is then seen under ours, which still takes
+ * the press. Without a mouse (`asks` false: a touch screen) nothing is asked and it counts as shown.
  */
 export function useVstreamBar(playing: boolean, asks = window.matchMedia?.("(hover: hover)").matches ?? false) {
   const [phase, setPhase] = useState<Phase>("shown");
   const [moves, setMoves] = useState(0);
-  const inside = useRef(false);
-  const askedAt = useRef(0);
-  const restsAt = useRef<string | null>(null);
+  const place = useRef("");
   const running = playing && asks;
 
-  const show = () => { restsAt.current = null; setPhase("shown"); setMoves((n) => n + 1); };
+  const show = () => { setPhase("shown"); setMoves((n) => n + 1); };
   useEffect(() => {
     if (!running) return;
-    const timer = window.setTimeout(() => {
-      askedAt.current = performance.now();
-      setPhase(inside.current ? "asking" : "hidden");
-    }, BAR_REST_MS);
-    return () => { window.clearTimeout(timer); restsAt.current = null; setPhase("shown"); };
+    const ask = window.setTimeout(() => setPhase("asking"), BAR_REST_MS);
+    const rest = window.setTimeout(() => setPhase("hidden"), BAR_REST_MS + BAR_ANSWER_MS);
+    return () => { window.clearTimeout(ask); window.clearTimeout(rest); setPhase("shown"); };
   }, [running, moves]);
 
+  const at = (e: Place) => `${e.clientX},${e.clientY}`;
   return {
     shown: !running || phase !== "hidden",
     /** the box around the frame */
     box: {
-      onMouseEnter: () => { inside.current = true; if (running) show(); },
-      onMouseLeave: () => { inside.current = false; if (running) setPhase("hidden"); },
+      onMouseEnter: () => { if (running) show(); },
+      onMouseLeave: () => { if (running) setPhase("hidden"); },
     },
     /** the layer over the picture; null while the mouse is theirs */
     watch: !running || phase === "shown" ? null : {
-      asking: phase === "asking",
-      onMouseEnter: (e: { clientX: number; clientY: number }) => {
-        if (phase !== "asking") return;
-        // the answer to our question, or the mouse coming off the bar later on
-        if (performance.now() - askedAt.current > REST_ANSWER_MS) { show(); return; }
-        restsAt.current = `${e.clientX},${e.clientY}`;
-        setPhase("hidden");
-      },
-      onMouseMove: (e: { clientX: number; clientY: number }) => {
-        if (restsAt.current !== `${e.clientX},${e.clientY}`) show();
-      },
+      // a layer that appears under the mouse is told where this page last saw it: that is no move
+      onMouseOver: (e: Place) => { place.current = at(e); },
+      onMouseMove: (e: Place) => { if (at(e) !== place.current) show(); },
     },
   };
 }

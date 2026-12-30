@@ -254,7 +254,10 @@ they change their bar. In a frame up to 860 px wide their CSS shows a full-scree
 nothing: ours lies over it without a picture (8 px from the edge, 24 wide, up to a box of 380 px; then 12 px, 28 wide).
 Wider, their bar ends with the settings, and ours takes the place of their "fill the screen" button beside them (40 px,
 28 wide; from 1280 px 46 px, 32 wide). That button has no setting and no address parameter; between 621 and 860 px a
-blurred spot covers it. Their frame never says whether its bar is shown: `useVstreamBar` follows the mouse instead.
+blurred spot covers it. Their frame never says whether its bar is shown:
+`useVstreamBar` follows the mouse instead. A mouse that stays on the bar or in its menu for more than 2 s cannot be told
+from one at rest: ours then fades and theirs is seen in its place, and the press still opens our full screen. On a touch
+screen wider than 860 px ours stays shown.
 
 Also `watermark_settings.font_size: "sm"`: they write the watermark on one line and cut it at the edge, and in "md" name, phone
 and date do not fit a phone (390 px). Their bar has the current time only; no setting for the total was found.
