@@ -54,6 +54,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
   let expires = 0
   let stall: number | undefined
   let stalled = 0
+  let zeroed = false
 
   const send = (command: 'play' | 'pause' | 'seek', time?: number) =>
     frame?.contentWindow?.postMessage({ source: 'vstream-host', command, ...(time === undefined ? {} : { time }) }, origin)
@@ -101,6 +102,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       frame.allow = `autoplay; encrypted-media; picture-in-picture 'none'${ticket.watermarked ? '; fullscreen' : ''}`
       if (!ticket.watermarked && document.fullscreenElement === frame) void document.exitFullscreen().catch(() => {})
       emit({ watermarked: ticket.watermarked === true })
+      zeroed = false
       frame.src = url.toString()
       window.clearTimeout(silent)
       silent = window.setTimeout(() => emit({ error: 'playback' }), SILENT_MS)
@@ -143,10 +145,11 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     if (moved) patch.current = time
     if (duration) patch.duration = duration
     if (typeof d.muted === 'boolean') patch.muted = d.muted
-    if (d.event === 'ready') {
-      if (playing) send('play')
-      else if (current === 0) send('seek', 0) // until something moves, their bar shows the length where the time belongs
-    }
+    // Until something moves, their bar shows the length where the time belongs. They ignore a seek before the length is
+    // known (it is 0 at `ready`), so it goes with the first message that carries one.
+    if (duration && !zeroed && !playing && current === 0 && d.event !== 'play') send('seek', 0)
+    if (duration) zeroed = true
+    if (d.event === 'ready') { if (playing) send('play') }
     else if (d.event === 'play') { patch.playing = playing = true; watch() }
     else if (d.event === 'pause' || d.event === 'ended') { patch.playing = playing = false; stalled = 0; window.clearTimeout(stall) }
     else if (d.event === 'timeupdate' && playing) retried = false

@@ -131,7 +131,10 @@ describe('vstreamEngine', () => {
     const fetchTicket = vi.fn().mockResolvedValueOnce({ ...ticket('a', 100_000), watermarked: true }).mockResolvedValue(ticket('b'))
     const { frame, say, engine } = await start(fetchTicket)
     const sent = vi.spyOn(frame().contentWindow!, 'postMessage')
-    say(player({ event: 'ready', currentTime: 0, duration: 30 }))
+    say(player({ event: 'ready', currentTime: 0, duration: 0 })) // as the real player does
+    expect(sent).not.toHaveBeenCalled()
+    say(player({ event: 'resize', currentTime: 0, duration: 30 }))
+    say(player({ event: 'resize', currentTime: 0, duration: 30 }))
     expect(sent.mock.calls.map(([m]) => m)).toEqual([{ source: 'vstream-host', command: 'seek', time: 0 }])
     const exit = vi.fn(async () => {})
     Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit })

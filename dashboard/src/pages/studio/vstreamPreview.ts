@@ -41,7 +41,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   const scope = pageScope(host);
   let frame: HTMLIFrameElement | null = null;
   let origin = "";
-  let current = 0, duration = 0, playing = false, destroyed = false, loading = false;
+  let current = 0, duration = 0, playing = false, destroyed = false, loading = false, zeroed = false;
   let timer: number | undefined;
   let watchdog: number | undefined;
   let color: string | null = null;
@@ -72,6 +72,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
         Object.assign(frame.style, { position: "absolute", inset: "0", width: "100%", height: "100%", border: "0", pointerEvents: "auto" });   // their controls are the only ones
         host.replaceChildren(frame);
       }
+      zeroed = false;
       frame.src = url.toString();
       window.clearTimeout(watchdog);
       watchdog = window.setTimeout(fail, SILENT_MS);
@@ -101,10 +102,12 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     // a reloaded player reports 0 until it has moved to `t`: that is not where the preview stands
     if (time !== undefined && !(d.event === "ready" && time < current)) current = time;
     duration = num(d.duration) ?? duration;
-    if (d.event === "ready") {
-      if (playing) send("play");
-      else if (current === 0) send("seek", 0);   // until something moves, their bar shows the length where the time belongs
+    // until something moves, their bar shows the length where the time belongs; before the length is known they ignore it
+    if (Number(d.duration) > 0) {
+      if (!zeroed && !playing && current === 0 && d.event !== "play") send("seek", 0);
+      zeroed = true;
     }
+    if (d.event === "ready" && playing) send("play");
     else if (d.event === "play") playing = true;
     else if (d.event === "pause" || d.event === "ended") playing = false;
     else if (d.event === "error") fail();
