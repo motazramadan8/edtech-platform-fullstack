@@ -255,6 +255,8 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   };
   /** the bank saved the question: reload the lecture's questions (the marker, the card and the panel follow) */
   const questionSaved = () => { void refetchCheckpoints(); };
+  /** a fresh link for a question's photo: the one read with the lecture may have ended */
+  const renewPhoto = (id: number) => async () => (await refetchCheckpoints().unwrap()).find((c) => c.id === id)?.question.image_url;
 
   const tabs = [
     contentOn && { id: "content" as const, label: t("studio.v2.tabContent") },
@@ -270,7 +272,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
     </div>
   ) : activeTab === "content" && selected ? (
     <QuestionInspector checkpoint={selected} canEdit={canEdit} onEdit={() => setEditing(selected)} onRemove={() => removeQuestion(selected)}
-      onJump={() => seek(selected.at_seconds)} canEditQuestion={canEditQuestion} onQuestionSaved={questionSaved} />
+      onJump={() => seek(selected.at_seconds)} canEditQuestion={canEditQuestion} renewPhoto={renewPhoto(selected.id)} onQuestionSaved={questionSaved} />
   ) : activeTab === "content" && chaptersOn && selection?.kind === "chapters" ? (
     <div ref={chaptersRef} data-testid="studio-v2-chapters" data-flash={chaptersFlash || undefined}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setChaptersFlash(false); }}
@@ -334,9 +336,9 @@ function StudioV2({ lectureId }: { lectureId: number }) {
               <>
                 {/* one set of controls: the bar under the video (same play / pause / seek, same guard) */}
                 <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview} vstreamTicket={vstreamTicket} controls={false}
-                  overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
+                  overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} renewPhoto={renewPhoto(asked.id)} /> : null} />
                 {/* the selected question, previewed over the video at its time (editing only; nothing is asked or stored) */}
-                {card && <QuestionCard checkpoint={card} />}
+                {card && <QuestionCard checkpoint={card} renewPhoto={renewPhoto(card.id)} />}
               </>
             ) : (
               <div className="flex aspect-video items-center justify-center gap-2 rounded-2xl border border-dashed border-ui-line-strong bg-ui-card px-4 text-center text-[13px] text-ui-ink-muted">

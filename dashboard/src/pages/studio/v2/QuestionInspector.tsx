@@ -6,6 +6,7 @@ import { QuestionImageField } from "@/pages/questions/v2/QuestionImageField";
 import { imageBody, NO_IMAGE_CHANGE, type ImageChange } from "@/pages/questions/v2/imageChange";
 import { studioErrorMessage, type StudioCheckpoint, type StudioChoice } from "@/services/studioApi";
 import { t } from "@/i18n";
+import { QuestionPhoto } from "@/components/lib/QuestionPhoto";
 import { cn } from "@/lib/utils";
 import { fmtTime } from "../time";
 import { WriteAction } from "@/components/WriteAction";
@@ -17,7 +18,9 @@ import { WriteAction } from "@/components/WriteAction";
  * bank's own change permission) they are edited here through the bank's update, the call the question bank page
  * makes, and the server applies the bank's rules (ownership included); otherwise they are shown read-only.
  */
-export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = false, onEdit, onRemove, onJump, onQuestionSaved }: {
+export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = false, onEdit, onRemove, onJump, onQuestionSaved, renewPhoto }: {
+  /** for the photo in the read-only view */
+  renewPhoto?: () => Promise<string | null | undefined>;
   checkpoint: StudioCheckpoint;
   canEdit: boolean;
   canEditQuestion?: boolean;
@@ -66,6 +69,10 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
         <span className="text-[12.5px] font-semibold text-ui-ink-soft">{t("studio.v2.questionText")}</span>
         <p dir="auto" className="rounded-lg border border-ui-line-strong px-2.5 py-2 text-sm">{q.text}</p>
       </div>
+
+      {q.image_url && (
+        <QuestionPhoto key={q.id} src={q.image_url} alt={t("questionImage.alt")} className="max-h-40 w-full rounded-lg object-contain" renew={renewPhoto} />
+      )}
 
       {q.choices.length > 0 && (
         <div className="flex flex-col gap-2">

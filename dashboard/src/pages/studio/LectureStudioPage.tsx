@@ -63,7 +63,7 @@ function Studio({ lectureId }: { lectureId: number }) {
   const vstreamOn = useFeature("vstream_video");
   const questionsOn = useFeature("interactive_questions");
   const {
-    lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
+    lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint, refetchCheckpoints,
     time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview, vstreamTicket,
   } = useStudioSession(lectureId, chaptersOn, questionsOn);
 
@@ -103,7 +103,8 @@ function Studio({ lectureId }: { lectureId: number }) {
               {studentView && <p role="note" style={{ fontSize: 12, color: "var(--gold-500)", marginBottom: 10 }}>{t("studio.studentViewNote")}</p>}
               {lecture.preview ? (
                 <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview} vstreamTicket={vstreamTicket}
-                  overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
+                  overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)}
+                    renewPhoto={async () => (await refetchCheckpoints().unwrap()).find((c) => c.id === asked.id)?.question.image_url} /> : null} />
               ) : (
                 <div style={{ aspectRatio: "16 / 9", borderRadius: 12, border: "1px dashed var(--border-dim)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-500)", fontSize: 13, gap: 8, padding: "0 16px", textAlign: "center" }}>
                   {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t(lecture.video_source === "VSTREAM" ? "studio.vstream.noPreview" : vstreamOn ? "studio.vstream.noVideo" : "studio.noVideoYet")}
