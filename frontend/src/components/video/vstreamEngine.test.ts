@@ -24,6 +24,7 @@ describe('vstreamEngine', () => {
     vi.useFakeTimers()
     const { emit, frame, say, engine, host } = await start(async () => ticket('a'))
     expect(frame().src).toBe(`${ORIGIN}/player/v1?token=a`)
+    expect(frame().allow).toContain("picture-in-picture 'none'")
     frame().dispatchEvent(new Event('load')) // a frame the browser refused also fires this
     expect(emit).not.toHaveBeenCalled()
     emit.mockClear()
