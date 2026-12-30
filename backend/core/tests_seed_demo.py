@@ -295,6 +295,25 @@ class SeedDemoTests(TestCase):
         self.assertTrue(User.objects.filter(pk=self.real_student.pk).exists())
         self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
 
+    def test_the_video_that_is_not_on_its_lecture(self):
+        """The studio shows it, the button works without VStream, a rerun puts it back, and a removal is not blocked."""
+        from vstream import upload
+        from vstream.models import VStreamVideo
+        video = VStreamVideo.objects.get(attach_failures__gt=0)
+        self.assertEqual(upload.attach_state(video), 'failed')
+        with mock.patch('vstream.factory.get_client', side_effect=AssertionError('no VStream here')):
+            upload.reprocess(video, None)
+        lecture = Lecture.objects.get(pk=video.target_lecture_id)
+        self.assertEqual((lecture.video_source, lecture.vstream_video_id), ('VSTREAM', video.pk))
+        seed(stdout=StringIO())
+        lecture.refresh_from_db()
+        video.refresh_from_db()
+        self.assertEqual((lecture.video_source, upload.attach_state(video)), ('EXTERNAL', 'failed'))
+        upload.reprocess(video, None)
+        demo.Command.remove_vstream()
+        lecture.refresh_from_db()
+        self.assertEqual((lecture.video_source, lecture.vstream_video_id), ('NONE', None))
+
     def test_remove_clears_only_the_demo_vstream_library(self):
         from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
         demo_library, real_library = '00000000-0000-4000-8000-00000000de30', '11111111-1111-4111-8111-111111111111'

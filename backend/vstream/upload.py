@@ -5,6 +5,7 @@ setting that is OFF by default (the quota is not in the panel yet); one lecture 
 library, never chosen here. The library key stays on the server: nothing here returns it, and the ticket carries only
 the four fields the browser needs. No row is ever deleted (models.KeepForever): "delete" marks the row DELETED."""
 import datetime as dt
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ MAX_SIZE_BYTES = 4 * 1024 ** 3          # 4 GB (Supervisor answer); the browser 
 MAX_FILENAME = 255
 SESSION_LIFETIME = dt.timedelta(hours=24)   # how long we keep an UPLOADING row open (services.ABANDON_AFTER); VStream's own expiry is unknown
 STATUS_POLL_AFTER = dt.timedelta(seconds=30)
+ATTACH_LATE = dt.timedelta(minutes=2)       # a READY video not on its lecture this long after it was due: say so
 _SHA256 = re.compile(r'^[0-9a-fA-F]{64}$')
 _BAD_NAME = re.compile(r'[\x00-\x1f\x7f/\\]')
 
@@ -35,6 +37,28 @@ class UploadError(Exception):
     def __init__(self, code, detail, http=400, **extra):
         super().__init__(detail)
         self.code, self.detail, self.http, self.extra = code, detail, http, extra
+
+
+class LectureChanged(Exception):
+    """Staff changed or removed the lecture's video after this one became ready: a late try must not undo that by itself."""
+
+
+class LectureUnknown(Exception):
+    """What the lecture played when this video became ready was not recorded: a late try could undo a staff change."""
+
+
+def video_digest(lecture):
+    """What the lecture plays, as a digest to compare later: only the fields that choose the video, so a new title or
+    a finished transcode changes nothing."""
+    parts = (lecture.video_source, lecture.vstream_video_id or '', lecture.video_url or '',
+             (lecture.video_file.name if lecture.video_file else '') or '')
+    return hashlib.sha256('\n'.join(map(str, parts)).encode()).hexdigest()
+
+
+def digest_of(lecture_id):
+    from courses.models import Lecture
+    lecture = Lecture.objects.filter(pk=lecture_id).first() if lecture_id else None
+    return video_digest(lecture) if lecture else ''
 
 
 @dataclass
@@ -154,13 +178,26 @@ def latest_for(lecture):
     if v is None or v.status == DELETED:
         v = playing
     return v and {'uuid': v.uuid, 'status': v.status, 'progress': v.progress, 'failed_reason': v.failed_reason,
-                  'playing': playing.uuid if playing else None}
+                  'playing': playing.uuid if playing else None, 'attach': attach_state(v)}
 
 
-def attach_ready(video):
+def attach_state(video, *, now=None):
+    """None, or why a READY video is not on its lecture: 'retrying' (a try is queued and not overdue) or 'failed' (nothing
+    is promised: the tries are used up, overdue or were never made). Only meaningful for the lecture's latest upload."""
+    if video.status != READY or not video.target_lecture_id or video.attached_at is not None:
+        return None
+    late = (now or timezone.now()) - ATTACH_LATE
+    if video.attach_failures:
+        return 'retrying' if video.attach_retry_at and video.attach_retry_at > late else 'failed'
+    return 'failed' if video.ready_at and video.ready_at <= late else None
+
+
+def attach_ready(video, *, retry=False):
     """READY video -> its lecture takes it (source VSTREAM, length from the video), ONCE per upload: after that staff may
     have chosen another video, and a repeated event must not undo it. Only the
     lecture's latest upload counts: an older one stays out even after the newer one failed or was deleted. A missing lecture or a video that is not READY changes nothing.
+    `retry`: an automatic try some time after READY; it raises when the lecture's video is not (known to be) the one it
+    had then.
     The lecture's earlier upload/HLS is cleared like any source change (the Library form does the same)."""
     if video is None or video.status != READY or not video.target_lecture_id:
         return None
@@ -177,8 +214,12 @@ def attach_ready(video):
                 lecture.save(update_fields=['duration_seconds', 'duration', 'updated_at'])
             return lecture
         newer = VStreamVideo.objects.filter(target_lecture_id=lecture.pk, pk__gt=video.pk)   # deleted ones included
-        # claimed in the database: two deliveries at once attach it one time
-        if newer.exists() or not VStreamVideo.objects.filter(pk=video.pk, attached_at__isnull=True) \
+        if newer.exists():
+            return None
+        if retry and video.attached_at is None and video_digest(lecture) != video.attach_over:
+            raise LectureChanged() if video.attach_over else LectureUnknown()
+        # claimed in the database: two deliveries at once attach it one time, and never one removed meanwhile
+        if not VStreamVideo.objects.filter(pk=video.pk, status=READY, attached_at__isnull=True) \
                 .update(attached_at=timezone.now()):
             return None
         lecture.video_source = 'VSTREAM'
@@ -190,7 +231,10 @@ def attach_ready(video):
             lecture.duration_seconds = video.duration_seconds
             lecture.duration = minutes_for(video.duration_seconds)
         lecture.save()
-    clear_hls(lecture)
+    try:
+        clear_hls(lecture)
+    except Exception:   # noqa: BLE001 - the lecture has its new video already: only old files stay behind
+        logger.exception('vstream: old renditions of lecture %s were not removed', lecture.pk)
     log_event('vstream_attached', lecture=lecture.pk, video=video.pk)
     return lecture
 
@@ -223,7 +267,19 @@ def refresh(video, client=None, *, now=None, force=False):
 
 
 def reprocess(video, user, *, client=None, now=None):
-    """Ask VStream to reprocess a FAILED video. The row goes back to PROCESSING (authoritative, from the staff action)."""
+    """The studio's "try again". A FAILED video: ask VStream to reprocess it; the row goes back to PROCESSING
+    (authoritative, from the staff action). A READY one its lecture did not take: put it there now, VStream is not asked."""
+    if attach_state(video):
+        try:
+            taken = attach_ready(video)
+        except Exception:   # noqa: BLE001 - any cause: staff get a plain refusal, the log gets the cause
+            logger.exception('vstream: putting video %s on its lecture failed again (staff)', video.pk)
+            raise UploadError('attach_failed', 'الفيديو جاهز بس ماقدرناش نحطه على المحاضرة. كلّم الدعم الفني.', http=503) from None
+        if taken is None:
+            raise UploadError('not_failed', 'إعادة المعالجة متاحة للفيديو اللي فشلت معالجته بس.', http=409)
+        log_event('vstream_attach_retry', user=user, lecture=taken.pk, video=video.pk)
+        video.refresh_from_db()
+        return video
     if video.status != FAILED:
         raise UploadError('not_failed', 'إعادة المعالجة متاحة للفيديو اللي فشلت معالجته بس.', http=409)
     client = _client(client)

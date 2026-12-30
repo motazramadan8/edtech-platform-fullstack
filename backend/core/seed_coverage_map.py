@@ -17,6 +17,7 @@ Placeholders in `url`, filled from the demo data by seed_coverage:
   {assessment}  the course's final exam
   {speaking_course} {speaking_assessment} {speaking_question}   the AI speaking demo course, its exam and SPEAKING question
   {speaking_ran_out_student}   the demo student whose speaking answer ran out of minutes (teacher decides)
+  {vstream_lecture}   the lecture whose VStream video is ready but was not put on it
   {student}     the main demo student's user id;  {q} a word of that student's name (search)
 """
 from dataclasses import dataclass
@@ -255,6 +256,8 @@ PROBES: tuple[Probe, ...] = (
     # ── VStream (signed feature vstream_video; the screen arrives with PR-V4, the read endpoint is seeded now) ──
     Probe('staff /studio · VStream videos', 'vstream-videos', '/api/vstream/videos/', CONTENT, feature='vstream_video',
           fields=('results',)),
+    Probe('staff /studio/lectures/:id · video ready but not on the lecture', 'studio-lecture',
+          '/api/dashboard/studio/lectures/{vstream_lecture}/', CONTENT, feature='vstream_video', fields=('vstream.attach',)),
 )
 
 # GET routes that no page lists as a table, chart or card: identity, plumbing, single-object details, media, and
