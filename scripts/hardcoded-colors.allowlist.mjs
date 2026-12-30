@@ -112,4 +112,5 @@ export const ALLOWLIST = [
   { path: "dashboard/src/pages/studio/PreviewQuestion.tsx", max: { literal: 3 }, why: "checkpoint preview in both studio versions, drawn over the video player: translucent correct/pending/wrong tints" },
   { path: "dashboard/src/pages/studio/StudioPlayer.tsx", max: { literal: 5 }, why: "video player in both studio versions: neutral black frame, scrims over the video and a white progress track; not a brand colour" },
   { path: "dashboard/src/pages/studio/Timeline.tsx", max: { literal: 4 }, why: "current (v1) studio timeline, drawn when staff_ui_v2 is off: translucent chapter bands, playhead shadow and a fallback behind --navy-800" },
+  { path: "frontend/src/components/video/vstreamEngine.ts", max: { literal: 4 }, why: "black and white as contrast references: the brand colour is measured against VStream's dark bar and its white icons, nothing is painted with them" },
 ];
