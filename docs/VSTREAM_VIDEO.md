@@ -41,7 +41,8 @@ serialised; the client object hides them from `repr`.
    deleted). Basic DRM (`aes128_signed`) by default.
 2. With that key, read `GET /libraries/{lib}/signing-credentials` once: the webhook secret (the signing key id and
    secret in the same answer are optional).
-3. The owner sets the values on that client's server with one command, below (rotation yearly, by the owner).
+3. The values go onto that client's server: from the control panel, or typed by a person with one command, both below
+   (rotation yearly).
 4. The control plane signs `vstream_video` for that client.
 
 ### Setting the values on a server
@@ -96,6 +97,39 @@ library); the script keeps no copy of old secrets once the stack is healthy, so 
 
 The command needs a release in which the signing pair is optional (the one that ships this script), and
 `edtech-ops-setup.sh` of that release run once on the server to install it.
+
+### Setting the values from the panel
+
+The control panel can do the same without a person on the server: `ssh edtech-ops@<server> video-install set`, with the
+values as ONE line of compact JSON on stdin (at most 4096 bytes), the keys in this order and nothing else:
+
+```json
+{"schema":"edtech-video-install/1","request_id":"<uuid>","client":"<slug>","library":"<uuid>","replace_library":false,"site":"<host>[,<host>]","staff":"<host>[,<host>]","api_key":"...","webhook_secret":"...","signing_key_id":null,"signing_secret":null}
+```
+
+`video-install show` takes the first three keys only (at most 256 bytes) and changes nothing.
+
+It is the same script with the same guards, lock, way back and exit codes as above. What is different:
+
+- `client` must be this server's own slug; it is checked before `backend/.env.prod` is looked at (`wrong_client`, exit 2).
+- Both secrets always, 16 to 512 characters; the signing pair both or neither (`null`: what is set stays). Another library
+  needs `"replace_library":true`, and a new signing pair too when one is set: the old pair belongs to the old library.
+- Nothing like `--other-domain`, and a server without `PUBLIC_API_URL` is refused. That stays for a person at a terminal.
+- It waits 10 s for a running deploy, not two minutes.
+- After `updated` and `unchanged` a signed test event goes to `PUBLIC_API_URL` + `/api/vstream/webhook/`
+  (`manage.py vstream_webhook_check`, which leaves no row): `webhook_check` is `ok`, `failed`, or `not_run` (the feature is off,
+  or an image without the command). It proves the address and the secret in use, not that VStream sends to it. It never changes the exit code.
+
+The answer is one JSON line: `step`, `action`, `request_id`, `status`, `set` (the seven, true or false), `fingerprints`,
+`library`, `site`, `staff`, `ready`, `warning`, `restarted`, `webhook_check`, `reason`, `exit_code`: the values in force after the
+run, never a secret. `set`, `fingerprints` and `ready` are `null` when the request was refused before the env file was read. A
+fingerprint is the first 16 hex digits of HMAC-SHA256 with the library's uuid as the key over
+`edtech-video/1:<name>:<value>`, for `api_key`, `webhook_secret`, `signing_key_id` and `signing_secret`; `null` for a value that is not set or is shorter
+than 16 characters.
+
+What protects it: only the panel's key reaches the dispatcher, which knows exactly these two words; sudo runs only this
+file, pinned by its sha256, with exactly `show` or `set`; the values travel on stdin, never in a command, an environment or a
+log; hosts of another domain and another client's request are refused; and nobody can read a value back with it.
 
 ## Tables, webhook, reconcile (PR-V3)
 
