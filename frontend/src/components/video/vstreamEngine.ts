@@ -152,10 +152,17 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     if (duration) patch.duration = duration
     if (typeof d.muted === 'boolean') patch.muted = d.muted
     // Until something moves, their bar shows the length where the time belongs. A seek to 0 puts that right, but only
-    // once they have finished loading (they write the length again until then): when they have said nothing for a moment.
+    // once they have finished loading (they write the length again until then, and do not say when): after a quiet moment,
+    // and twice more while nothing moved.
     if (duration && !zeroed && !playing) {
       window.clearTimeout(zero)
-      zero = window.setTimeout(() => { zeroed = true; if (!playing && current === 0) send('seek', 0) }, SETTLED_MS)
+      const toZero = (left: number) => {
+        zeroed = true
+        if (playing || current !== 0) return
+        send('seek', 0)
+        if (left) zero = window.setTimeout(() => toZero(left - 1), 3 * SETTLED_MS)
+      }
+      zero = window.setTimeout(() => toZero(2), SETTLED_MS)
     }
     if (d.event === 'ready') { if (playing) send('play') }
     else if (d.event === 'play') { patch.playing = playing = true; watch() }
