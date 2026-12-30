@@ -146,7 +146,7 @@ describe("studio preview of a VStream lecture", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("renews the address in place, from the same second, and the watchdog stays quiet once the player speaks", async () => {
+  it("renews the address without touching the player, takes it away when the access ended, and the watchdog stays quiet once the player speaks", async () => {
     vi.useFakeTimers();
     try {
       const ticket = vi.fn().mockImplementation(async () => ({ status: "READY", embed_url: "https://player.example.test/player/v1",
@@ -162,10 +162,13 @@ describe("studio preview of a VStream lecture", () => {
       await act(() => vi.advanceTimersByTimeAsync(480_000));
       expect(ticket).toHaveBeenCalledTimes(2);
       expect(document.querySelector("iframe")).toBe(frame);
-      expect(frame.src).toContain("t=42");
-      say("ready", 42);
+      expect(frame.src).toBe("https://player.example.test/player/v1");   // a new load would stop the picture
       await act(() => vi.advanceTimersByTimeAsync(30_000));
       expect(screen.queryByRole("alert")).toBeNull();
+      ticket.mockRejectedValue({ status: 403, data: {} });
+      await act(() => vi.advanceTimersByTimeAsync(480_000));
+      expect(document.querySelector("iframe")).toBeNull();
+      expect(screen.getByRole("alert")).toBeTruthy();
     } finally { vi.useRealTimers(); }
   });
 
