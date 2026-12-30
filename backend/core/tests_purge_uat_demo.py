@@ -476,3 +476,32 @@ class PurgeTests(TestCase):
             self.assertTrue(storage.exists(name), 'a rolled-back run deletes no file')
             self.assertEqual(run('--apply')[0]['status'], 'applied')
             self.assertFalse(storage.exists(name))
+
+    def test_a_file_shared_with_a_real_copy_stays_and_an_unshared_one_goes(self):
+        from courses.models import Document
+        from courses.tree import duplicate_entity
+        for remove in (lambda: run('--apply'), lambda: call_command('seed_demo', '--remove', stdout=StringIO())):
+            with tempfile.TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media, DEBUG=True):
+                shared, alone = (track(Document.objects.create(title=t, file=ContentFile(b'x', f'{t}.pdf'))) for t in 'ab')
+                copy = duplicate_entity('document', shared.pk, user=self.owner)   # staff's own copy: a real row
+                self.assertEqual(copy.file.name, shared.file.name)
+                storage = shared.file.storage
+                remove()
+                self.assertFalse(Document.objects.filter(pk__in=(shared.pk, alone.pk)).exists())
+                self.assertTrue(storage.exists(copy.file.name), 'the real copy keeps its file')
+                self.assertFalse(storage.exists(alone.file.name))
+
+    def test_a_demo_question_in_a_real_exam_or_lecture_stays_and_the_others_go(self):
+        from courses.models import AssessmentQuestion, Question, QuestionTopic
+        from interactive.models import LectureCheckpoint
+        topic = track(QuestionTopic.objects.create(name='demo topic'))
+        in_exam, in_lecture, unused = (track(Question.objects.create(text=t, topic=topic)) for t in 'abc')
+        exam = Factory.assessment()
+        AssessmentQuestion.objects.create(assessment=exam, question=in_exam, order=99, marks=1)
+        LectureCheckpoint.objects.create(lecture=Factory.lecture(), question=in_lecture, at_seconds=5)
+        result, code, _ = run('--apply')
+        self.assertEqual((result['status'], code, result['counts']['courses.question']), ('applied', 0, 1))
+        self.assertFalse(Question.objects.filter(pk=unused.pk).exists())
+        self.assertEqual({q.topic_id for q in Question.objects.filter(pk__in=(in_exam.pk, in_lecture.pk))}, {topic.pk})
+        self.assertTrue(exam.assessment_questions.filter(question=in_exam).exists())
+        self.assertFalse(Course.objects.filter(pk=self.course.pk).exists())

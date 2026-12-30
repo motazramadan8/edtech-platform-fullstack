@@ -88,7 +88,7 @@ def transcode_lecture_hls(self, lecture_id):
             return
         Lecture.objects.filter(pk=lecture_id).update(
             hls_status='READY', hls_dir=new_dir, hls_key=key_hex, hls_renditions=heights)
-        hls.delete_dir(current['hls_dir'])
+        hls.delete_unused_dir(current['hls_dir'])
     except Exception as exc:  # pragma: no cover - depends on ffmpeg/storage
         logger.warning('HLS transcoding failed for lecture %s: %s', lecture_id, exc)
         Lecture.objects.filter(pk=lecture_id).update(hls_status='FAILED')
@@ -114,4 +114,4 @@ def clear_hls(lecture):
         old = lecture.hls_dir
         type(lecture).objects.filter(pk=lecture.pk).update(hls_status='NONE', hls_dir='', hls_key='',
                                                              hls_renditions=[])
-        hls.delete_dir(old)
+        hls.delete_unused_dir(old)

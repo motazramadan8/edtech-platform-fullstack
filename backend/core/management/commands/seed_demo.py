@@ -53,6 +53,7 @@ from django.utils import timezone
 
 from core.dev_seed import refuse_in_production
 from core.models import DemoRecord
+from core.stored_files import delete_unused
 
 User = get_user_model()
 YOUTUBE_IDS = ['jNQXAC9IVRw', 'dQw4w9WgXcQ']  # placeholders — replace with your own lecture videos
@@ -447,8 +448,12 @@ class Command(BaseCommand):
             for model in (Assessment, Lecture, Document, CourseModule, Question, QuestionTopic, Course, SpeakingSettings):
                 try:
                     model.objects.filter(pk__in=ids[model]).delete()
-                except ProtectedError as exc:
-                    blocked.append(f'{model.__name__}: {exc.args[0]}')
+                except ProtectedError:   # one row in use must not keep all the others: row by row, only it stays
+                    for row in model.objects.filter(pk__in=ids[model]):
+                        try:
+                            row.delete()
+                        except ProtectedError as exc:
+                            blocked.append(f'{model.__name__} {row.pk}: {exc.args[0]}')
             # the registry forgets only rows that are gone; kept rows stay demo rows (a later --remove retries)
             for ct_id in set(DemoRecord.objects.values_list('content_type_id', flat=True)):
                 model = ContentType.objects.get_for_id(ct_id).model_class()
@@ -474,7 +479,8 @@ class Command(BaseCommand):
         progress, an exam start or attempt, a speaking recording, an in-video answer or a cart item on, or has ordered
         (any order status: a pending order could not be approved without its course, a paid or cancelled one is sales
         history), with everything placed in it and the questions it uses; and any
-        demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds."""
+        demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds; and any
+        demo question that a real exam or a real lecture asks."""
         from courses.models import (
             Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule,
             Document, Lecture, LectureProgress, Question, QuestionTopic,
@@ -503,6 +509,11 @@ class Command(BaseCommand):
                               .values_list('question_id', flat=True))
         kept[Question] |= set(LectureCheckpoint.objects.filter(lecture_id__in=kept[Lecture])
                               .values_list('question_id', flat=True))
+        # a demo question that staff put in a real exam or a real lecture stays, and only it
+        kept[Question] |= set(AssessmentQuestion.objects.filter(question_id__in=ids[Question])
+                              .exclude(assessment_id__in=ids[Assessment]).values_list('question_id', flat=True))
+        kept[Question] |= set(LectureCheckpoint.objects.filter(question_id__in=ids[Question])
+                              .exclude(lecture_id__in=ids[Lecture]).values_list('question_id', flat=True))
         kept[QuestionTopic] |= set(Question.objects.filter(pk__in=kept[Question], topic__isnull=False)
                                    .values_list('topic_id', flat=True))
         return kept
@@ -520,11 +531,7 @@ class Command(BaseCommand):
 
     @staticmethod
     def _delete_files(files):
-        for f in files:
-            try:
-                f.storage.delete(f.name)
-            except Exception:  # noqa: BLE001 - best effort file cleanup
-                pass
+        delete_unused((f.storage, f.name) for f in files)
 
     # ── passwords (never printed) ────────────────────────────────────────────
     @staticmethod

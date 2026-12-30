@@ -49,6 +49,7 @@ from django.db.models.signals import pre_delete
 
 from core.management.commands.seed_demo import Command as SeedDemoCommand
 from core.models import DemoRecord
+from core.stored_files import delete_unused
 from courses.models import Course
 
 User = get_user_model()
@@ -177,11 +178,7 @@ class Command(BaseCommand):
             self.stderr.write(f'purge_uat_demo failed: {type(exc).__name__}')
             result.update(status='failed', reason='apply_failed' if apply else 'plan_failed', exit_code=1)
         else:
-            for storage, name in files:   # after the commit only
-                try:
-                    storage.delete(name)
-                except Exception:  # noqa: BLE001 - best effort, as seed_demo --remove
-                    pass
+            delete_unused(files)   # after the commit only; a file a real copy still points at stays
         self.emit(result, json, details)
         if result['exit_code']:
             raise CommandError(f"{result['status']}: {result['reason']}", returncode=result['exit_code'])
