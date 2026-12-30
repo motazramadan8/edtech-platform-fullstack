@@ -315,6 +315,9 @@ export function ProtectedPlayer({ video: latest, watermark, interactive, raisedW
           onClick={togglePlay}
         />
       )}
+      {ownControls && !barCovered && bar.edge && (
+        <div data-testid="bar-edge" className="absolute inset-0 z-[5] [clip-path:polygon(0_calc(100%_-_64px),calc(100%_-_360px)_calc(100%_-_64px),calc(100%_-_360px)_calc(100%_-_340px),100%_calc(100%_-_340px),100%_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_104px),0_calc(100%_-_104px))]" onMouseMove={bar.edge.onMouseMove} onClick={togglePlay} />
+      )}
       {ownControls && !barCovered && (
         <div className="@container pointer-events-none absolute inset-0 z-[5]">
           <div data-testid="fill-cover" className={`pointer-events-auto absolute bottom-3 right-[68px] hidden h-[34px] w-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_75%,transparent)] @min-[621px]:block @min-[861px]:hidden ${bar.shown ? '' : 'opacity-0'}`} />
@@ -324,6 +327,7 @@ export function ProtectedPlayer({ video: latest, watermark, interactive, raisedW
         <div className="@container pointer-events-none absolute inset-0 z-[45]">
           <button
             type="button"
+            {...bar.button}
             onClick={() => void toggleFullscreen()}
             aria-label={isFull ? t('player.exitFullscreen') : t('player.fullscreen')}
             title={isFull ? t('player.exitFullscreen') : t('player.fullscreen')}
@@ -332,9 +336,13 @@ export function ProtectedPlayer({ video: latest, watermark, interactive, raisedW
           >
             {showExit
               ? <Minimize className="h-5 w-5" />
-              : <span className={`grid h-6 w-6 place-items-center rounded bg-black/80 opacity-0 transition-opacity duration-300 group-hover/full:opacity-100 group-focus-visible/full:opacity-100 @min-[381px]:h-7 @min-[381px]:w-7 @min-[861px]:rounded-full @min-[861px]:bg-transparent @min-[861px]:backdrop-blur-md @min-[1280px]:h-8 @min-[1280px]:w-8 ${bar.shown ? '@min-[861px]:opacity-100' : ''}`}>
-                  {isFull ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-                </span>}
+              : <>
+                  {/* hides their button; without an edge, so that ours stands on the bar as the settings do */}
+                  <span aria-hidden="true" className={`pointer-events-none absolute -inset-x-[3px] top-[5px] hidden h-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_55%,transparent)] @min-[861px]:block ${bar.shown ? '' : 'opacity-0'}`} />
+                  <span data-testid="full-icon" className={`relative grid h-6 w-6 place-items-center rounded opacity-0 transition-opacity duration-300 group-hover/full:bg-[var(--ui-primary-ink,var(--brand-primary))] group-hover/full:opacity-100 group-focus-visible/full:bg-[var(--ui-primary-ink,var(--brand-primary))] group-focus-visible/full:opacity-100 @min-[381px]:h-7 @min-[381px]:w-7 @min-[1280px]:h-8 @min-[1280px]:w-8 ${bar.shown ? '@min-[861px]:opacity-100' : ''}`}>
+                    {isFull ? <Minimize2 className="h-4 w-4" strokeWidth={2.75} /> : <Maximize2 className="h-4 w-4" strokeWidth={2.75} />}
+                  </span>
+                </>}
           </button>
         </div>
       )}

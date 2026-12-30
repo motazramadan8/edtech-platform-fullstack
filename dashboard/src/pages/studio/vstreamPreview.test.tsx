@@ -39,7 +39,7 @@ describe("studio preview of a VStream lecture", () => {
     expect(over).toHaveLength(2);
     over.forEach((layer) => expect(layer.className).toContain("pointer-events-none"));
     expect([...document.querySelectorAll(".pointer-events-auto")]).toEqual([screen.getByTestId("fill-cover"), screen.getByRole("button")]);
-    expect(screen.getByRole("button").querySelector("span")!.className).toContain("opacity-0");   // what is seen is theirs
+    expect(screen.getByTestId("full-icon").className).toContain("opacity-0");   // what is seen is theirs
   });
 
   it("while the mouse rests on a playing video, what is ours in their bar goes with it, and is back at a move", async () => {
@@ -85,7 +85,7 @@ describe("studio preview of a VStream lecture", () => {
     fireEvent.click(screen.getByRole("button", { name: t("studio.fullscreen") }));   // jsdom, like an iPhone, has no full screen
     expect(box.style.position).toBe("fixed");
     const exit = () => screen.getByRole("button", { name: t("studio.exitFullscreen") });
-    expect(exit().querySelector("span")!.className).toContain("opacity-0");
+    expect(screen.getByTestId("full-icon").className).toContain("opacity-0");
     rerender(<StudioPlayer {...props} overlay={<p>question</p>} />);
     expect(box.contains(screen.getByText("question"))).toBe(true);
     expect(exit().querySelector("span")).toBeNull();   // their bar is covered: ours is seen

@@ -261,6 +261,10 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
           onMouseOver={bar.watch.onMouseOver} onMouseMove={bar.watch.onMouseMove}
           onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
       )}
+      {kind === "vstream" && !barCovered && bar.edge && (
+        <div data-testid="bar-edge" className="absolute inset-0 z-[1] [clip-path:polygon(0_calc(100%_-_64px),calc(100%_-_360px)_calc(100%_-_64px),calc(100%_-_360px)_calc(100%_-_340px),100%_calc(100%_-_340px),100%_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_380px),calc(100%_-_400px)_calc(100%_-_104px),0_calc(100%_-_104px))]"
+          onMouseMove={bar.edge.onMouseMove} onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
+      )}
       {kind === "vstream" && !barCovered && (
         <div className="@container pointer-events-none absolute inset-0 z-[1]">
           <div data-testid="fill-cover" className={`pointer-events-auto absolute bottom-3 right-[68px] hidden h-[34px] w-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_75%,transparent)] @min-[621px]:block @min-[861px]:hidden ${bar.shown ? "" : "opacity-0"}`} />
@@ -268,15 +272,19 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
       )}
       {kind === "vstream" && (full !== "no" || !barCovered) && (
         <div className="@container pointer-events-none absolute inset-0 z-[4]">
-          <button type="button" onClick={toggleFull} title={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
+          <button type="button" {...bar.button} onClick={toggleFull} title={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
             aria-label={full === "no" ? t("studio.fullscreen") : t("studio.exitFullscreen")}
             className={`group/full pointer-events-auto absolute grid h-11 cursor-pointer place-items-center text-white focus-visible:outline-2 focus-visible:outline-white ${
               showExit ? "right-2 top-2 w-11 rounded-full bg-black/85 hover:bg-black" : "bottom-[3px] right-2 w-6 before:absolute before:-right-2 before:inset-y-0 before:left-0 @min-[381px]:bottom-[7px] @min-[381px]:right-3 @min-[381px]:w-7 @min-[381px]:before:-right-3 @min-[861px]:right-10 @min-[861px]:before:right-0 @min-[1280px]:bottom-2.5 @min-[1280px]:right-[46px] @min-[1280px]:w-8"}`}>
             {showExit
               ? <Minimize size={20} />
-              : <span className={`grid h-6 w-6 place-items-center rounded bg-black/80 opacity-0 transition-opacity duration-300 group-hover/full:opacity-100 group-focus-visible/full:opacity-100 @min-[381px]:h-7 @min-[381px]:w-7 @min-[861px]:rounded-full @min-[861px]:bg-transparent @min-[861px]:backdrop-blur-md @min-[1280px]:h-8 @min-[1280px]:w-8 ${bar.shown ? "@min-[861px]:opacity-100" : ""}`}>
-                  {full === "no" ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
-                </span>}
+              : <>
+                  {/* hides their button; without an edge, so that ours stands on the bar as the settings do */}
+                  <span aria-hidden="true" className={`pointer-events-none absolute -inset-x-[3px] top-[5px] hidden h-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_55%,transparent)] @min-[861px]:block ${bar.shown ? "" : "opacity-0"}`} />
+                  <span data-testid="full-icon" className={`relative grid h-6 w-6 place-items-center rounded opacity-0 transition-opacity duration-300 group-hover/full:bg-[var(--ui-primary-ink,var(--brand-primary))] group-hover/full:opacity-100 group-focus-visible/full:bg-[var(--ui-primary-ink,var(--brand-primary))] group-focus-visible/full:opacity-100 @min-[381px]:h-7 @min-[381px]:w-7 @min-[1280px]:h-8 @min-[1280px]:w-8 ${bar.shown ? "@min-[861px]:opacity-100" : ""}`}>
+                    {full === "no" ? <Maximize2 size={16} strokeWidth={2.75} /> : <Minimize2 size={16} strokeWidth={2.75} />}
+                  </span>
+                </>}
           </button>
         </div>
       )}

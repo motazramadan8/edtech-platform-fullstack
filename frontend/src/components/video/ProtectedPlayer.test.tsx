@@ -62,7 +62,7 @@ describe('ProtectedPlayer: VStream', () => {
 
   it('shows one bar, theirs: our full screen lies unseen over theirs, and is seen where their bar is not', async () => {
     const { container, getByLabelText, getByTestId, rerender } = await ready()
-    const seen = (name: string) => !getByLabelText(name).querySelector('span')?.className.includes('opacity-0')
+    const seen = (name: string) => !getByLabelText(name).querySelector('[data-testid="full-icon"]')?.className.includes('opacity-0')
     expect(seen('player.fullscreen')).toBe(false)
     expect(getByTestId('fill-cover')).toBeTruthy()
     fireEvent.click(getByLabelText('player.fullscreen'))
