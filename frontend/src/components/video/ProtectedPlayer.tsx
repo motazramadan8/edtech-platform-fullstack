@@ -72,12 +72,29 @@ function engineKind(video: LectureVideo): Kind | null {
  * child, with its z-index raised above the controls bar and the error overlay; the wrapper isolates its own
  * stacking so the raised layer never rises over the page around the player. Without it, nothing changes.
  */
-export function ProtectedPlayer({ video: latest, watermark, interactive, raisedWatermark = false }: {
+export function ProtectedPlayer({ video: latest, ...props }: ProtectedPlayerProps) {
+  const renews = useContext(PlaybackRenewalContext) !== null
+  // Asking for the lecture again (a language switch) brings a new address of the same upload: the running one stays, and
+  // the renewal replaces it in time. Another version is another video (the teacher replaced it): that one is loaded.
+  const [held, setHeld] = useState(latest)
+  const same = renews && latest.source === 'UPLOAD' && held.source === 'UPLOAD'
+    && !latest.hls === !held.hls && !latest.url === !held.url
+    && (!latest.version || !held.version || latest.version === held.version) // a server before v1.4.3 sends none
+  if (!same && held !== latest) setHeld(latest)
+  const video = same ? held : latest
+  // Another video gets another player: a <video> that is given a new source reports no pause, so a player that was
+  // playing would show it for good and take no click.
+  return <Player key={[video.source, video.external_id, video.hls, video.url].join('|')} video={video} {...props} />
+}
+
+interface ProtectedPlayerProps {
   video: LectureVideo
   watermark: string
   interactive?: PlayerInteractive
   raisedWatermark?: boolean
-}) {
+}
+
+function Player({ video, watermark, interactive, raisedWatermark = false }: ProtectedPlayerProps) {
   const { t } = useTranslation()
   // read when the frame is made, and set again below: a language switch must never start a player anew
   const frameTitle = t('player.frameTitle')
@@ -95,14 +112,6 @@ export function ProtectedPlayer({ video: latest, watermark, interactive, raisedW
   const hideTimer = useRef<number | undefined>(undefined)
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
-  // Asking for the lecture again (a language switch) brings a new address of the same upload: the running one stays, and
-  // the renewal replaces it in time. Another version is another video (the teacher replaced it): that one is loaded.
-  const [held, setHeld] = useState(latest)
-  const same = fetchFresh !== null && latest.source === 'UPLOAD' && held.source === 'UPLOAD'
-    && !latest.hls === !held.hls && !latest.url === !held.url
-    && (!latest.version || !held.version || latest.version === held.version) // a server before v1.4.3 sends none
-  if (!same && held !== latest) setHeld(latest)
-  const video = same ? held : latest
   const kind = engineKind(video)
   const fetchTicket = useContext(VStreamTicketContext)
   // an external HLS playlist (a provider's stream) plays through hls.js. Renewal is wired for the day the server
@@ -117,7 +126,7 @@ export function ProtectedPlayer({ video: latest, watermark, interactive, raisedW
   const resumingRef = useWatchProgress(state, currentEngine, interactive?.guard)
   useVideoTracking(state, resumingRef) // play / pause / seek / complete → behaviour tracker, for every engine
 
-  // (state starts fresh per video: the page keys this component by lecture id)
+  // (state starts fresh per video: ProtectedPlayer keys this component by what it plays, the page keys that by lecture)
   useEffect(() => {
     let engine: Engine | null = null
     let stopRenewal = () => {}

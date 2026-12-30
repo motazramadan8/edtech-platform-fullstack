@@ -148,19 +148,47 @@ describe('ProtectedPlayer: a language switch', () => {
     expect(load.mock.calls.length).toBeGreaterThan(before)
   })
 
-  it('a new signature leaves the running upload alone; a video the teacher replaced is loaded', () => {
-    const load = vi.spyOn(HTMLMediaElement.prototype, 'load')
-    const view = (url: string, version?: string) => (
+  describe('an upload whose lecture is fetched again while it plays', () => {
+    const view = (over: object) => (
       <PlaybackRenewalContext.Provider value={renewal}>
-        <ProtectedPlayer video={{ ...video, source: 'UPLOAD', hls: null, url, version }} watermark="x" />
+        <ProtectedPlayer video={{ ...video, source: 'UPLOAD', hls: null, url: '/a.mp4?sig=1', version: 'one', ...over }} watermark="x" />
       </PlaybackRenewalContext.Provider>)
-    const { rerender } = render(view('/a.mp4?sig=1', 'one'))
-    const before = load.mock.calls.length
-    rerender(view('/a.mp4?sig=2', 'one'))
-    rerender(view('/a.mp4?sig=3'))                    // a server that sends no version
-    expect(load).toHaveBeenCalledTimes(before)
-    rerender(view('/b.mp4?sig=4', 'two'))
-    expect(load.mock.calls.length).toBeGreaterThan(before)
+    const element = (c: HTMLElement) => c.querySelector('video')!
+    const shown = (c: HTMLElement) => [...c.querySelectorAll('[aria-label="player.pause"], [aria-label="player.play"]')].map((b) => b.getAttribute('aria-label'))
+    function playing() {
+      const view1 = render(view({}))
+      fireEvent.play(element(view1.container))
+      expect(shown(view1.container)).toContain('player.pause')
+      return view1
+    }
+
+    it('goes on with a new signature, also from a server that sends no version', () => {
+      const load = vi.spyOn(HTMLMediaElement.prototype, 'load')
+      const { container, rerender } = playing()
+      const before = element(container)
+      const loads = load.mock.calls.length
+      rerender(view({ url: '/a.mp4?sig=2' }))
+      rerender(view({ url: '/a.mp4?sig=3', version: undefined }))
+      expect(element(container)).toBe(before)
+      expect(load).toHaveBeenCalledTimes(loads)
+      expect(shown(container)).toContain('player.pause')
+    })
+
+    it.each([
+      ['the teacher replaced it', { url: '/b.mp4?sig=4', version: 'two' }],
+      ['its stream became ready', { url: null, hls: '/a/master.m3u8', version: 'three' }],
+    ])('gets a fresh player that can be played, and the old one is heard no more: %s', (_, over) => {
+      const { container, rerender } = playing()
+      const old = element(container)
+      rerender(view(over))
+      expect(element(container)).not.toBe(old)
+      expect(shown(container)).not.toContain('player.pause')
+      expect(shown(container)).toContain('player.play')
+      fireEvent.play(old)
+      expect(shown(container)).not.toContain('player.pause')
+      fireEvent.play(element(container))
+      expect(shown(container)).toContain('player.pause')
+    })
   })
 
   it('keeps the VStream frame and names it in the new language', async () => {
