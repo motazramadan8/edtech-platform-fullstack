@@ -8,6 +8,7 @@ import { useMeQuery } from '@/services/authApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'
 import { PlaybackRenewal } from '@/components/video/PlaybackRenewal'
+import { useEarlyTicket } from '@/components/video/earlyTicket'
 import { watermarkText } from '@/lib/watermark'
 import { useFeature } from '@/lib/features'
 import { InteractiveLecturePlayer } from '@/components/interactive/InteractiveLecturePlayer'
@@ -27,6 +28,7 @@ function LecturePageV1() {
 
   const { data: course } = useGetCourseQuery(cId)
   const { data: lecture, isLoading, isError, error } = useGetLectureQuery({ courseId: cId, lectureId: lId })
+  const earlyTicket = useEarlyTicket(cId, lId)
   const lockedBy = lockedByOf(error)
   const { data: me } = useMeQuery()
   const chaptersOn = useFeature('lecture_chapters')
@@ -69,7 +71,7 @@ function LecturePageV1() {
 
       {lecture && (
         <div className="space-y-6">
-          <PlaybackRenewal courseId={cId} lectureId={lecture.id}>
+          <PlaybackRenewal courseId={cId} lectureId={lecture.id} early={earlyTicket}>
             {chaptersOn || questionsOn ? (
               <InteractiveLecturePlayer
                 key={lecture.id}

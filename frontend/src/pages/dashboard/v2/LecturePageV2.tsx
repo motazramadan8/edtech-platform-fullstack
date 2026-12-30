@@ -27,6 +27,7 @@ import { lectureCounts, leafPath, leaves, nextAfter, unitOf, type Leaf } from '.
 import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'
 import { WatchProgressProvider } from '@/components/video/WatchProgressProvider'
 import { PlaybackRenewal } from '@/components/video/PlaybackRenewal'
+import { useEarlyTicket } from '@/components/video/earlyTicket'
 import { watermarkText } from '@/lib/watermark'
 import { formatClock } from '@/lib/format'
 import { useFeature } from '@/lib/features'
@@ -44,6 +45,7 @@ export default function LecturePageV2() {
 
   const { data: course } = useGetCourseQuery(cId)
   const { data: lecture, isLoading, isError, error } = useGetLectureQuery({ courseId: cId, lectureId: lId })
+  const earlyTicket = useEarlyTicket(cId, lId)
   const lockedBy = lockedByOf(error)
   const refused = !!lockedBy || accessExpiredOf(error)
   const { data: me } = useMeQuery()
@@ -115,7 +117,7 @@ export default function LecturePageV2() {
           <div className="flex flex-wrap items-start gap-6">
             <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
               <WatchProgressProvider courseId={cId} lectureId={lecture.id} progress={lecture.progress}>
-              <PlaybackRenewal courseId={cId} lectureId={lecture.id}>
+              <PlaybackRenewal courseId={cId} lectureId={lecture.id} early={earlyTicket}>
                 {chaptersOn || questionsOn ? (
                   <InteractiveLecturePlayer
                     key={lecture.id}
