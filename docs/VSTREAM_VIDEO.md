@@ -243,9 +243,10 @@ message, and none in 20 s is an error.
 
 **Library settings each client's library needs** (`PUT /libraries/<uuid>`, `player_settings_source: "custom"` with the
 whole `player_settings`; the address cannot switch them):
-- `features` off: `screenshot`, `screenshotEditor`, `pip`, `airplay`, `download` (they give away the picture or show it
-  without the watermark), `featuresModal` (the "shortcuts and player features" button and its panel) and `fullscreen`
-  (also out of `controls`). `shortcuts`, the keys themselves, stays on.
+- `features` off, all nine: `screenshot`, `screenshotEditor`, `pip`, `airplay`, `download` (they give away the picture or
+  show it without the watermark), `featuresModal` (the "shortcuts and player features" button and its panel), `notes`
+  and `repeat` (off, they leave the settings menu; on, their panels would lie under our strip around the bar and lose
+  clicks), and `fullscreen` (also out of `controls`). `shortcuts`, the keys for play, seek and sound, stays on.
 - `fullscreen` stays off: on, F and a double click open their own full screen (seen on 30 Dec 2026; in Chrome it stays
   inside the frame, on an iPhone it could be Apple's player, without the watermark). Off, they do nothing.
 
