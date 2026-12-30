@@ -10,6 +10,8 @@ import type { VStreamTicket } from "@/services/studioApi";
 const RENEW_AT = 0.8;
 const MIN_RENEW_MS = 30_000;
 const RETRY_MS = 60_000;   // a renewal that failed is asked for again, while the present address still holds
+const BACKOFF_MS = [2_000, 6_000];   // no address: asked for again after these, then it says so
+const MAX_WAIT_MS = 60_000;
 const SILENT_MS = 20_000;   // no message from the player for this long after an address: it did not start
 
 /** The page's own theme scope: the OUTERMOST `.staff-v2`. The video stage inside it is always dark, and would give the
@@ -36,6 +38,16 @@ function brandColor(el: Element): string | null {
   return /^#[0-9a-f]{6}$/i.test(value) ? onDarkBar(value).slice(1) : null;
 }
 
+/** What a refused request says: whether asking again can help, and after how long at least (as the student player). */
+function refusal(error: unknown): { final: boolean; wait: number } {
+  const { status, data } = (error ?? {}) as { status?: unknown; data?: { retry_after?: unknown } };
+  const after = Number(data?.retry_after);
+  return {
+    final: typeof status === "number" && status >= 400 && status < 500 && status !== 429,
+    wait: Number.isFinite(after) && after > 0 ? after * 1000 : 0,
+  };
+}
+
 export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: () => Promise<VStreamTicket>,
   report: (time: { current: number; duration: number; playing: boolean }) => void, fail: () => void) {
   const scope = pageScope(host);
@@ -46,6 +58,8 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   let watchdog: number | undefined;
   let color: string | null = null;
   let expires = 0;
+  let tries = 0;
+  let wanted = false;   // told to play while the player was being loaded again: it could not hear it
 
   const send = (command: "play" | "pause" | "seek", time?: number) =>
     frame?.contentWindow?.postMessage({ source: "vstream-host", command, ...(time === undefined ? {} : { time }) }, origin);
@@ -59,6 +73,7 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       const ticket = await fetchTicket();
       if (destroyed) return;
       if (ticket.status !== "READY" || !ticket.embed_url) { if (quiet) retryQuietly(); else fail(); return; }
+      tries = 0;
       const url = new URL(ticket.embed_url);
       color = brandColor(scope);
       if (color) url.searchParams.set("color", color);
@@ -78,17 +93,22 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       expires = Date.parse(ticket.token_expires_at ?? "") || 0;
       const left = expires - Date.now();
       if (left > 0) timer = window.setTimeout(() => void load(true), Math.max(MIN_RENEW_MS, left * RENEW_AT));
-    } catch {
+    } catch (error) {
       if (destroyed) return;
-      if (quiet) retryQuietly();
-      else fail();
+      const { final, wait } = refusal(error);
+      if (quiet) retryQuietly(wait);
+      else if (!final && tries < BACKOFF_MS.length && wait <= MAX_WAIT_MS) {
+        timer = window.setTimeout(() => void load(), Math.max(BACKOFF_MS[tries], wait));
+        tries += 1;
+      } else { tries = 0; fail(); }
     } finally {
       loading = false;
     }
   }
 
-  function retryQuietly() {
-    if (Date.now() + RETRY_MS < expires) timer = window.setTimeout(() => void load(true), RETRY_MS);
+  function retryQuietly(wait = 0) {
+    const after = Math.max(RETRY_MS, wait);
+    if (Date.now() + after < expires) timer = window.setTimeout(() => void load(true), after);
   }
 
   function onMessage(e: MessageEvent) {
@@ -101,8 +121,8 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     // a reloaded player reports 0 until it has moved to `t`: that is not where the preview stands
     if (time !== undefined && !(d.event === "ready" && time < current)) current = time;
     duration = num(d.duration) ?? duration;
-    if (d.event === "ready") { if (playing) send("play"); }
-    else if (d.event === "play") playing = true;
+    if (d.event === "ready") { if (playing || wanted) send("play"); }
+    else if (d.event === "play") { playing = true; wanted = false; }
     else if (d.event === "pause" || d.event === "ended") playing = false;
     else if (d.event === "error") fail();
     report({ current, duration, playing });
@@ -119,8 +139,8 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   void load();
 
   return {
-    play: () => send("play"),
-    pause: () => send("pause"),
+    play: () => { wanted = true; send("play"); },
+    pause: () => { wanted = false; send("pause"); },
     seek: (s: number) => { current = Math.max(0, s); send("seek", current); report({ current, duration, playing }); },
     destroy: () => { destroyed = true; theme.disconnect(); window.clearTimeout(timer); window.clearTimeout(watchdog); window.removeEventListener("message", onMessage); frame?.remove(); },
   };

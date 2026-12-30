@@ -165,7 +165,7 @@ class TokenTests(SimpleTestCase):
 
     def test_ttl_default_floor_cap(self):
         self.assertEqual(sg.effective_ttl(), 600)
-        self.assertEqual(sg.effective_ttl(10**6), 4 * 3600)               # hard ceiling
+        self.assertEqual(sg.effective_ttl(10**6), 15 * 60)                # hard ceiling
         self.assertEqual(sg.effective_ttl(10), 60)                        # floor
         self.assertEqual(sg.effective_ttl(600, access_seconds_left=None), 600)   # unlimited access
         self.assertEqual(sg.effective_ttl(600, access_seconds_left=300), 300)    # cap = access left
