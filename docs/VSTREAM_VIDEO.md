@@ -258,6 +258,8 @@ blurred spot covers it. Their frame never says whether its bar is shown:
 `useVstreamBar` follows the mouse instead. A mouse that stays on the bar or in its menu for more than 2 s cannot be told
 from one at rest: ours then fades and theirs is seen in its place, and the press still opens our full screen. On a touch
 screen wider than 860 px ours stays shown.
+Its layer leaves the bar (64 px) and the menu's corner free, 360 px wide and 340 px high: the menu's largest pages
+measure 332 px (speed) and 310 px (quality) from the corner.
 
 Also `watermark_settings.font_size: "sm"`: they write the watermark on one line and cut it at the edge, and in "md" name, phone
 and date do not fit a phone (390 px). Their bar has the current time only; no setting for the total was found.

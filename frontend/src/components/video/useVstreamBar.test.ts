@@ -51,6 +51,8 @@ describe('useVstreamBar', () => {
     const { bar } = playing()
     act(() => bar().box.onMouseLeave())
     expect(bar().shown).toBe(false)
+    wait(BAR_REST_MS)                                 // the question that was on its way does not bring it back
+    expect(bar().shown).toBe(false)
     act(() => bar().box.onMouseEnter())
     expect(bar().shown).toBe(true)
     const away = renderHook(() => useVstreamBar(true, true))

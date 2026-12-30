@@ -25,7 +25,7 @@ export function useVstreamBar(playing: boolean, asks = window.matchMedia?.('(hov
   const show = () => { setPhase('shown'); setMoves((n) => n + 1); }
   useEffect(() => {
     if (!running) return
-    const ask = window.setTimeout(() => setPhase('asking'), BAR_REST_MS)
+    const ask = window.setTimeout(() => setPhase((p) => (p === 'hidden' ? p : 'asking')), BAR_REST_MS)
     const rest = window.setTimeout(() => setPhase('hidden'), BAR_REST_MS + BAR_ANSWER_MS)
     return () => { window.clearTimeout(ask); window.clearTimeout(rest); setPhase('shown'); }
   }, [running, moves])
