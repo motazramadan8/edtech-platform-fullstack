@@ -7,6 +7,7 @@ import datetime as dt
 import logging
 
 from django.db import IntegrityError, transaction
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from .models import (
@@ -23,6 +24,9 @@ REMOTE_STATUS = {'uploading': UPLOADING, 'uploaded': PROCESSING, 'queued': PROCE
 EVENT_STATUS = {'video.uploaded': PROCESSING, 'video.ready': READY, 'video.failed': FAILED, 'video.deleted': DELETED}
 ABANDON_AFTER = dt.timedelta(hours=24)
 MIN_AGE_FOR_POLL = dt.timedelta(minutes=2)
+# Waits between the tries to put a READY video on its lecture. Each stays under the broker's one hour visibility timeout.
+ATTACH_GAPS = tuple(dt.timedelta(minutes=m) for m in (1, 5, 15, 30))
+MAX_ATTACH_TRIES = len(ATTACH_GAPS) + 1
 
 
 def _ts(value):
@@ -107,16 +111,65 @@ def _transition(video, new, data, *, at, authoritative, now):
     return changed
 
 
-def _attach(video):
+def _attach(video, *, now, retry=False):
     """READY -> the lecture this upload was for takes the video (vstream.upload.attach_ready). Never raises into the
-    webhook or the reconcile run: a failure is logged and the next poll or event retries (attach is idempotent)."""
+    webhook or the reconcile run (VStream would send the event again and again). A failure is counted on the row and
+    tried again after each of ATTACH_GAPS; after the last one it is an error in the log (Sentry) and staff see it."""
     if video is None or video.status != READY:
         return
+    if video.attached_at is None and video.attach_failures and not (video.attach_retry_at and video.attach_retry_at <= now):
+        return                                   # the next try is not due yet, or they are used up: staff decide
+    from . import upload
     try:
-        from . import upload
-        upload.attach_ready(video)
-    except Exception:   # noqa: BLE001 - a lecture problem must not turn a delivery into a 500 (VStream would retry)
-        logger.exception('vstream: attaching a ready video to its lecture failed')
+        upload.attach_ready(video, retry=retry or video.attach_failures > 0)
+    except Exception as exc:   # noqa: BLE001 - a lecture problem must not turn a delivery into a 500
+        try:
+            _attach_failed(video, exc, now=now)
+        except Exception:   # noqa: BLE001 - the failure could not even be counted (the database is away)
+            logger.exception('vstream: a failed attach could not be recorded (video %s)', video.pk)
+
+
+def _attach_failed(video, exc, *, now):
+    from . import upload
+    failures = video.attach_failures + 1
+    changed = isinstance(exc, upload.LectureChanged)          # trying again by itself will not help: straight to staff
+    if changed:
+        failures = max(failures, MAX_ATTACH_TRIES)
+    retry_at = now + ATTACH_GAPS[failures - 1] if failures < MAX_ATTACH_TRIES else None
+    # counted in the database: of two runs that failed at once one counts, queues the next try and alerts
+    if not VStreamVideo.objects.filter(pk=video.pk, status=READY, attached_at__isnull=True,
+                                       attach_failures=video.attach_failures) \
+            .update(attach_failures=failures, attach_retry_at=retry_at):
+        if video.attached_at is not None:
+            logger.error('vstream: updating the lecture of video %s failed', video.pk, exc_info=exc)
+        return
+    if changed:
+        logger.warning('vstream: video %s was not put on lecture %s: staff changed its video since',
+                       video.pk, video.target_lecture_id)
+    elif retry_at is None:
+        logger.error('vstream: video %s is ready but could not be put on lecture %s after %s tries', video.pk,
+                     video.target_lecture_id, failures, exc_info=exc)
+    else:
+        logger.warning('vstream: putting video %s on lecture %s failed (try %s), next try at %s', video.pk,
+                       video.target_lecture_id, failures, retry_at.isoformat(), exc_info=exc)
+        from .tasks import retry_attach as task
+        # robust: with no broker the failure is logged as an error; reconcile and the studio's button remain
+        transaction.on_commit(lambda: task.apply_async(args=[video.pk], eta=retry_at), robust=True)
+
+
+def retry_attach(video, *, now=None):
+    _attach(video, now=now or timezone.now(), retry=True)
+
+
+def waiting_for_lecture(now):
+    """READY videos whose lecture never took them and may still: a try is due, or none was recorded (the process died
+    in between). Not those a newer upload replaced or whose lecture is gone: those never attach."""
+    from courses.models import Lecture
+    newer = VStreamVideo.objects.filter(target_lecture_id=OuterRef('target_lecture_id'), pk__gt=OuterRef('pk'))
+    return (VStreamVideo.objects.filter(status=READY, attached_at__isnull=True)
+            .filter(Q(attach_retry_at__lte=now) | Q(attach_failures=0, ready_at__lte=now - MIN_AGE_FOR_POLL))
+            .filter(Exists(Lecture.objects.filter(pk=OuterRef('target_lecture_id'))), ~Exists(newer))
+            .order_by('id'))
 
 
 def apply_status(video_uuid, remote_status, data=None, *, now=None):
@@ -134,7 +187,7 @@ def apply_status(video_uuid, remote_status, data=None, *, now=None):
         _transition(video, new, data or {}, at=None, authoritative=True, now=now)
         video.last_synced_at = now
         video.save()
-    _attach(video)
+    _attach(video, now=now)
     return video
 
 
@@ -178,16 +231,18 @@ def apply_event(body, *, expected_library, now=None):
     except IntegrityError:                       # a concurrent delivery of the same id won the insert
         return RESULT_DUPLICATE, None
     if result == RESULT_APPLIED:
-        _attach(video)
+        _attach(video, now=now)
     return result, video
 
 
 def reconcile(client, *, now=None, limit=500):
     """Poll `get_status` for non-final videos older than 2 minutes and apply it; mark UPLOADING videos older than 24 h
-    ABANDONED (row kept). One failing call (404 = gone, a transient error) never stops the others. Returns counts."""
+    ABANDONED (row kept). First try again the READY videos whose lecture did not take them. One failing call (404 = gone, a transient error) never stops the others. Returns counts."""
     from . import client as vc
     now = now or timezone.now()
     counts = {'polled': 0, 'updated': 0, 'abandoned': 0, 'deleted': 0, 'errors': 0}
+    for video in list(waiting_for_lecture(now)[:limit]):
+        retry_attach(video, now=now)
     pending = (VStreamVideo.objects.filter(status__in=NON_FINAL, created_at__lte=now - MIN_AGE_FOR_POLL)
                .order_by('last_synced_at', 'id')[:limit])
     for video in list(pending):

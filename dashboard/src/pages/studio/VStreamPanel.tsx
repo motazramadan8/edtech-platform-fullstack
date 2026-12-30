@@ -168,6 +168,7 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
   const reason = failReason(video?.failed_reason ?? "");
   const processing = poll;
   const playing = lecture.vstream?.playing ?? null;   // may be older than `video`: a failed replacement leaves it
+  const attach = status === "READY" && playing !== uuid && lecture.vstream?.uuid === uuid ? lecture.vstream?.attach : null;
   return (
     <div className="flex flex-col gap-3" data-vstream-panel>
       <ErrorBox message={error} />
@@ -179,6 +180,13 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
       )}
       {status === "READY" && playing === uuid && (
         <p role="status" className={`${NOTE} flex items-center gap-2`}><CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />{t("studio.vstream.ready")}</p>
+      )}
+      {attach && (
+        <div role={attach === "failed" ? "alert" : "status"} className="flex flex-col gap-2 rounded-xl p-3">
+          <p className={`${NOTE} flex items-center gap-2`}><AlertCircle size={15} className="shrink-0" aria-hidden="true" />{t(`studio.vstream.attach.${attach}`)}</p>
+          <WriteAction><button type="button" className="btn-secondary self-start" disabled={retrying}
+            onClick={() => void act(() => reprocess(video!.uuid).unwrap())}>{t("studio.vstream.attach.now")}</button></WriteAction>
+        </div>
       )}
       {status === "FAILED" && (
         <div role="alert" className="flex flex-col gap-2 rounded-xl p-3">

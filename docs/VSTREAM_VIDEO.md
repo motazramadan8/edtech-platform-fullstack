@@ -76,7 +76,7 @@ snapshot per day (idempotent upsert; the trend backfills missing days). **Schedu
 worker only (`docker/backend/entrypoint.sh`, role `worker`); there is no `celery beat` process and no beat schedule anywhere,
 so the tasks are not scheduled by themselves. Call them from whatever the server uses (a `celery beat` container with
 `reconcile_videos` every 5 minutes and `snapshot_usage` daily at 00:30 UTC, or a cron `celery -A project call ...`). Until
-then a lost webhook stays unrecovered. The feature gate makes both tasks no-ops while OFF.
+then a lost webhook stays unrecovered. The feature gate makes these tasks no-ops while OFF.
 
 Staff reads (feature + dashboard access + `courses.view_lecture`, the lecture studio's rule): `GET /api/vstream/videos/`
 (`?status=`, `?search=`, paginated) and `GET /api/vstream/videos/<uuid>/`. Students and anonymous get 401/403; OFF is 404.
@@ -97,7 +97,16 @@ edit that lecture.
 - `GET /api/vstream/upload-status/<uuid>/` for polling; asks VStream at most every 30 s while the video is not final.
 - READY puts the video on its lecture ONCE per upload (`attached_at`): a repeated event never undoes a later staff change,
   and only the lecture's latest upload counts (an older one never comes back).
-- `POST /api/vstream/videos/<uuid>/reprocess/` for a failed video. `DELETE /api/vstream/videos/<uuid>/` detaches it and
+- When putting it there fails, the webhook still answers 200 and the row stays READY. The failure is counted
+  (`attach_failures`, `attach_retry_at`) and tried again after 1, 5, 15 and 30 minutes (`services.ATTACH_GAPS`): each failed
+  try queues the next one for the worker (`vstream.tasks.retry_attach`), so this needs no beat; `reconcile_videos` also picks up due
+  tries and READY videos that were never tried. After the fifth failure it is one `ERROR` in the log, which reaches Sentry
+  when `SENTRY_DSN` is set (docs/ERROR_MONITORING.md; off by default, then it is only in the container log).
+- A late try never replaces a video staff gave the lecture after READY (any edit of a lecture that has a video counts): it
+  stops and staff decide. The studio payload says `vstream.attach`: `retrying`, `failed` or null; the panel shows it with
+  "Put it on the lecture".
+- `POST /api/vstream/videos/<uuid>/reprocess/` for a failed video, or a READY one its lecture did not take (put there at
+  once, VStream is not asked; 503 `attach_failed` when that fails again). `DELETE /api/vstream/videos/<uuid>/` detaches it and
   marks the row DELETED (kept; a lecture that plays something else by now keeps it); `?remote=1` also deletes the copy on VStream.
 - Refusals: `{code, detail}`. Optional storage warning: `VSTREAM_STORAGE_QUOTA_BYTES`, `VSTREAM_STORAGE_WARN_PERCENT`
   (both 0 = off).

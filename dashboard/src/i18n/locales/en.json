@@ -1926,6 +1926,11 @@
     "uploading": "Upload progress",
     "uploadingPct": "Uploading… {{pct}}%",
     "vstream": {
+      "attach": {
+        "failed": "The video is ready, but it was not put on this lecture. Put it there now, or contact support if that fails.",
+        "retrying": "The video is ready, but this lecture does not use it yet. We will try again automatically.",
+        "now": "Put it on the lecture"
+      },
       "noVideo": "No video yet. Upload one to start.",
       "drop": "Drag & drop the lecture video",
       "dropNew": "Drag & drop a new video to replace the current one",
@@ -1951,7 +1956,8 @@
         "rejected": "VStream refused the request. Check the file and upload it again.",
         "unavailable": "VStream is not available right now. Try again in a little while.",
         "processing": "Another video is being processed for this lecture. Wait until it ends.",
-        "not_failed": "Only a video that failed can be processed again. Reload the page."
+        "not_failed": "Only a video that failed can be processed again. Reload the page.",
+        "attach_failed": "The video is ready, but it could not be put on this lecture. Contact support."
       },
       "offline": "The connection is down. The upload goes on when it is back.",
       "stopped": "The upload stopped. Upload the same file again and it goes on from where it stopped.",

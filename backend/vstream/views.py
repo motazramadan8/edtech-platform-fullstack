@@ -166,7 +166,8 @@ class UploadStatusView(_Staff, APIView):
 
 
 class VideoReprocessView(_Staff, APIView):
-    """POST /api/vstream/videos/<uuid>/reprocess/: a FAILED video goes back to VStream's pipeline (audited)."""
+    """POST /api/vstream/videos/<uuid>/reprocess/: a FAILED video goes back to VStream's pipeline; a READY
+    one that its lecture did not take is put there (audited)."""
     parser_classes = [JSONParser]
 
     def post(self, request, uuid):

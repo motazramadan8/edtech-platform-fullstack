@@ -105,7 +105,7 @@ MODULES: dict[str, Module] = {
                 'vstream-upload-status', 'vstream-demo-tus'),
         models=('vstream.VStreamVideo', 'vstream.VStreamWebhookEvent', 'vstream.VStreamPlaybackGrant',
                 'vstream.VStreamUsageSnapshot'),
-        tasks=('vstream.tasks.reconcile_videos', 'vstream.tasks.snapshot_usage'),
+        tasks=('vstream.tasks.reconcile_videos', 'vstream.tasks.retry_attach', 'vstream.tasks.snapshot_usage'),
         per_view=True,
         note='rows are kept forever (docs/VSTREAM_VIDEO.md); the staff library list and upload arrive in later PRs',
     ),

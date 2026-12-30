@@ -7,6 +7,7 @@ from celery import shared_task
 from core.feature_entitlements import is_feature_enabled
 
 from . import factory, services
+from .models import VStreamVideo
 
 logger = logging.getLogger(__name__)
 
@@ -21,13 +22,22 @@ def _off():
 @shared_task(name='vstream.tasks.reconcile_videos')
 def reconcile_videos():
     """Every ~5 minutes: poll the status of videos still UPLOADING / PROCESSING (a lost webhook), mark day-old
-    uploads ABANDONED (row kept)."""
+    uploads ABANDONED (row kept), and try again to put READY videos on their lecture where that failed."""
     if _off():
         return None
     client = factory.get_client()
     if client is None:
         return None
     return services.reconcile(client)
+
+
+@shared_task(name='vstream.tasks.retry_attach')
+def retry_attach(video_id):
+    """One more try to put a READY video on its lecture, queued by the try that failed (services.ATTACH_GAPS), so it
+    needs only the worker. `reconcile_videos` picks up what a lost message leaves behind. Never calls VStream."""
+    if _off():
+        return
+    services.retry_attach(VStreamVideo.objects.filter(pk=video_id).first())
 
 
 @shared_task(name='vstream.tasks.snapshot_usage')
