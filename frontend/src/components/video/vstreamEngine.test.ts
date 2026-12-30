@@ -109,6 +109,45 @@ describe('vstreamEngine', () => {
     }
   })
 
+  it('takes the player away when the access ended before the first renewal and the player failed', async () => {
+    vi.useFakeTimers()
+    const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a')).mockRejectedValue({ status: 403, data: {} })
+    const { emit, engine, say, host } = await start(fetchTicket)
+    say(player({ event: 'play', currentTime: 5 }))
+    say(player({ event: 'error' }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(host.querySelector('iframe')).toBeNull()
+    expect(emit).toHaveBeenLastCalledWith({ playing: false, error: 'playback' })
+    engine.destroy()
+  })
+
+  it('goes on checking the access of a player that plays on after no new address came', async () => {
+    vi.useFakeTimers()
+    const fetchTicket = vi.fn().mockResolvedValueOnce(ticket('a')).mockRejectedValueOnce({ status: 400, data: {} })
+      .mockRejectedValue({ status: 404, data: {} })
+    const { engine, say, host } = await start(fetchTicket)
+    say(player({ event: 'error' }))
+    await vi.advanceTimersByTimeAsync(0)
+    say(player({ event: 'timeupdate', currentTime: 6 }))
+    expect(host.querySelector('iframe')).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(host.querySelector('iframe')).toBeNull()
+    engine.destroy()
+  })
+
+  it('renews in time on a device whose clock is wrong', async () => {
+    vi.useFakeTimers()
+    for (const off of [-3 * 3_600_000, 20 * 60_000]) {
+      const fetchTicket = vi.fn(async () => ({ ...ticket('a', 900_000 + off), expires_in: 900 }))
+      const { engine } = await start(fetchTicket)
+      await vi.advanceTimersByTimeAsync(719_000)
+      expect(fetchTicket).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(fetchTicket).toHaveBeenCalledTimes(2)
+      engine.destroy()
+    }
+  })
+
   it('loads the player again before its own media address ends, at the same second', async () => {
     vi.useFakeTimers()
     let n = 0
@@ -236,7 +275,7 @@ describe('vstreamEngine', () => {
       const { emit, engine } = await start(fetchTicket)
       await vi.advanceTimersByTimeAsync(60_000)
       expect(fetchTicket).toHaveBeenCalledTimes(calls)
-      expect(emit).toHaveBeenLastCalledWith({ error: 'playback' })
+      expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ error: 'playback' }))
       engine.destroy()
     }
   })

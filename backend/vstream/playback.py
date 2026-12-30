@@ -120,7 +120,8 @@ def _issue(request, lecture, video, *, domain_key, viewer_id, watermark, access_
     user = request.user
     VStreamPlaybackGrant.objects.create(user=user, lecture=lecture, user_ref=user.pk, lecture_ref=lecture.pk,
                                         video_uuid=video.uuid, issued_at=issued, expires_at=expires)
-    return _answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'embed_url': embed,
+    return _answer({'status': 'READY', 'token_expires_at': expires.isoformat(), 'expires_in': ttl,
+                    'embed_url': embed,
                     'watermarked': _watermark_accepted(ticket, watermark)})
 
 

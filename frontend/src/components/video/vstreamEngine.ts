@@ -17,9 +17,16 @@
 import { contrast, mix } from '../../../../clients/brand-colors'
 import type { Engine, EngineState } from './engines'
 
-/** `watermarked`: VStream confirmed that its player draws this viewer's name and phone. */
-export interface VStreamTicket { status: string; embed_url?: string; token_expires_at?: string; watermarked?: boolean }
+/** `expires_in`: seconds, so a device with a wrong clock renews in time too. `watermarked`: VStream confirmed that its player draws this viewer's name and phone. */
+export interface VStreamTicket { status: string; embed_url?: string; token_expires_at?: string; expires_in?: number; watermarked?: boolean }
 export type FetchVStreamTicket = () => Promise<VStreamTicket>
+
+type Asked = { ticket: VStreamTicket; ends: number }
+/** When the address ends, by this device's own clock. */
+function endOf(ticket: VStreamTicket): number {
+  const seconds = Number(ticket.expires_in)
+  return seconds > 0 ? Date.now() + seconds * 1000 : Date.parse(ticket.token_expires_at ?? '') || 0
+}
 
 type Emit = (patch: Partial<EngineState>) => void
 const RENEW_AT = 0.8
@@ -96,30 +103,35 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     }, stalled === 0 ? STALL_MS : 2 * STALL_MS)
   }
 
-  const endOf = (ticket: VStreamTicket) => Date.parse(ticket.token_expires_at ?? '') || 0
+  let spareEnds = 0
 
-  /** A ticket that is still good for opening a player, or a new one. */
-  async function getTicket(): Promise<VStreamTicket> {
-    const kept = spare
-    spare = null
-    return kept && endOf(kept) - Date.now() > MIN_RENEW_MS ? kept : fetchTicket()
+  async function ask(): Promise<Asked> {
+    const ticket = await fetchTicket()
+    return { ticket, ends: endOf(ticket) }
   }
 
-  function renewLater(ticket: VStreamTicket) {
-    expires = endOf(ticket)
-    const left = expires - Date.now()
+  /** A ticket that is still good for opening a player, or a new one. */
+  async function getTicket(): Promise<Asked> {
+    const kept = spare
+    spare = null
+    return kept && spareEnds - Date.now() > MIN_RENEW_MS ? { ticket: kept, ends: spareEnds } : ask()
+  }
+
+  function renewLater(ends: number) {
+    expires = ends
     window.clearTimeout(timer)
-    if (left > 0) timer = window.setTimeout(() => void renew(), Math.max(MIN_RENEW_MS, left * RENEW_AT))
+    timer = window.setTimeout(() => void renew(), Math.max(MIN_RENEW_MS, (ends - Date.now()) * RENEW_AT))
   }
 
   async function renew() {
     if (loading || destroyed) return
     try {
-      const ticket = await fetchTicket()
+      const { ticket, ends } = await ask()
       if (destroyed) return
       if (ticket.status !== 'READY' || !ticket.embed_url) { retryQuietly(); return }
       spare = ticket
-      renewLater(ticket)
+      spareEnds = ends
+      renewLater(ends)
     } catch (error) {
       if (destroyed) return
       const { ended, wait } = refusal(error)
@@ -128,7 +140,7 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     }
   }
 
-  /** The access ended while the player was open. */
+  /** The access ended: no player, whether the server said so to a renewal or to a new load. */
   function stop() {
     for (const t of [timer, silent, stall, zero, life]) window.clearTimeout(t)
     playing = wanted = false
@@ -145,11 +157,12 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
     loading = true
     window.clearTimeout(timer)
     try {
-      const ticket = await getTicket()
+      const { ticket, ends } = await getTicket()
       if (destroyed) return
       if (quiet && (ticket.status !== 'READY' || !ticket.embed_url)) { retryQuietly(); return }
       if (ticket.status !== 'READY' || !ticket.embed_url) {
         emit({ error: ticket.status === 'UPLOADING' || ticket.status === 'PROCESSING' ? 'preparing' : 'playback' })
+        if (frame) retryQuietly() // it may still play on: the access is checked further
         return
       }
       tries = 0
@@ -178,15 +191,20 @@ export function vstreamEngine(host: HTMLElement, fetchTicket: FetchVStreamTicket
       silent = window.setTimeout(() => emit({ error: 'playback' }), SILENT_MS)
       window.clearTimeout(life)
       life = window.setTimeout(() => void load(true), PLAYER_LIFE_MS)
-      renewLater(ticket)
+      renewLater(ends)
     } catch (error) {
       if (destroyed) return
-      const { final, wait } = refusal(error)
-      if (quiet) retryQuietly(wait)
+      const { final, ended, wait } = refusal(error)
+      if (ended) stop()
+      else if (quiet) retryQuietly(wait)
       else if (!final && tries < BACKOFF_MS.length && wait <= MAX_WAIT_MS) {
         timer = window.setTimeout(() => void load(), Math.max(BACKOFF_MS[tries], wait))
         tries += 1
-      } else { tries = 0; emit({ error: 'playback' }) }
+      } else {
+        tries = 0
+        emit({ error: 'playback' })
+        if (frame) retryQuietly(wait)
+      }
     } finally {
       loading = false
     }

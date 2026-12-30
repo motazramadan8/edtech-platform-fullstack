@@ -52,6 +52,8 @@ function refusal(error: unknown): { final: boolean; ended: boolean; wait: number
   };
 }
 
+type Asked = { ticket: VStreamTicket; ends: number };
+
 export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: () => Promise<VStreamTicket>,
   report: (time: { current: number; duration: number; playing: boolean }) => void, fail: () => void) {
   const scope = pageScope(host);
@@ -71,19 +73,25 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   const send = (command: "play" | "pause" | "seek", time?: number) =>
     frame?.contentWindow?.postMessage({ source: "vstream-host", command, ...(time === undefined ? {} : { time }) }, origin);
 
-  const endOf = (ticket: VStreamTicket) => Date.parse(ticket.token_expires_at ?? "") || 0;
+  let spareEnds = 0;
 
-  async function getTicket(): Promise<VStreamTicket> {
-    const kept = spare;
-    spare = null;
-    return kept && endOf(kept) - Date.now() > MIN_RENEW_MS ? kept : fetchTicket();
+  /** `ends` by this device's own clock: the seconds, so that a wrong clock renews in time too. */
+  async function ask(): Promise<Asked> {
+    const ticket = await fetchTicket();
+    const seconds = Number(ticket.expires_in);
+    return { ticket, ends: seconds > 0 ? Date.now() + seconds * 1000 : Date.parse(ticket.token_expires_at ?? "") || 0 };
   }
 
-  function renewLater(ticket: VStreamTicket) {
-    expires = endOf(ticket);
-    const left = expires - Date.now();
+  async function getTicket(): Promise<Asked> {
+    const kept = spare;
+    spare = null;
+    return kept && spareEnds - Date.now() > MIN_RENEW_MS ? { ticket: kept, ends: spareEnds } : ask();
+  }
+
+  function renewLater(ends: number) {
+    expires = ends;
     window.clearTimeout(timer);
-    if (left > 0) timer = window.setTimeout(() => void renew(), Math.max(MIN_RENEW_MS, left * RENEW_AT));
+    timer = window.setTimeout(() => void renew(), Math.max(MIN_RENEW_MS, (ends - Date.now()) * RENEW_AT));
   }
 
   /** A new address is asked for (the server checks the access again) and kept; the open player is not touched. As in the
@@ -91,23 +99,29 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
   async function renew() {
     if (loading || destroyed) return;
     try {
-      const ticket = await fetchTicket();
+      const { ticket, ends } = await ask();
       if (destroyed) return;
       if (ticket.status !== "READY" || !ticket.embed_url) { retryQuietly(); return; }
       spare = ticket;
-      renewLater(ticket);
+      spareEnds = ends;
+      renewLater(ends);
     } catch (error) {
       if (destroyed) return;
       const { ended, wait } = refusal(error);
-      if (!ended) { retryQuietly(wait); return; }
-      for (const t of [timer, watchdog, zero, life]) window.clearTimeout(t);
-      playing = wanted = false;
-      spare = null;
-      frame?.remove();
-      frame = null;
-      report({ current, duration, playing });
-      fail();
+      if (ended) stop();
+      else retryQuietly(wait);
     }
+  }
+
+  /** The access ended: no player, whether the server said so to a renewal or to a new load. */
+  function stop() {
+    for (const t of [timer, watchdog, zero, life]) window.clearTimeout(t);
+    playing = wanted = false;
+    spare = null;
+    frame?.remove();
+    frame = null;
+    report({ current, duration, playing });
+    fail();
   }
 
   /** `quiet`: the player on the page still works (a theme change): a failure is not shown, it is asked for again. */
@@ -116,9 +130,9 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
     loading = true;
     window.clearTimeout(timer);
     try {
-      const ticket = await getTicket();
+      const { ticket, ends } = await getTicket();
       if (destroyed) return;
-      if (ticket.status !== "READY" || !ticket.embed_url) { if (quiet) retryQuietly(); else fail(); return; }
+      if (ticket.status !== "READY" || !ticket.embed_url) { if (!quiet) fail(); if (quiet || frame) retryQuietly(); return; }
       tries = 0;
       const url = new URL(ticket.embed_url);
       color = brandColor(scope);
@@ -141,15 +155,20 @@ export function vstreamPreview(host: HTMLElement, title: string, fetchTicket: ()
       watchdog = window.setTimeout(fail, SILENT_MS);
       window.clearTimeout(life);
       life = window.setTimeout(() => void load(true), PLAYER_LIFE_MS);
-      renewLater(ticket);
+      renewLater(ends);
     } catch (error) {
       if (destroyed) return;
-      const { final, wait } = refusal(error);
-      if (quiet) retryQuietly(wait);
+      const { final, ended, wait } = refusal(error);
+      if (ended) stop();
+      else if (quiet) retryQuietly(wait);
       else if (!final && tries < BACKOFF_MS.length && wait <= MAX_WAIT_MS) {
         timer = window.setTimeout(() => void load(), Math.max(BACKOFF_MS[tries], wait));
         tries += 1;
-      } else { tries = 0; fail(); }
+      } else {
+        tries = 0;
+        fail();
+        if (frame) retryQuietly(wait);   // it may still play on: the access is checked further
+      }
     } finally {
       loading = false;
     }
