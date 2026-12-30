@@ -27,6 +27,15 @@ def student_profile(user):
     return None
 
 
+def display_name(user):
+    """The person's name as shown to them and in the lecture watermark: a student's from the student profile
+    (registration leaves the account's full_name empty), else the account name."""
+    profile = student_profile(user) if user.user_type == 'STUDENT' else None
+    if profile is not None:
+        return f'{profile.first_name} {profile.last_name}'.strip()
+    return (user.full_name or '').strip()
+
+
 def is_approved_student(user):
     profile = student_profile(user)
     return bool(user and user.is_active and user.user_type == 'STUDENT' and profile and profile.is_approved)

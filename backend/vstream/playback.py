@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from accounts.access import display_name
 from core.feature_entitlements import requires_feature
 from core.feature_flags import is_enabled
 from interactive.permissions import LectureStudioPermission
@@ -131,7 +132,7 @@ WATERMARK_NAME = 20
 def _watermark_of(user):
     """Drawn by VStream over the picture, the same words as our own watermark (frontend lib/watermark.ts)."""
     name = ''    # whole words: their player writes one line and cuts what a phone's width does not hold; the phone number tells who it is
-    for word in user.full_name.split():
+    for word in (display_name(user) or user.full_name or '').split():
         if name and len(name) + 1 + len(word) > WATERMARK_NAME:
             break
         name = f'{name} {word}'.strip()[:WATERMARK_NAME]

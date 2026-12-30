@@ -7,7 +7,8 @@ from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
 
-from core.testing import BaseAPITest, Factory
+from accounts.access import display_name
+from core.testing import STRONG_PASSWORD, BaseAPITest, Factory, image_upload
 from core.feature_flags import flags
 from interactive.testing import features
 from payments.models import Enrollment
@@ -48,17 +49,39 @@ class PlaybackTests(BaseAPITest):
         self.assertEqual(self.fake.playback_calls, [{
             'video_uuid': UUID, 'viewer_id': f'lms-u{self.student.pk}', 'allowed_domain': 'school.test',
             'ttl_seconds': 900,
-            'watermark_text': ' · '.join(p for p in (self.student.full_name, self.student.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)}])
+            'watermark_text': ' · '.join(p for p in (display_name(self.student), self.student.phone_number, timezone.localdate().strftime('%d/%m/%Y')) if p)}])
         self.assertNotIn(SECRET, r.content.decode())
         grant = VStreamPlaybackGrant.objects.get()
         self.assertEqual((grant.user_ref, grant.lecture_ref, grant.video_uuid), (self.student.pk, self.lecture.pk, UUID))
+
+    def test_a_student_who_registered_is_named_in_the_watermark(self):
+        """Registration writes the name on the student profile only; the account's full_name stays empty."""
+        from students.models import GeneralSecondaryStudent
+        from students.services import approve_student
+        lk = Factory.lookups()
+        r = self.client.post('/api/students/general/register/', {
+            'first_name': 'Ali', 'second_name': 'M', 'third_name': 'A', 'last_name': 'Hassan', 'age': 17, 'gender': 'M',
+            'nationality': lk['nationality'].pk, 'governorate': lk['governorate'].pk, 'academic_grade': '3',
+            'education_system': lk['system'].pk, 'school_name': 'S', 'personal_phone': '01005550001',
+            'father_phone': '01005550002', 'mother_phone': '01005550003', 'guardian_occupation': 'x',
+            'preferred_contact_day': 'sun', 'preferred_contact_time': lk['slot'].pk, 'accept_terms': 'true',
+            'password': STRONG_PASSWORD, 'confirm_password': STRONG_PASSWORD,
+            'birth_certificate': image_upload(), 'national_id_card': image_upload()}, format='multipart')
+        self.assertEqual(r.status_code, 201, r.content)
+        profile = GeneralSecondaryStudent.objects.get(personal_phone='01005550001')
+        approve_student(profile, Factory.staff())
+        self.assertEqual(profile.user.full_name, '')
+        Enrollment.objects.create(user=profile.user, course=self.course)
+        self.assertEqual(self.get(profile.user).status_code, 200)
+        self.assertEqual(self.fake.playback_calls[-1]['watermark_text'],
+                         f"Ali Hassan · 01005550001 · {timezone.localdate().strftime('%d/%m/%Y')}")
 
     def test_the_watermark_fits_a_phone_whole_words_of_the_name_then_phone_and_date(self):
         from types import SimpleNamespace as Person
         from .playback import _watermark_of
         for name, shown in (('Mona Ali', 'Mona Ali'), ('Abdelrahman Mohamed Elsayed Ibrahim', 'Abdelrahman Mohamed'),
                             ('x' * 40, 'x' * 20), ('  ', None)):
-            text = _watermark_of(Person(full_name=name, phone_number='01000000001'))
+            text = _watermark_of(Person(user_type='ADMIN', full_name=name, phone_number='01000000001'))
             end = f"01000000001 · {timezone.localdate().strftime('%d/%m/%Y')}"
             self.assertEqual(text, f'{shown} · {end}' if shown else end)
 

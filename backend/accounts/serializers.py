@@ -51,11 +51,8 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_display_name(self, obj):
         """Student's name (used in the lecture watermark), else the account name."""
-        from accounts.access import student_profile
-        profile = student_profile(obj) if obj.user_type == 'STUDENT' else None
-        if profile is not None:
-            return f'{profile.first_name} {profile.last_name}'.strip()
-        return (obj.full_name or '').strip()
+        from accounts.access import display_name
+        return display_name(obj)
 
     def get_grade_label(self, obj):
         """The school student's grade as shown to them (e.g. "الصف الثاني الثانوي"), for the v2 header's identity
