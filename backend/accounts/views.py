@@ -82,7 +82,13 @@ class ThrottledTokenRefreshView(TokenRefreshView):
 
     def post(self, request, *args, **kwargs):
         refresh_cookie.check_origin(request)
-        return refresh_cookie.move_to_cookie(request, super().post(request, *args, **kwargs))
+        try:
+            response = super().post(request, *args, **kwargs)
+        except get_user_model().DoesNotExist:
+            # The account is gone (deleted, or another database): simplejwt lets this escape as a 500, which the apps
+            # read as "server trouble, keep the session" and ask again for ever. 401 ends the session: sign-in page.
+            raise InvalidToken from None
+        return refresh_cookie.move_to_cookie(request, response)
 
     def handle_exception(self, exc):
         response = super().handle_exception(exc)
