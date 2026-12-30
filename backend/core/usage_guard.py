@@ -1,6 +1,7 @@
 """The demo removal's second lock: usage of real people is never deleted and never loses the course, lecture or exam it
 names. `SeedDemoCommand._content_in_real_use` keeps every demo item a real person used; this notes, while the removal
 runs, any row it would still take, also of a table that code does not know yet."""
+from django.contrib.auth import get_user_model
 from django.db import models
 from django.db.models.deletion import Collector
 from django.db.models.signals import pre_delete
@@ -60,9 +61,10 @@ class UsageGuard:
             self.deleted[(sender._meta.label_lower, instance.pk)] = instance.user_id
 
     def lost(self):
+        User = get_user_model()   # a link to a person (who reviewed, who approved) is no course, lecture or exam
         # a row whose user was emptied by this very removal was a demo user's (only demo users are deleted)
         demo = {self.links.owners[key] for key, field in self.links.fields.items() if field.name == 'user'} | self.registry
         gone = {row for row, user in self.deleted.items() if user not in self.demo_users}
         unlinked = {self.links.owners[key] for key, field in self.links.fields.items()
-                    if field.name not in ('user', 'reviewed_by') and any(f.name == 'user' for f in field.model._meta.concrete_fields)}
+                    if field.related_model is not User and any(f.name == 'user' for f in field.model._meta.concrete_fields)}
         return (gone | (unlinked - set(self.deleted))) - demo

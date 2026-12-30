@@ -603,3 +603,11 @@ class PurgeTests(TestCase):
         own.refresh_from_db()   # the demo user's own viewing holds nothing back
         self.assertEqual((own.user, own.lecture), (None, None))
         self.assertEqual(run()[0]['status'], 'nothing', 'kept demo items do not block go-live')
+
+    def test_a_demo_account_that_reviewed_a_real_attempt_does_not_block_the_run(self):
+        from courses.models import AssessmentAttempt
+        attempt = AssessmentAttempt.objects.create(user=self.real, assessment=Factory.assessment(title='real'), total_marks=1,
+                                                   reviewed_by=self.demo)
+        self.assertEqual(run('--apply')[0]['status'], 'applied')
+        attempt.refresh_from_db()
+        self.assertEqual((attempt.user, attempt.reviewed_by), (self.real, None))
