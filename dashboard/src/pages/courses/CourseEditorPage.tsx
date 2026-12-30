@@ -37,7 +37,7 @@ import { LegacySurface } from "@/components/LegacySurface";
 import { WriteAction } from "@/components/WriteAction";
 import { useReadOnly } from "@/lib/suspension";
 import { QuestionPhoto } from "@/components/lib/QuestionPhoto";
-import { useLegacyText } from "./legacyText";
+import { useLegacyText, useLegacyTitleFont } from "./legacyText";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -1470,6 +1470,7 @@ export function CourseEditorPage() {
 
 function CourseEditorPageBody() {
   const lt = useLegacyText();
+  const titleFont = useLegacyTitleFont();
   const readOnly = useReadOnly();
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
@@ -1531,7 +1532,7 @@ function CourseEditorPageBody() {
           <InlineEdit
             value={course.title}
             onSave={handleSaveTitle}
-            className="text-sm font-semibold text-[#E8EEF8] font-[Marion]"
+            className={cn("text-sm font-semibold text-[#E8EEF8]", titleFont)}
           />
         </div>
 
