@@ -60,9 +60,11 @@ class VStreamVideo(KeepForever):
     # when the lecture took this video: it happens once, a later event never takes back a lecture staff changed since
     attached_at = models.DateTimeField(null=True, blank=True)
     # tries to put the READY video on its lecture that failed, and when the next one is due (null after the last:
-    # vstream.services.ATTACH_GAPS); from then on staff try again by hand
+    # vstream.services.ATTACH_GAPS); from then on staff try again by hand. `attach_over`: a digest of the video the lecture
+    # had when this one became READY (vstream.upload.video_digest; '' = unknown): a late try must not undo a staff change
     attach_failures = models.PositiveSmallIntegerField(default=0, db_default=0)
     attach_retry_at = models.DateTimeField(null=True, blank=True)
+    attach_over = models.CharField(max_length=64, blank=True, default='', db_default='')
     created_at = models.DateTimeField(auto_now_add=True)
     ready_at = models.DateTimeField(null=True, blank=True)
     last_event_at = models.DateTimeField(null=True, blank=True)

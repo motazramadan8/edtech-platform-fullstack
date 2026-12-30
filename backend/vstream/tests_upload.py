@@ -264,6 +264,21 @@ class AttachRetryTests(_Upload):
         v.refresh_from_db()
         return [r for r in logs.records if r.levelname == 'ERROR']
 
+    def ready_untried(self, v, at, event_id='evt_died'):
+        """READY arrived and the process died before the attach (the event row is stored)."""
+        self.fake.finish(v.uuid)
+        with mock.patch('vstream.services._attach'):
+            self.deliver('video.ready', v.uuid, event_id=event_id)
+        VStreamVideo.objects.filter(pk=v.pk).update(ready_at=at)
+
+    def patch_lecture(self, **body):
+        r = self.auth(self.staff).patch(f'/api/dashboard/library/lectures/{self.lecture.pk}/', body, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def due(self, v, **delta):
+        VStreamVideo.objects.filter(pk=v.pk).update(attach_retry_at=timezone.now() + dt.timedelta(**delta))
+        v.refresh_from_db()
+
     def test_a_failure_is_tried_again_by_the_next_run_and_works(self):
         v = self.fail_once()
         self.assertEqual(self.state(), 'retrying')
@@ -328,8 +343,8 @@ class AttachRetryTests(_Upload):
         """The process died between READY and the attach: nothing was counted."""
         v = self.upload()
         ago = timezone.now() - dt.timedelta(minutes=10)
-        VStreamVideo.objects.filter(pk=v.pk).update(status='READY', ready_at=ago)
-        self.assertEqual(self.state(), 'retrying')
+        self.ready_untried(v, ago)
+        self.assertEqual(self.state(), 'failed')  # nothing is queued for it: no promise
         self.run_at(0)
         self.assertEqual(self.playing(), ('VSTREAM', v.pk))
 
@@ -361,8 +376,7 @@ class AttachRetryTests(_Upload):
     def test_a_late_try_does_not_undo_another_video_staff_chose_since(self):
         v = self.fail_once()
         yt = {'video_source': 'EXTERNAL', 'video_url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'}
-        r = self.auth(self.staff).patch(f'/api/dashboard/library/lectures/{self.lecture.pk}/', yt, format='json')
-        self.assertEqual(r.status_code, 200, r.content)
+        self.patch_lecture(**yt)
         with self.assertLogs('vstream.services', 'WARNING') as logs:
             self.run_at(2)
             self.run_at(500)
@@ -394,3 +408,96 @@ class AttachRetryTests(_Upload):
         with mock.patch('courses.tasks.clear_hls', side_effect=OSError('disk')), self.assertLogs('vstream.upload', 'ERROR'):
             self.ready(v)
         self.assertEqual((self.playing(), v.attach_failures, self.state()), (('VSTREAM', v.pk), 0, None))
+
+    def test_a_lost_message_is_made_up_for_from_the_row(self):
+        """Redis restarted: every queued try is gone. The worker asks for the resume when it connects again."""
+        v = self.fail_once()
+        self.due(v, minutes=10)
+        with mock.patch('vstream.tasks.retry_attach.apply_async') as queued:
+            tasks.resume_attach_retries()                       # not due yet: queued again for its own time
+        queued.assert_called_once_with(args=[v.pk], eta=v.attach_retry_at)
+        self.due(v, minutes=-30)
+        with OFF:
+            tasks.resume_attach_retries()
+        self.assertNotEqual(self.playing()[0], 'VSTREAM')
+        tasks.resume_attach_retries()
+        self.assertEqual(self.playing(), ('VSTREAM', v.pk))
+
+    def test_a_resume_also_takes_a_video_never_tried(self):
+        v = self.upload()
+        self.ready_untried(v, timezone.now() - dt.timedelta(minutes=10))
+        tasks.resume_attach_retries()
+        self.assertEqual(self.playing(), ('VSTREAM', v.pk))
+
+    def test_the_worker_asks_for_the_resume_on_every_connection(self):
+        from kombu.utils.imports import symbol_by_name
+        from project.celery import app
+        step = next(c for c in map(symbol_by_name, app.steps['consumer']) if c.__name__ == 'ResumeAttach')
+        with mock.patch('vstream.tasks.resume_attach_retries.apply_async') as asked:
+            one = step(mock.Mock())
+            one.start(mock.Mock())
+            one.start(mock.Mock())                              # Redis came back
+            self.assertEqual(asked.call_count, 2)
+            with OFF:
+                one.start(mock.Mock())
+            self.assertEqual(asked.call_count, 2)
+            asked.side_effect = OSError('no broker')
+            with self.assertLogs('vstream.worker', 'ERROR'):
+                one.start(mock.Mock())                          # the worker still starts
+
+    def test_an_overdue_try_is_not_promised(self):
+        v = self.fail_once()
+        self.assertEqual(self.state(), 'retrying')
+        self.due(v, minutes=-3)
+        self.assertEqual(self.state(), 'failed')
+        r = self.auth(self.staff).post(f'/api/vstream/videos/{v.uuid}/reprocess/', {}, format='json')
+        self.assertEqual((r.status_code, self.playing()), (200, ('VSTREAM', v.pk)))
+
+    def test_the_same_event_sent_again_finishes_an_attach_that_never_ran(self):
+        v = self.upload()
+        self.ready_untried(v, timezone.now())
+        r, _b, _h = self.deliver('video.ready', v.uuid, event_id='evt_died')
+        self.assertEqual(r.json(), {'ok': True, 'result': 'duplicate'})
+        self.assertEqual(self.playing(), ('VSTREAM', v.pk))
+
+    def test_a_removal_by_staff_ends_the_tries(self):
+        yt = {'video_source': 'EXTERNAL', 'video_url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'}
+        for how in ('library', 'studio'):
+            with self.subTest(how=how):
+                if how == 'library':
+                    self.patch_lecture(**yt)
+                else:
+                    old = self.upload()
+                    self.ready(old)
+                v = self.fail_once()
+                if how == 'library':
+                    self.patch_lecture(video_source='NONE')
+                else:
+                    self.assertEqual(self.auth(self.staff).delete(f'/api/vstream/videos/{old.uuid}/').status_code, 200)
+                self.due(v, minutes=-1)
+                with self.assertLogs('vstream.services', 'WARNING') as logs:
+                    tasks.retry_attach(v.pk)
+                self.assertEqual([r.levelname for r in logs.records], ['WARNING'])
+                self.assertEqual((self.playing(), self.state()), (('NONE', None), 'failed'))
+
+    def test_an_edit_that_leaves_the_video_alone_does_not_end_the_tries(self):
+        self.patch_lecture(video_source='EXTERNAL', video_url='https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+        v = self.fail_once()
+        self.patch_lecture(title='Another name', description='New words')
+        self.due(v, minutes=-1)
+        tasks.retry_attach(v.pk)
+        self.assertEqual(self.playing(), ('VSTREAM', v.pk))
+
+    def test_tries_that_end_without_a_staff_change_always_alert(self):
+        v = self.fail_once()
+        VStreamVideo.objects.filter(pk=v.pk).update(attach_over='', attach_retry_at=timezone.now())   # no record of the video then
+        with self.assertLogs('vstream.services', 'ERROR') as logs:
+            tasks.retry_attach(v.pk)
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual((self.playing()[0], self.state()), ('NONE', 'failed'))
+
+    def test_a_message_that_runs_a_moment_early_still_tries(self):
+        v = self.fail_once()
+        self.due(v, seconds=2)
+        tasks.retry_attach(v.pk)
+        self.assertEqual(self.playing(), ('VSTREAM', v.pk))

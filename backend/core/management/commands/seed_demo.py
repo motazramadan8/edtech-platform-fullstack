@@ -1506,7 +1506,7 @@ class Command(BaseCommand):
 
     # ── VStream (docs/VSTREAM_VIDEO.md) ──────────────────────────────────────
     def seed_vstream(self):
-        """Four demo videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and a few webhook
+        """Five demo videos (ready, processing 60 %, failed with a reason, abandoned, ready but not on its lecture), 30 days of usage and a few webhook
         events, keyed by fixed ids so a rerun updates them. These tables are KEPT FOREVER in the app (no code path
         deletes them); only `--remove` of this LOCAL-demo command drops the rows of the demo library
         (`remove_vstream`, a raw delete; seed_demo refuses production). Rows exist whether or not the
@@ -1532,6 +1532,7 @@ class Command(BaseCommand):
                 last_synced_at=self.now))
             VStreamVideo.objects.filter(pk=video.pk).update(created_at=created)   # auto_now_add: set the demo history
             videos[status] = video
+        self._seed_unattached(str(uuidlib.uuid5(ns, 'Demo lecture: not on its lecture')), library)
         for n, (event, status, result) in enumerate((('video.uploaded', 'READY', 'applied'), ('video.ready', 'READY', 'applied'),
                                                      ('video.ready', 'READY', 'duplicate'), ('video.failed', 'FAILED', 'applied'),
                                                      ('security.event', 'READY', 'ignored'))):
@@ -1543,9 +1544,34 @@ class Command(BaseCommand):
             last = d == 29
             VStreamUsageSnapshot.objects.update_or_create(library_uuid=library, date=day, defaults=dict(
                 storage_bytes=300_000_000 + d * 5_000_000, bandwidth_bytes_day=800_000_000 + (d % 7) * 150_000_000,
-                views_day=20 + d % 9 * 4, play_seconds_total=40_000 + d * 1_500, videos_count=4,
+                views_day=20 + d % 9 * 4, play_seconds_total=40_000 + d * 1_500, videos_count=5,
                 raw_json={'demo': True}, fetched_at=self.now if last else self.now - timedelta(days=29 - d)))
         self.stats['vstream'] = VStreamVideo.objects.filter(library_uuid=library).count()
+
+    def _seed_unattached(self, video_uuid, library):
+        """A READY video its lecture did not take, tries used up: the studio of the last lecture of the first course says
+        so and offers "Put it on the lecture" (which needs no VStream). A rerun puts this state back."""
+        from courses.models import Lecture
+        from vstream.models import VStreamVideo
+        from vstream.services import MAX_ATTACH_TRIES
+        from vstream.upload import video_digest
+        lecture = [o for kind, o in self.syllabus[self.courses[0].pk] if kind == 'lecture'][-1]
+        lecture.refresh_from_db()
+        if lecture.video_source == 'VSTREAM':          # someone pressed the button in the demo
+            vid = YOUTUBE_IDS[0]
+            Lecture.objects.filter(pk=lecture.pk).update(
+                video_source='EXTERNAL', video_provider='YOUTUBE', external_video_id=vid, vstream_video=None,
+                video_url=f'https://www.youtube.com/watch?v={vid}')
+            lecture.refresh_from_db()
+        created = self.now - timedelta(days=1, hours=1)
+        video, _ = VStreamVideo.objects.update_or_create(uuid=video_uuid, defaults=dict(
+            library_uuid=library, title=lecture.title, status='READY', pipeline_stage='READY', progress=100,
+            failed_reason='', duration_seconds=lecture.duration_seconds, size_bytes=150_000_000, created_by=self.author,
+            renditions=[{'height': 720}], ready_at=created + timedelta(minutes=9),
+            last_event_at=created + timedelta(minutes=9), last_synced_at=self.now, target_lecture_id=lecture.pk,
+            original_filename='lecture.mp4', attached_at=None, attach_failures=MAX_ATTACH_TRIES, attach_retry_at=None,
+            attach_over=video_digest(lecture)))
+        VStreamVideo.objects.filter(pk=video.pk).update(created_at=created)
 
     @staticmethod
     def remove_vstream():
@@ -1553,6 +1579,9 @@ class Command(BaseCommand):
         refuse delete() on purpose, so this uses the raw SQL delete; real libraries never have this uuid."""
         from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
         library = '00000000-0000-4000-8000-00000000de30'
+        from courses.models import Lecture             # the raw delete below does not clear the links to these rows
+        Lecture.objects.filter(vstream_video__library_uuid=library, video_source='VSTREAM').update(video_source='NONE')
+        Lecture.objects.filter(vstream_video__library_uuid=library).update(vstream_video=None)
         for model in (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent):
             model.objects.filter(library_uuid=library)._raw_delete(model.objects.db)
 

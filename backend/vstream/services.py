@@ -27,6 +27,7 @@ MIN_AGE_FOR_POLL = dt.timedelta(minutes=2)
 # Waits between the tries to put a READY video on its lecture. Each stays under the broker's one hour visibility timeout.
 ATTACH_GAPS = tuple(dt.timedelta(minutes=m) for m in (1, 5, 15, 30))
 MAX_ATTACH_TRIES = len(ATTACH_GAPS) + 1
+EARLY = dt.timedelta(seconds=5)      # a queued try may run a moment before its time (clocks, rounding)
 
 
 def _ts(value):
@@ -98,6 +99,8 @@ def _transition(video, new, data, *, at, authoritative, now):
             video.progress = 100
             video.failed_reason = ''
             video.ready_at = video.ready_at or now
+            from . import upload
+            video.attach_over = upload.digest_of(video.target_lecture_id)
         elif new == FAILED:
             reason = (data or {}).get('failed_reason') or (data or {}).get('reason')
             if isinstance(reason, str) and reason:
@@ -117,8 +120,9 @@ def _attach(video, *, now, retry=False):
     tried again after each of ATTACH_GAPS; after the last one it is an error in the log (Sentry) and staff see it."""
     if video is None or video.status != READY:
         return
-    if video.attached_at is None and video.attach_failures and not (video.attach_retry_at and video.attach_retry_at <= now):
-        return                                   # the next try is not due yet, or they are used up: staff decide
+    if video.attached_at is None and video.attach_failures \
+            and not (video.attach_retry_at and video.attach_retry_at <= now + EARLY):
+        return                    # used up (staff decide), or a message of an earlier try: the next one has its own
     from . import upload
     try:
         upload.attach_ready(video, retry=retry or video.attach_failures > 0)
@@ -132,8 +136,8 @@ def _attach(video, *, now, retry=False):
 def _attach_failed(video, exc, *, now):
     from . import upload
     failures = video.attach_failures + 1
-    changed = isinstance(exc, upload.LectureChanged)          # trying again by itself will not help: straight to staff
-    if changed:
+    by_staff = isinstance(exc, upload.LectureChanged)
+    if by_staff or isinstance(exc, upload.LectureUnknown):    # trying again by itself will not help
         failures = max(failures, MAX_ATTACH_TRIES)
     retry_at = now + ATTACH_GAPS[failures - 1] if failures < MAX_ATTACH_TRIES else None
     # counted in the database: of two runs that failed at once one counts, queues the next try and alerts
@@ -143,33 +147,49 @@ def _attach_failed(video, exc, *, now):
         if video.attached_at is not None:
             logger.error('vstream: updating the lecture of video %s failed', video.pk, exc_info=exc)
         return
-    if changed:
+    if by_staff:
         logger.warning('vstream: video %s was not put on lecture %s: staff changed its video since',
                        video.pk, video.target_lecture_id)
     elif retry_at is None:
-        logger.error('vstream: video %s is ready but could not be put on lecture %s after %s tries', video.pk,
-                     video.target_lecture_id, failures, exc_info=exc)
+        logger.error('vstream: video %s is ready but could not be put on lecture %s, no more tries', video.pk,
+                     video.target_lecture_id, exc_info=exc)
     else:
         logger.warning('vstream: putting video %s on lecture %s failed (try %s), next try at %s', video.pk,
                        video.target_lecture_id, failures, retry_at.isoformat(), exc_info=exc)
-        from .tasks import retry_attach as task
-        # robust: with no broker the failure is logged as an error; reconcile and the studio's button remain
-        transaction.on_commit(lambda: task.apply_async(args=[video.pk], eta=retry_at), robust=True)
+        # robust: with no broker the failure is logged as an error, and the worker resumes once it has one again
+        transaction.on_commit(lambda: _queue(video.pk, retry_at), robust=True)
+
+
+def _queue(video_id, at):
+    from .tasks import retry_attach as task
+    task.apply_async(args=[video_id], eta=at)
 
 
 def retry_attach(video, *, now=None):
     _attach(video, now=now or timezone.now(), retry=True)
 
 
-def waiting_for_lecture(now):
-    """READY videos whose lecture never took them and may still: a try is due, or none was recorded (the process died
-    in between). Not those a newer upload replaced or whose lecture is gone: those never attach."""
+def unattached():
+    """READY videos whose lecture did not take them and that are still to be tried: a try is planned, or none was
+    recorded (the process died in between). Not those a newer upload replaced or whose lecture is gone."""
     from courses.models import Lecture
     newer = VStreamVideo.objects.filter(target_lecture_id=OuterRef('target_lecture_id'), pk__gt=OuterRef('pk'))
-    return (VStreamVideo.objects.filter(status=READY, attached_at__isnull=True)
-            .filter(Q(attach_retry_at__lte=now) | Q(attach_failures=0, ready_at__lte=now - MIN_AGE_FOR_POLL))
+    return (VStreamVideo.objects.filter(status=READY, attached_at__isnull=True, ready_at__isnull=False)
+            .filter(Q(attach_retry_at__isnull=False) | Q(attach_failures=0))
             .filter(Exists(Lecture.objects.filter(pk=OuterRef('target_lecture_id'))), ~Exists(newer))
             .order_by('id'))
+
+
+def resume_attach_retries(*, now=None):
+    """The rows are the truth, the queue is not (Redis keeps nothing over a restart): try what is due, queue the rest
+    again. Queueing a try twice is harmless (_attach_failed counts it once)."""
+    now = now or timezone.now()
+    for video in list(unattached()):
+        due = video.attach_retry_at or video.ready_at + MIN_AGE_FOR_POLL
+        if due <= now:
+            retry_attach(video, now=now)
+        else:
+            _queue(video.pk, due)
 
 
 def apply_status(video_uuid, remote_status, data=None, *, now=None):
@@ -204,6 +224,8 @@ def apply_event(body, *, expected_library, now=None):
     if not event_id:
         return RESULT_REJECTED, None            # nothing to dedupe on: refuse, store nothing
     if VStreamWebhookEvent.objects.filter(event_id=event_id).exists():
+        if library == expected_library:          # sent again because we died before answering: finish what was left
+            retry_attach(VStreamVideo.objects.filter(uuid=video_uuid, status=READY, attached_at__isnull=True).first(), now=now)
         return RESULT_DUPLICATE, None
     result = RESULT_APPLIED
     video = None
@@ -242,7 +264,8 @@ def reconcile(client, *, now=None, limit=500):
     from . import client as vc
     now = now or timezone.now()
     counts = {'polled': 0, 'updated': 0, 'abandoned': 0, 'deleted': 0, 'errors': 0}
-    for video in list(waiting_for_lecture(now)[:limit]):
+    due = Q(attach_retry_at__lte=now) | Q(attach_failures=0, ready_at__lte=now - MIN_AGE_FOR_POLL)
+    for video in list(unattached().filter(due)[:limit]):
         retry_attach(video, now=now)
     pending = (VStreamVideo.objects.filter(status__in=NON_FINAL, created_at__lte=now - MIN_AGE_FOR_POLL)
                .order_by('last_synced_at', 'id')[:limit])

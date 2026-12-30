@@ -34,10 +34,19 @@ def reconcile_videos():
 @shared_task(name='vstream.tasks.retry_attach')
 def retry_attach(video_id):
     """One more try to put a READY video on its lecture, queued by the try that failed (services.ATTACH_GAPS), so it
-    needs only the worker. `reconcile_videos` picks up what a lost message leaves behind. Never calls VStream."""
+    needs only the worker. A lost message is made up for by `resume_attach_retries`. Never calls VStream."""
     if _off():
         return
     services.retry_attach(VStreamVideo.objects.filter(pk=video_id).first())
+
+
+@shared_task(name='vstream.tasks.resume_attach_retries')
+def resume_attach_retries():
+    """Queue again, from the rows, the tries whose messages Redis lost. The worker asks for it each time it connects to
+    the broker (vstream/worker.py). Never calls VStream."""
+    if _off():
+        return
+    services.resume_attach_retries()
 
 
 @shared_task(name='vstream.tasks.snapshot_usage')

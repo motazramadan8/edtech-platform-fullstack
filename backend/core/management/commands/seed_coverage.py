@@ -115,6 +115,7 @@ class Coverage:
 
     def _refs(self):
         from courses.models import Assessment, ContentPlacement, Course
+        from vstream.models import VStreamVideo
         course = demo.Command.tracked(Course, title=demo.COURSES[0]['title'])
         if course is None:
             raise CommandError('The demo courses are missing: run `manage.py seed_demo` first.')
@@ -139,6 +140,9 @@ class Coverage:
             'speaking_course': speaking_course.pk if speaking_course else 0,
             'speaking_assessment': speaking_exam.pk if speaking_exam else 0,
             'speaking_question': speaking_question.question_id if speaking_question else 0,
+            'vstream_lecture': VStreamVideo.objects.filter(
+                library_uuid='00000000-0000-4000-8000-00000000de30', attach_failures__gt=0)
+            .values_list('target_lecture_id', flat=True).first() or 0,
             'course': course.pk,
             'module': unit,
             'lecture': next(o.pk for k, o in first_items if k == 'lecture'),

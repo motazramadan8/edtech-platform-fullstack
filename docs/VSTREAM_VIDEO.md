@@ -81,7 +81,7 @@ then a lost webhook stays unrecovered. The feature gate makes these tasks no-ops
 Staff reads (feature + dashboard access + `courses.view_lecture`, the lecture studio's rule): `GET /api/vstream/videos/`
 (`?status=`, `?search=`, paginated) and `GET /api/vstream/videos/<uuid>/`. Students and anonymous get 401/403; OFF is 404.
 
-Local demo: `seed_demo` adds four videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and
+Local demo: `seed_demo` adds five videos (ready, processing 60 %, failed with a reason, abandoned, ready but not on its lecture), 30 days of usage and
 webhook events (all under the demo library uuid). Probe `staff /studio · VStream videos` in
 `core/seed_coverage_map.py`; sign `vstream_video` (`features_dev sign --enable ...,lecture_studio,vstream_video`) to see it.
 
@@ -99,12 +99,17 @@ edit that lecture.
   and only the lecture's latest upload counts (an older one never comes back).
 - When putting it there fails, the webhook still answers 200 and the row stays READY. The failure is counted
   (`attach_failures`, `attach_retry_at`) and tried again after 1, 5, 15 and 30 minutes (`services.ATTACH_GAPS`): each failed
-  try queues the next one for the worker (`vstream.tasks.retry_attach`), so this needs no beat; `reconcile_videos` also picks up due
-  tries and READY videos that were never tried. After the fifth failure it is one `ERROR` in the log, which reaches Sentry
+  try queues the next one for the worker (`vstream.tasks.retry_attach`), so this needs no beat. The row is the truth, not the queue:
+  Redis keeps nothing over a restart, so each time the worker connects to the broker (its own start, or Redis coming back)
+  a worker step (`vstream/worker.py`) queues `resume_attach_retries`, which tries what is due, also READY videos that were never
+  tried, and queues the rest again. The same event delivered again finishes an attach that never happened, and `reconcile_videos`
+  does the due ones too where something runs it. After the fifth failure it is one `ERROR` in the log, which reaches Sentry
   when `SENTRY_DSN` is set (docs/ERROR_MONITORING.md; off by default, then it is only in the container log).
-- A late try never replaces a video staff gave the lecture after READY (any edit of a lecture that has a video counts): it
-  stops and staff decide. The studio payload says `vstream.attach`: `retrying`, `failed` or null; the panel shows it with
-  "Put it on the lecture".
+- A late try compares the lecture's video fields with those it had at READY (`attach_over`, a digest). Staff changed or
+  removed the video: the tries stop (a `WARNING`, no alert) and staff decide. A new title changes nothing. A row without the
+  digest is not tried by itself: one `ERROR`, and staff decide.
+- The studio payload says `vstream.attach`: `retrying` (a try is planned and not overdue), `failed` (used up, 2 minutes
+  overdue, or never tried) or null; the panel shows both with "Put it on the lecture".
 - `POST /api/vstream/videos/<uuid>/reprocess/` for a failed video, or a READY one its lecture did not take (put there at
   once, VStream is not asked; 503 `attach_failed` when that fails again). `DELETE /api/vstream/videos/<uuid>/` detaches it and
   marks the row DELETED (kept; a lecture that plays something else by now keeps it); `?remote=1` also deletes the copy on VStream.
