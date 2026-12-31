@@ -42,9 +42,10 @@ if [ "$1" = inspect ]; then
 fi
 case "$*" in
   *" up -d "*) hit up; [ ! -e /tmp/up-fails ] || exit 1; [ ! -e /tmp/slow ] || sleep 2; cp /opt/app/client-config.json /tmp/applied; echo up >> /tmp/ups ;;
+  *" exec -T django sh -c "*) [ ! -e /tmp/no-app ] || exit 1; if [ -e /tmp/old-release ]; then echo no; else echo yes; fi ;;
   *" ps -a -q") printf 'django\nworker\nfrontend\ndashboard\n' ;;
   *"healthcheck.py --show"*) echo '{"status": "ok", "version": "v1.5.0"}' ;;
-  *" client_config_edit "*) hit edit; [ ! -e /tmp/no-app ] || exit 1; exec python3 /tmp/edit.py "${!#}" ;;
+  *" client_config_edit "*) hit edit; [ ! -e /tmp/no-app ] && [ ! -e /tmp/old-release ] || exit 1; exec python3 /tmp/edit.py "${!#}" ;;
 esac
 EOF2
 printf '#!/bin/bash\necho "$*" >> /tmp/syslog\n' > /usr/local/bin/logger
@@ -87,7 +88,7 @@ clean() { ls -A /opt/app /opt/app/.deploy | grep -cE 'client-config\.(json\.|pen
 reset() {
   printf 'APP_DIR=/opt/app\nBACKUP_DIR=/opt/app/backups\nHEALTH_TIMEOUT=1\n' > /etc/edtech/deploy.conf
   printf 'CLIENT_SLUG=demo\nREGISTRY_HOST=registry.example/edtech\nDB_USER=app\nDB_NAME=app\n' > /opt/app/.env
-  rm -f /opt/app/.deploy/* /opt/app/client-config.json.* /tmp/bad /tmp/up-fails /tmp/no-app /tmp/full /tmp/kill-at /tmp/kill-n /tmp/killed /tmp/slow
+  rm -f /opt/app/.deploy/* /opt/app/client-config.json.* /tmp/bad /tmp/up-fails /tmp/no-app /tmp/old-release /tmp/full /tmp/kill-at /tmp/kill-n /tmp/killed /tmp/slow
   echo v1.5.0 > $D/current_version
   printf '{\n  "flags": {"ui_v2": true,   "cart": false},\n  "settings": {"brand_name": "\\u0643 ك", "payment": {"wallet": "OLDsecret"}}\n}' > $F
   chown 1000:0 $F; chmod 644 $F; cp -p $F /tmp/before; cp $F /tmp/applied; : > /tmp/ups; : > /tmp/docker.log
@@ -126,6 +127,10 @@ is "show: one line, only the app was asked" "$(wc -l < /tmp/out) $(wc -l < /tmp/
 printf '%s}' "$HEAD" | run show; is "show: without a line break at the end" "$rc" "0"
 reset; echo '{' > $F; echo "$HEAD}" | run show; is "show: a broken file" "$rc $(f reason) $(f payment)" "4 config null"
 reset; touch /tmp/no-app; echo "$HEAD}" | run show; is "show: the app does not answer" "$rc $(f status) $(f reason)" "4 failed config"
+for action in show set; do
+  reset; touch /tmp/old-release; if [ $action = show ]; then echo "$HEAD}"; else req; fi | run $action
+  is "$action: the running release does not have the command" "$(sum)" "4 failed release_too_old null false 4 same 0"
+done
 reset; echo CLIENT_CONFIG_FILE=/x.json >> /opt/app/.env; echo "$HEAD}" | run show; is "another file in .env: refused" "$rc $(f reason)" "4 config"
 reset; mv $F /tmp/elsewhere; ln -s /tmp/elsewhere $F; echo "$HEAD}" | run show; is "a link in its place: refused" "$rc $(f reason)" "4 config"; rm -f /opt/app/client-config.json
 
@@ -153,6 +158,10 @@ reset; touch /tmp/up-fails; req | run set
 is "going back fails too: 21, the old file kept" "$(sum) $(f payment) $(cmp -s $D/client-config.pending /tmp/before && echo kept)" "21 rollback_failed not_healthy null true 21 same 0 null kept"
 echo "$HEAD}" | run show; is "show says that a run is unfinished" "$rc $(f status) $(f reason)" "0 ok unfinished_change"
 rm -f /tmp/up-fails; req | run set; is "set again finishes it" "$rc $(f status) $(clean)" "0 updated 0"
+reset; req | run set; cp -p $F /tmp/new; reset; cp -p $F $D/client-config.pending; cp -p /tmp/new $F; cp $F /tmp/applied; now > $D/client-config.pending.new
+echo "$HEAD}" | run show; is "cut off after the restart, before it was healthy: show still says unfinished" "$rc $(f status) $(f reason) $(f payment.instapay)" "0 ok unfinished_change PAYsecret@x"
+req | run set; is "then the same values: updated and restarted, not unchanged" "$rc $(f status) $(f restarted) $(wc -l < /tmp/ups) $(clean)" "0 updated true 1 0"
+echo "$HEAD}" | run show; is "and show no longer says it" "$rc $(f status) $(f reason)" "0 ok null"
 reset; touch /tmp/up-fails; req | run set; rm -f /tmp/up-fails; echo ' ' >> $F; req | run set
 is "edited by hand after a cut-off run: a human decides" "$rc $(f reason) $(clean)" "4 config 2"
 reset; cp -p $F $D/client-config.pending; sed 's/OLDsecret/BROKEN/' /tmp/before > $F; now > $D/client-config.pending.new; touch /tmp/no-app; req | run set

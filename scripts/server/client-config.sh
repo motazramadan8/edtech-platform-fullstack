@@ -168,7 +168,9 @@ if ! ask "$ACTION" "$LINE"; then
     trap '' HUP INT QUIT TERM TSTP PIPE
     go_back
   fi
-  out failed config 4 "the running app gave no answer (it is not up, or its release is older than these scripts)"
+  has=$(compose_v "$TARGET" exec -T django sh -c 'if [ ! -f manage.py ]; then echo unknown; elif [ -f core/management/commands/client_config_edit.py ]; then echo yes; else echo no; fi' < /dev/null 2> /dev/null) || has=""
+  [ "${has%$'\r'}" != no ] || out failed release_too_old 4 "the running release $TARGET does not have this command: deploy a newer one first"
+  out failed config 4 "the running app gave no answer (docker compose logs django)"
 fi
 [[ $SAID =~ $SAID_RE ]]
 said=${BASH_REMATCH[1]}; reason=${BASH_REMATCH[2]#-}; FIELD=${BASH_REMATCH[3]#-}; EXAMS=${BASH_REMATCH[4]#-}
