@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock, Copy, FileImage, Loader2, Upload } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { NumbersInOrder } from '@/components/common/NumbersInOrder'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useUploadOrderProofMutation } from '@/services/paymentsApi'
@@ -97,7 +98,7 @@ export function PaymentProof({ order }: { order: Order }) {
             <div className="grid gap-2 sm:grid-cols-2">
               {pay.instapay && <CopyValue label="InstaPay" value={pay.instapay} />}
               {pay.wallet && <CopyValue label={t('payment.wallet')} value={pay.wallet} />}
-              {pay.instructions && <p className="sm:col-span-2 text-xs text-muted-foreground whitespace-pre-wrap" dir="auto">{pay.instructions}</p>}
+              {pay.instructions && <p className="sm:col-span-2 text-xs text-muted-foreground whitespace-pre-wrap" dir="auto"><NumbersInOrder>{pay.instructions}</NumbersInOrder></p>}
             </div>
           )}
 
