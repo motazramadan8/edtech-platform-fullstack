@@ -1,0 +1,176 @@
+"""Change ONLY `settings.payment` and `settings.contact` in the text of a client-config.json: everything else stays byte
+for byte (flags, names, spacing, order). Used by `manage.py client_config_edit`, for the control panel's `client-config
+set` on a server (scripts/server, docs/EDTECH_OPS.md). Pure Python: no database, no file access.
+
+A value has three states: text (shown), "" (nothing is shown), None (not set in the file: for a contact the site shows
+what was built into it). For a payment value "" and None are the same, so an empty one is not written.
+"""
+import hashlib
+import json
+import re
+from json.decoder import WHITESPACE, scanstring
+
+from core.client_config import _CONTACT, _PAYMENT_KEYS, validate
+
+SCHEMA = 'edtech-client-config/1'
+MAX_SHOW, MAX_SET = 256, 8192
+BLOCKS = {'payment': _PAYMENT_KEYS, 'contact': ('phone', 'whatsapp', 'email', 'address', 'address_en')}
+_LIMITS = {'payment.instapay': 200, 'payment.wallet': 200, 'payment.instructions': 1000}
+_ARABIC_DIGITS = re.compile('[\u0660-\u0669\u06f0-\u06f9]')
+# Control characters and the marks that turn the reading direction around: a number could look like another one.
+_HIDDEN = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]')
+
+
+class Refused(ValueError):
+    def __init__(self, reason, field=None):
+        super().__init__(reason)
+        self.reason, self.field = reason, field
+
+
+def _no_duplicates(pairs):
+    if len({k for k, _ in pairs}) != len(pairs):
+        raise ValueError('duplicate key')
+    return dict(pairs)
+
+
+def _no_constant(name):
+    raise ValueError(name)
+
+
+def parse_json(text):
+    """json.loads, but a key given twice, NaN and Infinity are errors: two readers could take different values."""
+    return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+
+
+def read_request(action, raw: bytes) -> dict:
+    """The one request line, already checked in form, or Refused('bad_input'). Values are checked by `clean`."""
+    try:
+        if len(raw) > (MAX_SHOW if action == 'show' else MAX_SET):
+            raise ValueError('too long')
+        data = parse_json(raw.decode('utf-8'))
+    except (ValueError, RecursionError) as exc:
+        raise Refused('bad_input') from exc
+    keys = {'schema', 'request_id', 'client'} | ({'expect_sha256', *BLOCKS} if action == 'set' else set())
+    if not isinstance(data, dict) or set(data) != keys or data['schema'] != SCHEMA:
+        raise Refused('bad_input')
+    if action == 'set':
+        if not isinstance(data['expect_sha256'], str) or not re.fullmatch('[0-9a-f]{64}', data['expect_sha256']):
+            raise Refused('bad_input')
+        for block, names in BLOCKS.items():
+            if not isinstance(data[block], dict) or set(data[block]) != set(names):
+                raise Refused('bad_input')
+    return data
+
+
+def clean(request) -> dict:
+    """The two blocks as they go into the file, or Refused(reason, field). None = not in the file."""
+    wanted = {}
+    for block, names in BLOCKS.items():
+        wanted[block] = {}
+        for name in names:
+            field, value = f'{block}.{name}', request[block][name]
+            if value is not None and not isinstance(value, str):
+                raise Refused('bad_value', field)
+            if value is not None:
+                value = value.strip()
+                if _HIDDEN.search(value.replace('\n', '') if name == 'instructions' else value):
+                    raise Refused('bad_value', field)
+                if name in ('instapay', 'wallet', 'phone', 'whatsapp') and _ARABIC_DIGITS.search(value):
+                    raise Refused('arabic_digits', field)
+                if len(value) > _LIMITS.get(field, 1000) or (block == 'contact' and value and not _CONTACT[name].fullmatch(value)):
+                    raise Refused('bad_value', field)
+            wanted[block][name] = (value or None) if block == 'payment' else value
+    return wanted
+
+
+def blocks_of(data) -> dict:
+    """The two blocks of a parsed file, complete, in the form of `clean`."""
+    settings = data.get('settings', {})
+    return {block: {n: ((settings.get(block, {}).get(n) or None) if block == 'payment' else settings.get(block, {}).get(n))
+                    for n in names} for block, names in BLOCKS.items()}
+
+
+# ── the text of the file ─────────────────────────────────────────────────────────────────────────────────────
+def _skip(text, i):
+    return WHITESPACE.match(text, i).end()
+
+
+def _members(text, start):
+    """The members of the object that opens at `start`: ([(key, key start, value start, value end)], index of its })."""
+    found, i, decoder = [], _skip(text, start + 1), json.JSONDecoder()
+    while text[i] != '}':
+        key, after = scanstring(text, i + 1, True)
+        value = _skip(text, _skip(text, after) + 1)
+        end = decoder.raw_decode(text, value)[1]
+        found.append((key, i, value, end))
+        i = _skip(text, end)
+        if text[i] == ',':
+            i = _skip(text, i + 1)
+    return found, i
+
+
+def _put(text, start, key, value):
+    """The object at `start` with `key` = value (its place and every other byte kept), or without it when value is None."""
+    members, close = _members(text, start)
+    at = next((n for n, m in enumerate(members) if m[0] == key), None)
+    if value is None:
+        if at is None:
+            return text
+        if at + 1 < len(members):   # up to the next key; the spacing before this one stays
+            return text[:members[at][1]] + text[members[at + 1][1]:]
+        return text[:members[at - 1][3] if at else start + 1] + text[members[at][3]:]
+    lead = text[start + 1:members[0][1]] if members else ''
+    new = json.dumps(value, ensure_ascii=False)
+    if at is not None:
+        return text[:members[at][2]] + new + text[members[at][3]:]
+    if members:
+        return text[:members[-1][3]] + ',' + (lead or ' ') + f'"{key}": {new}' + text[members[-1][3]:]
+    return text[:start + 1] + f'"{key}": {new}' + text[close:]
+
+
+def _settings_at(text):
+    return next((m[2] for m in _members(text, _skip(text, 0))[0] if m[0] == 'settings'), None)
+
+
+def checked(raw: bytes) -> dict:
+    """The parsed file, or ValueError when the app itself would not start with it."""
+    try:
+        data = parse_json(raw.decode('utf-8'))
+    except RecursionError as exc:
+        raise ValueError('too deep') from exc
+    validate(data)
+    return data
+
+
+def edit(raw: bytes, wanted: dict) -> bytes:
+    """The new file, or `raw` itself when the values are those in force. Raises Refused('config') when it cannot be done."""
+    try:
+        text, old = raw.decode('utf-8'), checked(raw)
+    except ValueError as exc:   # ClientConfigError is one too
+        raise Refused('config') from exc
+    if blocks_of(old) == wanted:
+        return raw
+    given = {b: {k: v for k, v in wanted[b].items() if v is not None} or None for b in BLOCKS}
+    new = text
+    if _settings_at(new) is None:
+        new = _put(new, _skip(new, 0), 'settings', {})
+    for block, value in given.items():
+        if blocks_of(old)[block] != wanted[block]:
+            new = _put(new, _settings_at(new), block, value)
+    # The proof: read back, it holds the wanted values, the app accepts it, and nothing else differs.
+    try:
+        got = checked(new.encode('utf-8'))
+    except ValueError as exc:
+        raise Refused('config') from exc
+    if blocks_of(got) != wanted or _rest(got) != _rest(old):
+        raise Refused('config')
+    return new.encode('utf-8')
+
+
+def _rest(data):
+    return ({k: v for k, v in data.items() if k != 'settings'},
+            {k: v for k, v in data.get('settings', {}).items() if k not in BLOCKS})
+
+
+def sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
