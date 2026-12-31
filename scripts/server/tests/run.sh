@@ -617,6 +617,39 @@ rc=$(deploy_rc broken "deploy v1.0.2" token)
 expect "after rollback: v1.0.1 healthy, state unchanged" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ]"
 expect "no automatic database restore (no restore step, rows untouched)" bash -c "! grep -qi 'pg_restore -d\|restore_db\|\"step\":\"restore' $WORK/broken.jsonl"
 
+say "client-config show and set over SSH on the running stack: the real app checks, the real containers restart"
+cc_field() { python3 -c 'import json, sys; v = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+for k in sys.argv[2].split("."): v = v[k]
+print(v)' "$WORK/$1.out" "$2"; }
+cc_run() {  # cc_run <name> <show|set> <request line> : sets rc
+  printf '%s\n' "$3" | ops "client-config $2" > "$WORK/$1.out" 2> "$WORK/$1.err"; rc=$?
+  { echo "--- $1 rc=$rc"; cat "$WORK/$1.out" "$WORK/$1.err"; } >> "$LOG"
+}
+cc_set() { printf '%s,"expect_sha256":"%s","payment":{"instapay":null,"wallet":%s,"instructions":null},"contact":{"phone":%s,"whatsapp":null,"email":null,"address":null,"address_en":null}}' "$(cc_head "$C")" "$1" "$2" "$3"; }
+cc_env() { docker exec -i "$SRV" bash -c "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml $1"; }
+sx "cp -p $APP/client-config.json /tmp/cc.first"
+cc_run ccshow show "$(cc_head "$C")}"
+[ $rc -eq 0 ] && [ "$(cc_field ccshow status) $(cc_field ccshow open_timed_exams) $(cc_field ccshow contact.phone)" = "ok 0 None" ] && pass "client-config show: ok, no exam open, nothing set" || fail "client-config show on the stack (rc=$rc)"
+old_ids=$(cc_env "ps -q frontend dashboard pgdb redis" < /dev/null | sort)
+cc_run ccset set "$(cc_set "$(cc_field ccshow sha256)" '"01000000009"' '"0100 000 0009"')"
+[ $rc -eq 0 ] && [ "$(cc_field ccset status) $(cc_field ccset restarted) $(cc_field ccset contact.phone)" = "updated True 0100 000 0009" ] && pass "client-config set: updated, the backend restarted and healthy" || fail "client-config set on the stack (rc=$rc)"
+cc_env "exec -T django python -" > "$WORK/ccsite.out" 2>&1 <<'PY'
+import json, urllib.request
+q = urllib.request.Request('http://127.0.0.1:8000/api/client-config/', headers={'Host': 'api.test.example', 'X-Forwarded-Proto': 'https'})
+print(json.load(urllib.request.urlopen(q, timeout=10)).get('contact'))
+PY
+cc_env "exec -T django python manage.py shell -c 'from django.conf import settings; print(settings.CLIENT[\"PAYMENT\"][\"WALLET\"])'" < /dev/null >> "$WORK/ccsite.out" 2>&1
+grep -q "'phone': '0100 000 0009'" "$WORK/ccsite.out" && grep -qx 01000000009 "$WORK/ccsite.out" && pass "client-config set: the site's own endpoint gives the new phone, the app has the new wallet" || fail "client-config set: the site does not show it ($(cat "$WORK/ccsite.out"))"
+[ "$(cc_env "ps -q frontend dashboard pgdb redis" < /dev/null | sort)" = "$old_ids" ] && [ -n "$old_ids" ] && pass "client-config set: the sites, the database and redis were not touched" || fail "client-config set touched another container"
+cc_run ccsame set "$(cc_set "$(cc_field ccset sha256)" '"01000000009"' '"0100 000 0009"')"
+[ $rc -eq 0 ] && [ "$(cc_field ccsame status) $(cc_field ccsame restarted)" = "unchanged False" ] && pass "client-config set, the same values: unchanged, no restart" || fail "client-config set, the same (rc=$rc)"
+cc_run ccbad set "$(cc_set "$(cc_field ccset sha256)" null '"٠١٠٠٠٠٠٠٠٠٩"')"
+[ $rc -eq 2 ] && [ "$(cc_field ccbad reason) $(cc_field ccbad field)" = "arabic_digits contact.phone" ] && pass "client-config set, Arabic digits: refused by the app, the field named" || fail "client-config set, Arabic digits (rc=$rc)"
+cc_run ccnull set "$(cc_set "$(cc_field ccset sha256)" null null)"
+[ $rc -eq 0 ] && [ "$(cc_field ccnull status) $(cc_field ccnull contact.phone)" = "updated None" ] && pass "client-config set, all empty: updated, both blocks gone" || fail "client-config set, all null (rc=$rc)"
+expect "client-config: nothing left over; owner and mode kept" sx "! ls -A $APP $APP/.deploy | grep -qE 'client-config\\.(json\\.|pending)' && [ \"\$(stat -c '%u:%g %a' $APP/client-config.json)\" = \"\$(stat -c '%u:%g %a' /tmp/cc.first)\" ]"
+sx "cat /tmp/cc.first > $APP/client-config.json && rm /tmp/cc.first"
+
 say "CLIENT_SLUG in backend/.env.prod differs from .env -> check_deploy aborts BEFORE the switch"
 sx "echo CLIENT_SLUG=not-$C >> $APP/backend/.env.prod"
 rc=$(deploy_rc slug "deploy v1.0.3" token)
