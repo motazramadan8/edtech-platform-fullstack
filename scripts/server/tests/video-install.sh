@@ -16,6 +16,9 @@
 # disk loses nothing; two runs at once both count; a host of another domain than the server's API is refused without
 # --other-domain; no line break or control character in an argument reaches the file; --status asks and changes nothing; no secret reaches the terminal, the output, a log, a process argument
 # or an environment, nor any file but the env file.
+# The panel's `set` and `show` (no terminal, the script on /dev/fd/N as sudo runs a script pinned by sha256): every request
+# that is not exactly the one line of the contract is refused with nothing changed; another client's slug is refused before
+# the env file is read; the same guards, rollback and lock; the answer's fields, fingerprints and webhook check.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 
@@ -27,7 +30,7 @@ ok() { echo "PASS  $1"; }
 no() { echo "FAIL  $1"; FAILS=$((FAILS + 1)); }
 check() { local name=$1; shift; if "$@"; then ok "$name"; else no "$name"; fi; }
 
-apt-get -qq update > /dev/null 2>&1; apt-get -qq install -y util-linux python3 > /dev/null 2>&1 || true
+apt-get -qq update > /dev/null 2>&1; apt-get -qq install -y util-linux python3 openssl > /dev/null 2>&1 || true
 mkdir -p /etc/edtech /etc/nginx/sites-available /opt/app/.deploy /opt/app/backend /usr/local/bin
 # The fake docker. A recreate "applies" the env file as it is then; the backend is unhealthy while the applied file
 # has a line of /tmp/bad-lines. /tmp/up-fails: compose up fails. /tmp/worker-image: the worker runs another image.
@@ -55,6 +58,7 @@ case $1 in
         [ ! -e /tmp/slow-up ] || python3 /tmp/slow.py || exit 1
         cp /opt/app/backend/.env.prod /tmp/applied; echo up >> /tmp/ups ;;
       *" ps -a -q") printf 'c-django\nc-worker\nc-frontend\nc-dashboard\nc-pgdb\n' ;;
+      *" exec -T django python manage.py vstream_webhook_check --address "*) cat /tmp/webhook-says 2> /dev/null || exit 1 ;;
       *"healthcheck.py --show"*) hit health; echo '{"status": "ok", "version": "v1.5.0"}' ;;
     esac; exit 0 ;;
 esac
@@ -150,7 +154,7 @@ reset() {
   printf '# settings \xd8\xb9\nSECRET_KEY="a b$$c\\n"\nDEBUG=False\r\n\n  ODD = x # y\nXVSTREAM_API_KEY=no\n#VSTREAM_API_KEY=old\nVSTREAM_API_BASE=\nLAST=1' > $ENVF
   chmod 600 $ENVF; cp -p $ENVF /tmp/env.before; cp $ENVF /tmp/applied
   echo v1.5.0 > /opt/app/.deploy/current_version; rm -f /opt/app/.deploy/in_progress /opt/app/.deploy/video-install.pending
-  rm -f /tmp/bad-lines /tmp/up-fails /tmp/worker-image /tmp/full* /tmp/kill-* /tmp/slow-up /tmp/up-started /opt/app/.deploy/video-install.* /opt/app/backend/.env.prod.* /etc/nginx/sites-available/*
+  rm -f /tmp/webhook-says /tmp/bad-lines /tmp/up-fails /tmp/worker-image /tmp/full* /tmp/kill-* /tmp/slow-up /tmp/up-started /opt/app/.deploy/video-install.* /opt/app/backend/.env.prod.* /etc/nginx/sites-available/*
   : > /tmp/ups; : > /tmp/docker.log
 }
 installed() {  # a server that has every value but the signing pair
@@ -390,8 +394,8 @@ is "a container runs another image than the version's: 4, nothing changed" "$rc 
 installed; touch /opt/app/.deploy/in_progress
 run "[\"$AK2\n\",\"\n\"]" "${ARGS[@]}"; keep
 is "an unfinished deploy: 4, nothing changed" "$rc $(field reason) $(same && echo same) $(ups)" "4 unfinished_deploy same 0"
-installed; sed 's/^flock -w 120 9/flock -w 1 9/' $S > /tmp/quick.sh; cp "$(dirname "$S")/deploy.sh" /tmp/deploy.sh
-flock /opt/app/.deploy/deploy.lock sleep 20 & sleep 1
+installed; sed 's/LOCK_WAIT=120/LOCK_WAIT=1/' $S > /tmp/quick.sh; cp "$(dirname "$S")/deploy.sh" /tmp/deploy.sh
+flock -o /opt/app/.deploy/deploy.lock sleep 20 & sleep 1
 python3 /tmp/drive.py "[\"$AK2\n\",\"\n\"]" /tmp/quick.sh "${ARGS[@]}"; rc=$?; keep; kill %1 2> /dev/null; wait 2> /dev/null
 is "a deploy holds the lock: 3, nothing changed" "$rc $(field status) $(same && echo same) $(ups)" "3 busy same 0"
 installed; python3 -c 'import os,sys; os.setsid(); os.execvp("bash", ["bash", *sys.argv[1:]])' $S "${ARGS[@]}" < /dev/null > /tmp/out 2> /tmp/err & wait $!; rc=$?
@@ -404,6 +408,144 @@ installed; run '[]' --status; keep
 is "--status: the seven, ready, nothing asked, changed or run" "$(summary) $(same && echo same) $(wc -l < /tmp/docker.log | tr -d ' ') $(wc -c < /tmp/tty | tr -d ' ')" "0 ok null true false 0 1110011 same 0 0"
 reset; printf '\nVSTREAM_API_KEY=""\nVSTREAM_WEBHOOK_SECRET= # later\nVSTREAM_LIBRARY_UUID=\n' >> $ENVF; run '[]' --status
 is "--status: empty quotes, a comment and nothing after the = all count as not set" "$(summary) $(field warning)" "0 ok null false false 0 0000000 staff_domain_missing"
+
+# ── the control panel: set and show, no terminal, one line on stdin ──
+mkdir -p /usr/local/lib/edtech; cp "$(dirname "$S")/deploy.sh" /usr/local/lib/edtech/deploy.sh
+RID=00000000-0000-4000-8000-0000000000aa
+shopt -s lastpipe   # `… | panel` runs here, so that rc is kept
+HEAD='{"schema":"edtech-video-install/1","request_id":"'$RID'","client":"demo"'
+# req <library> <replace> <site> <staff> <api key> <webhook secret> [<signing id> <signing secret>, as JSON]
+req() { printf '%s,"library":"%s","replace_library":%s,"site":"%s","staff":"%s","api_key":"%s","webhook_secret":"%s","signing_key_id":%s,"signing_secret":%s}\n' "$HEAD" "$1" "$2" "$3" "$4" "$5" "$6" "${7:-null}" "${8:-null}"; }
+good() { req $LIB false school.example,www.school.example dashboard.school.example "${1:-$AK}" "${2:-$WS}" "${3:-null}" "${4:-null}"; }
+# panel <set|show> : stdin is the request; run as edtech-ops's sudo runs it, in its own session, without a terminal
+panel() { SUDO_USER=edtech-ops setsid -w bash /dev/fd/8 "$@" > /tmp/out 2> /tmp/err 8< $S; rc=$?; cat /tmp/out /tmp/err >> /tmp/all.out; }
+psum() { echo "$rc $(field action) $(field request_id) $(field status) $(field reason) $(field exit_code) $(field restarted) $(field webhook_check)"; }
+print_of() { python3 -c 'import hmac,sys; print(hmac.new(sys.argv[1].encode(), f"edtech-video/1:{sys.argv[2]}:{sys.argv[3]}".encode(), "sha256").hexdigest()[:16])' "$@"; }
+prints() { python3 -c 'import json; print(*json.load(open("/tmp/out"))["fingerprints"].values())'; }
+PRINTS="$(print_of $LIB api_key "$AK") $(print_of $LIB webhook_secret "$WS")"
+
+reset; echo ok > /tmp/webhook-says; good | panel set
+is "panel set, first time: updated and restarted, the webhook check ok" "$(psum) $(field ready) $(sets)" "0 set $RID updated null 0 true ok true 1110011"
+is "panel set: one line; library, site and staff in force; the fingerprints as the panel works them out" \
+  "$(wc -l < /tmp/out | tr -d ' ') $(field library) $(field site) $(field staff) $(prints)" "1 $LIB school.example,www.school.example dashboard.school.example $PRINTS None None"
+{ cat /tmp/env.before; printf '\nVSTREAM_API_KEY=%s\nVSTREAM_LIBRARY_UUID=%s\nVSTREAM_WEBHOOK_SECRET=%s\nVSTREAM_ALLOWED_DOMAIN=school.example,www.school.example\nVSTREAM_STAFF_DOMAIN=dashboard.school.example\n' $AK $LIB $WS; } > /tmp/want
+is "panel set: the env file as a person's run writes it, owner kept, 0600" "$(cmp -s $ENVF /tmp/want && echo exact) $(meta)" "exact $(stat -c '%u:%g' /tmp/env.before) 600"
+is "panel set: the check goes to this server's public address, after the restart" "$(grep -c 'exec -T django python manage.py vstream_webhook_check --address https://api.school.example$' /tmp/docker.log) $(tail -n 1 /tmp/docker.log | grep -c webhook_check)" "1 1"
+cp -p $ENVF /tmp/env.before; : > /tmp/ups; echo failed > /tmp/webhook-says; good | panel set
+is "panel set, the same again: unchanged, no restart; a failed webhook check changes no exit code" "$(psum) $(same && echo same) $(ups)" "0 set $RID unchanged null 0 false failed same 0"
+rm -f /tmp/webhook-says; good | panel set
+is "panel set: an image without the check command: not_run" "$(psum)" "0 set $RID unchanged null 0 false not_run"
+good "$AK" "$WS" "\"$KID\"" "\"$SS\"" | panel set
+is "panel set with a signing pair: all seven set, its fingerprints too (an id under 16 characters would have none)" "$(psum) $(sets) $(prints)" \
+  "0 set $RID updated null 0 true not_run 1111111 $PRINTS $(print_of $LIB signing_key_id "$KID") $(print_of $LIB signing_secret "$SS")"
+good "$AK2" | panel set
+is "panel set without a pair: the pair set before is kept" "$rc $(sets) $(grep -cxF -e "VSTREAM_SIGNING_KEY_ID=$KID" -e "VSTREAM_API_KEY=$AK2" $ENVF)" "0 1111111 2"
+
+cp -p $ENVF /tmp/env.before; : > /tmp/docker.log; echo "$HEAD}" | panel show
+is "panel show: the same answer, nothing changed or run" "$(psum) $(sets) $(field library) $(same && echo same) $(wc -l < /tmp/docker.log | tr -d ' ')" "0 show $RID ok null 0 false not_run 1111111 $LIB same 0"
+reset; printf 'VSTREAM_API_KEY=short\nVSTREAM_LIBRARY_UUID=%s\nVSTREAM_WEBHOOK_SECRET=%s\nVSTREAM_ALLOWED_DOMAIN=a"b\nVSTREAM_STAFF_DOMAIN=\n' $LIB "$WS" > /tmp/more; { echo; cat /tmp/more; } >> $ENVF; echo "$HEAD}" | panel show
+is "panel show: a short value has no fingerprint, a host list edited by hand is null, the line stays JSON" "$rc $(field site) $(field staff) $(field warning) $(prints)" "0 null null staff_domain_missing None $(print_of $LIB webhook_secret "$WS") None None"
+installed; sed -i.bak "s/^VSTREAM_LIBRARY_UUID=.*/VSTREAM_LIBRARY_UUID=x/" $ENVF; echo "$HEAD}" | panel show
+is "panel show: no valid library, so no fingerprint" "$rc $(field library) $(prints)" "0 null None None None None"
+
+# refused requests: nothing read, nothing changed, nothing asked of docker
+refused() { is "panel $1: $2" "$rc $(field status) $(field reason) $(field set) $(field fingerprints) $(field ready) $(same && echo same) $(ups) $(wc -l < /tmp/docker.log | tr -d ' ')" "2 refused ${3:-bad_input} null null null same 0 0"; }
+long=$(printf 'a%.0s' $(seq 1 513))
+installed
+while IFS= read -r -u 3 what && IFS= read -r -u 3 edit; do
+  good | sed -E "$edit" | panel set; refused set "$what"
+done 3<<EOF2
+another schema
+s#install/1#install/2#
+the keys in another order
+s#("site":"[^"]*"),("staff":"[^"]*")#\2,\1#
+a key left out
+s#,"staff":"[^"]*"##
+an extra key
+s#\}\$#,"other_domain":true}#
+the same key twice
+s#("library":"[^"]*")#\1,\1#
+a space between the keys
+s#,"site"#, "site"#
+a space at the end
+s#\$# #
+a Windows line end
+s#\$#$(printf '\r')#
+an escape in a value
+s#"site":"school#"site":"\\\\u0073chool#
+a uuid in capitals
+s#aa","client#AA","client#
+replace_library as text
+s#:false#:"false"#
+a list for site
+s#"site":"[^"]*"#"site":["school.example"]#
+an empty staff
+s#"staff":"[^"]*"#"staff":""#
+a host with https://
+s#"site":"#"site":"https://#
+two commas in the hosts
+s#example,www#example,,www#
+a port over 65535
+s#"site":"school.example#"site":"school.example:65536#
+the API key null
+s#"api_key":"[^"]*"#"api_key":null#
+a key of 15 characters
+s#"api_key":"[^"]*"#"api_key":"123456789012345"#
+a key of 513 characters
+s#"api_key":"[^"]*"#"api_key":"$long"#
+a dollar in a secret
+s#whsec_#whsec_\$HOME#
+a tab in a secret
+s#whsec_#whsec_$(printf '\t')#
+a signing id without its secret
+s#"signing_key_id":null#"signing_key_id":"$KID"#
+a signing secret without its id
+s#"signing_secret":null#"signing_secret":"$SS"#
+EOF2
+{ good; good; } | panel set; refused set "a second line"
+{ good; echo; } | panel set; refused set "an empty second line"
+{ good | tr -d '\n'; printf '\0\n'; } | panel set; refused set "a NUL byte"
+panel set < /dev/null; refused set "no input"
+{ good | tr -d '\n'; head -c 5000 /dev/zero | tr '\0' ' '; echo; } | panel set; refused set "too long"
+good | panel show; refused show "the request of set"
+{ printf '%s}' "$HEAD"; head -c 300 /dev/zero | tr '\0' ' '; echo; } | panel show; refused show "too long"
+echo "$HEAD}" | panel set; refused set "the request of show"
+for v in set show; do
+  if [ $v = set ]; then good; else echo "$HEAD}"; fi | sed 's/"client":"demo"/"client":"demo-two"/' | panel $v; refused $v "another client's slug" wrong_client
+done
+installed; mv $ENVF /tmp/real.env; good | sed 's/"client":"demo"/"client":"other"/' | panel set
+is "panel set: another client's slug is refused before the env file is looked at" "$rc $(field reason)" "2 wrong_client"; mv /tmp/real.env $ENVF
+installed; good | panel set --other-domain; is "panel set with a second argument: refused" "$rc $(same && echo same) $(ups)" "2 same 0"
+good | panel --status; is "the automation user gets no other form: --status is refused" "$rc $(field reason)" "4 not_root"
+panel "${ARGS[@]}" < /dev/null; is "the automation user gets no other form: the typed one is refused" "$rc $(field reason) $(same && echo same)" "4 not_root same"
+
+# the same guards, lock and way back as for a person
+installed; req $LIB2 false school.example dashboard.school.example "$AK2" "$WS2" | panel set
+is "panel set, another library: refused (6), nothing changed, the values in force are told" "$rc $(field reason) $(field library) $(sets) $(same && echo same) $(ups)" "6 library_differs $LIB 1110011 same 0"
+req $LIB2 true school.example dashboard.school.example "$AK2" "$WS2" | panel set
+is "panel set, another library on purpose: changed" "$rc $(field status) $(field library)" "0 updated $LIB2"
+installed; printf 'VSTREAM_SIGNING_KEY_ID=%s\nVSTREAM_SIGNING_SECRET=%s\n' "$KID" "$SS" >> $ENVF; cp -p $ENVF /tmp/env.before; cp $ENVF /tmp/applied
+req $LIB2 true school.example dashboard.school.example "$AK2" "$WS2" | panel set
+is "panel set, another library while the old one's signing pair is set: a new pair is needed" "$rc $(field reason) $(same && echo same) $(ups)" "2 new_secrets_needed same 0"
+req $LIB2 true school.example dashboard.school.example "$AK2" "$WS2" '"vskid_NEWNEWNEWNEW"' '"vss_NEWNEWNEWNEWNEW"' | panel set
+is "panel set, another library with a new pair: changed" "$rc $(field status) $(sets) $(grep -c '^VSTREAM_SIGNING_KEY_ID=vskid_NEWNEWNEWNEW$' $ENVF)" "0 updated 1111111 1"
+for hosts in "school.example,evil.example dashboard.school.example" "school.example dashboard.evil.example"; do
+  installed; req $LIB false ${hosts% *} ${hosts#* } "$AK2" "$WS2" | panel set
+  is "panel set, a host of another domain: refused (6): $hosts" "$rc $(field reason) $(same && echo same)" "6 other_domain same"
+done
+installed; grep -v '^PUBLIC_API_URL=' /opt/app/.env > /tmp/dotenv; cat /tmp/dotenv > /opt/app/.env; good "$AK2" | panel set
+is "panel set, no PUBLIC_API_URL to compare with: refused, not only said" "$rc $(field reason) $(same && echo same)" "4 config same"
+installed; echo ok > /tmp/webhook-says; echo "VSTREAM_API_KEY=$AK2" > /tmp/bad-lines; good "$AK2" | panel set
+is "panel set, not healthy with the new key: rolled back (20), no webhook check, the old fingerprints" "$(psum) $(same && echo same) $(prints)" "20 set $RID rolled_back not_healthy 20 true not_run same $PRINTS None None"
+installed; touch /tmp/up-fails; good "$AK2" | panel set; rm -f /tmp/up-fails
+is "panel set, going back fails too: 21, the marker kept" "$rc $(field status) $(ls /opt/app/.deploy | grep -c pending)" "21 rollback_failed 1"
+echo "$HEAD}" | panel show; is "panel show: says on stderr that a run is unfinished" "$rc $(grep -c 'cut off or failed' /tmp/err)" "0 1"
+good | panel set; is "panel set again finishes it" "$rc $(field status) $(ls /opt/app/.deploy | grep -c pending)" "0 updated 0"
+installed; flock -o /opt/app/.deploy/deploy.lock sleep 30 & sleep 1; t=$(date +%s); good "$AK2" | panel set; t=$(($(date +%s) - t)); kill %1 2> /dev/null; wait 2> /dev/null
+is "panel set, a deploy holds the lock: busy (3) after about 10 s, nothing changed" "$rc $(field status) $(field reason) $(same && echo same) $([ $t -ge 9 ] && [ $t -le 20 ] && echo short)" "3 busy deploy_running same short"
+installed; touch /tmp/slow-up; good "$AK2" > /tmp/request; { bash -c 'SUDO_USER=edtech-ops exec setsid -w bash /dev/fd/8 set 8< '"$S"' < /tmp/request 2> /dev/null' | true; }; rm -f /tmp/request
+for _ in $(seq 1 40); do [ -e /opt/app/.deploy/video-install.pending ] || [ "$(ups)" = 0 ] || break; sleep 0.5; done
+is "panel set, the connection is lost at once: the work is finished on the server" "$(ups) $(grep -cxF "VSTREAM_API_KEY=$AK2" /tmp/applied) $(ls /opt/app/.deploy | grep -c pending)" "1 1 0"
 
 # ── no secret anywhere but in the env file ──
 printf '%s\n' "$AK" "$WS" "$KID" "$SS" "$AK2" "$WS2" secretAAAA secretBBBB second-line-pasted > /tmp/secrets

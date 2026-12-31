@@ -184,6 +184,10 @@ that order. Both files are root:root with mode 0600. A seal request writes a fre
 sidecar is missing, the recipient changes, or the tar input changes, including when `--adopt` appends Gunicorn
 settings. Otherwise it keeps the archive.
 
+The same line (as given, a comment at its end included, plus one newline) is written to `/etc/edtech/seal-recipient`
+(root 0644): the only recipient `server-env seal` ever uses ("Sealed env files" below). Pass the company's public key on
+every new server. It is not counted in `changed`.
+
 The last stdout line is JSON on success and failure. Exit codes are 0 for success, 1 for failure or refusal,
 and 2 for bad arguments.
 
@@ -334,8 +338,8 @@ digest.
 | login shell | `/usr/local/lib/edtech/edtech-ops-dispatch` | even `su edtech-ops` or a session without a command only reaches the dispatcher |
 | `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
 | `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
-| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show`, `… panel-endpoints.sh set`, `… purge-demo.sh dry-run`, `… purge-demo.sh apply`, `… set-stage.sh check` and `… set-stage.sh live` | the privileged actions, see below |
-| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`, `set-stage.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass) and `video-install.sh` (VSTREAM_VIDEO.md), in no sudoers rule | edtech-ops cannot change what it runs, and cannot run the 0700 ones at all |
+| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show`, `… panel-endpoints.sh set`, `… purge-demo.sh dry-run`, `… purge-demo.sh apply`, `… set-stage.sh check`, `… set-stage.sh live`, `… video-install.sh show`, `… video-install.sh set` and `… env-seal.sh seal` | the privileged actions, see below |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`, `set-stage.sh`, `video-install.sh`, `env-seal.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass), in no sudoers rule | edtech-ops cannot change what it runs, and cannot run the 0700 one at all |
 | `/etc/edtech/features/` | root 0755, created when missing | the signed flags folder the stack mounts read-only |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
 | `/etc/edtech/release_signers` | root 0644, one `allowed_signers` line `edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>`, **only when `scripts/server/release-signing.pub` is next to the script** (one `ssh-ed25519` key line; checked with `ssh-keygen -l`) | the pinned release key (P10): deploy.sh then requires a release.json signed by it (DEPLOY_SCRIPT.md "Signed releases"). Without the file nothing is pinned (the transition: unsigned deploys with a WARNING). A run without the file never removes a pinned key; a new file (a rotation) replaces it |
@@ -402,6 +406,15 @@ every other spelling.
 purge. The dispatcher `exec`s `sudo -n /usr/local/lib/edtech/set-stage.sh check|live` (the sudoers rules allow exactly
 those two arguments); the request is one JSON line on stdin. See "The server's stage" below. Refused at the dispatcher:
 `set-stage`, `set-stage uat`, `set-stage live x`, `set-stage  live`, `set-stage live; id` and every other spelling.
+
+**`video-install show`** and **`video-install set`** (exactly) tell and set this client's VStream video values. The
+dispatcher `exec`s `sudo -n /usr/local/lib/edtech/video-install.sh show|set`; the request, with the secrets of `set`, is
+one JSON line on stdin, so no secret is ever in a command, a process list or a log. Contract and limits: VSTREAM_VIDEO.md
+"Setting the values from the panel". The form a person types is refused for `edtech-ops`.
+
+**`server-env seal`** (exactly) hands out this server's env files, sealed. The dispatcher `exec`s
+`sudo -n /usr/local/lib/edtech/env-seal.sh seal`; the request is one JSON line on stdin. See "Sealed env files" below.
+Refused at the dispatcher: `server-env`, `server-env seal x`, `server-env --seal-to f`, `env-seal seal` and every other spelling.
 
 **The break-glass is never reachable from here.** `features-trust-reset.sh` (a suspected leak of the trusted key,
 signer.md §6.3) is root 0700, named in no sudoers rule and in no dispatcher verb: only the owner in the root shell
@@ -604,12 +617,61 @@ or `deploy_running` (deploy.sh's lock, or an unfinished deploy), exit 3; `demo_d
 renamed over `deploy.conf` (root:root 0600). When any step fails the file stays as it was, still `uat`. Tests:
 `scripts/server/tests/set-stage.sh`.
 
+## Sealed env files (`server-env seal`)
+
+The control panel keeps a copy of each server's `.env` and `backend/.env.prod` that it cannot read: they are sealed on the
+server to the company's recovery key, whose private half is never on a server or in the panel.
+
+**The recipient is fixed on the server, never in the request.** Whoever holds the panel's key could otherwise name a key of
+their own and read every secret of the client. `/etc/edtech/seal-recipient` (root 0644) holds the one public key line. Two
+things write it, both root: Prepare (`server-env.sh --seal-to`) and, at a root shell:
+
+```bash
+bash /usr/local/lib/edtech/env-seal.sh --set-recipient <file with the public key line>
+```
+
+**A changed company recovery key therefore needs this root step on every server.** The panel cannot change it, by design; until
+it is done, a server answers `recipient_differs`. A server prepared before this script existed answers `no_recipient` until
+the step is done once.
+
+Both writers store the line byte for byte as they were given it, a comment at its end included, plus one newline.
+`recipient_sha256` is the sha256 of exactly that, so the caller must hash the very line that Prepare passes.
+
+stdin, one line of at most 512 bytes, the keys in this order, nothing else:
+
+```json
+{"schema":"edtech-env-seal/1","request_id":"<uuid>","client":"<slug>","recipient_sha256":"<64 hex>"}
+```
+
+stdout: the armored age file (a tar of the two files), nothing before it, then one JSON line, the last:
+
+```json
+{"step":"env-seal","request_id":"<uuid>","status":"sealed","sealed_sha256":"<64 hex>","size":1234,
+ "recipient_sha256":"<64 hex>","reason":null,"exit_code":0}
+```
+
+`sealed_sha256` and `size` are of exactly the armored text, its last newline included. `unchanged` (exit 0): the env files and
+the recipient are the same as at the last seal, and the same text comes again (kept as `/root/edtech-env-<slug>.armored.age`,
+root 0600). Without a success there is only the JSON line, and nothing was sealed:
+
+| Exit | `status`, `reason` |
+| --- | --- |
+| 2 | `refused`: `usage`, `bad_input`, `wrong_client` |
+| 3 | `busy`: `busy` (another seal or `server-env.sh`), `deploy_running` (a deploy or a change of the settings), after 10 s |
+| 4 | `failed`: `not_root`, `config` (also: `age` is not installed; this verb installs nothing) |
+| 5 | `failed`: `seal_failed`, `too_large` (over 1 MB) |
+| 6 | `refused`: `no_recipient`, `recipient_differs` |
+
+There is never a plaintext copy on the disk. To read a sealed file, with the private key, away from the server:
+`age -d -i <private key> sealed.age | tar -tf -`. Test: `scripts/server/tests/env-seal.sh`.
+
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
 **Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly six root-owned files as root, with no password:
 `/usr/local/lib/edtech/deploy.sh`, the two installers `report-token-install.sh` and `features-install.sh` (these
 two with no argument at all, and `features-install.sh` also with exactly `rotate`), and `panel-endpoints.sh` (with
-exactly `show` or `set`), `purge-demo.sh` (with exactly `dry-run` or `apply`) and `set-stage.sh` (with exactly `check` or `live`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
+exactly `show` or `set`), `purge-demo.sh` (with exactly `dry-run` or `apply`), `set-stage.sh` (with exactly `check` or `live`), `video-install.sh`
+(with exactly `show` or `set`) and `env-seal.sh` (with exactly `seal`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
 setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
 both the dispatcher and the script validate.
 
@@ -658,3 +720,7 @@ over real SSH:
 - `set-stage check|live` over SSH: the sudo rules list exactly those two arguments, other spellings are refused at the
   dispatcher (126) and through sudo, a modified copy is refused (digest pin); check, live, and live again answer `ready`,
   `set` and `already`. Every other case: `scripts/server/tests/set-stage.sh`.
+- `video-install show|set` and `server-env seal` over SSH: the sudo rules list exactly those arguments (not `--status`, not
+  `--set-recipient`), a modified copy is refused, another client's request and a malformed one are refused (2), and a server
+  without a fixed recipient answers `no_recipient`. Every other case: `scripts/server/tests/video-install.sh` and
+  `scripts/server/tests/env-seal.sh`.
