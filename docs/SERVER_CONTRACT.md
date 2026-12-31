@@ -181,6 +181,8 @@ Target layout for a new server. Owner `root:root` unless stated.
 │                                                         only. Takes the deploy lock; recreates django and worker
 ├── env-seal.sh                               root 0755   sudoers pins its sha256 (exactly `seal`); EDTECH_OPS.md "Sealed
 │                                                         env files". `--set-recipient` is root shell only
+├── client-config.sh                          root 0755   sudoers pins its sha256 (exactly `show` or `set`): the payment
+│                                                         and contact blocks of client-config.json; EDTECH_OPS.md
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
                                                           optional REPORTING_AGENT=on|off (default off; §5.6);
@@ -222,7 +224,8 @@ Target layout for a new server. Owner `root:root` unless stated.
 /etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
                                                           features-install.sh "" and features-install.sh rotate,
                                                           panel-endpoints.sh show and set, purge-demo.sh dry-run and apply, set-stage.sh check and live,
-                                                          video-install.sh show and set, env-seal.sh seal, each by sha256
+                                                          video-install.sh show and set, env-seal.sh seal, client-config.sh show and set,
+                                                          each by sha256
 /etc/edtech/panel-endpoints.d/                root 0700   GAP 15: the values before each `panel-endpoints set`
                                                           (<UTC time>.env, 0600, values only; the last 10 kept)
 /etc/edtech/report-signing/                   root:edtech-report-key 0750   the server's report-signing key

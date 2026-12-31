@@ -5,6 +5,7 @@ set` on a server (scripts/server, docs/EDTECH_OPS.md). Pure Python: no database,
 A value has three states: text (shown), "" (nothing is shown), None (not set in the file: for a contact the site shows
 what was built into it). For a payment value "" and None are the same, so an empty one is not written.
 """
+import base64
 import hashlib
 import json
 import re
@@ -174,3 +175,38 @@ def _rest(data):
 
 def sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+# ── the answer to the server script ──────────────────────────────────────────────────────────────────────────
+def answer(action, data: bytes, count='-') -> list[str]:
+    """The lines of `manage.py client_config_edit` (its docstring has the form) for `data`: the request line, a line
+    break, the file. `count`: the open timed exams, or "-"."""
+    head, _, raw = data.partition(b'\n')
+    lines = []
+
+    def values(name, blocks, content):
+        body = ','.join(f'"{b}":{json.dumps(blocks[b], separators=(",", ":"))}' for b in BLOCKS)
+        lines.append(f'{name} {body},"sha256":"{sha256(content)}"')
+
+    def result(status, reason=None, field=None):
+        return [*lines, f'RESULT {status} {reason or "-"} {field or "-"} {count}']
+
+    try:
+        request = read_request(action, head)
+        try:
+            values('BEFORE', blocks_of(checked(raw)), raw)
+        except ValueError as exc:
+            raise Refused('config') from exc
+        if action == 'show':
+            return result('ok')
+        wanted = clean(request)
+        if request['expect_sha256'] != sha256(raw):
+            raise Refused('changed_meanwhile')
+        new = edit(raw, wanted)
+    except Refused as exc:
+        return result('refused', exc.reason, exc.field)
+    values('AFTER', wanted, new)
+    if new == raw:
+        return result('unchanged')
+    lines.append('FILE ' + base64.b64encode(new).decode('ascii'))
+    return result('ok')

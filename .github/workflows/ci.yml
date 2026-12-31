@@ -70,13 +70,15 @@ jobs:
         run: scripts/server/tests/video-install.sh
       - name: Sealed env files (a throwaway key; scripts/server/tests/env-seal.sh)
         run: scripts/server/tests/env-seal.sh
+      - name: Payment and contact details (fake docker, the app's own checks; scripts/server/tests/client-config.sh)
+        run: scripts/server/tests/client-config.sh
       - id: changed
         name: Did this pull request change the server side?
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --name-only "$BASE_SHA"...HEAD | grep -Eq '^(scripts/server/|deploy/(backup|restore)\.sh|docker-compose\.prod\.yml|docker/|backend/core/management/commands/release_gate\.py|backend/core/migration_policy\.py)'; then
+          if git diff --name-only "$BASE_SHA"...HEAD | grep -Eq '^(scripts/server/|deploy/(backup|restore)\.sh|docker-compose\.prod\.yml|docker/|backend/core/management/commands/(release_gate|client_config_edit)\.py|backend/core/client_config(_edit)?\.py|backend/core/migration_policy\.py)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Throwaway-server tests

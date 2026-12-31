@@ -10,8 +10,6 @@ old one. Writes nothing. The output is ASCII, one item a line, for the server sc
     RESULT ok|unchanged|refused <reason or -> <field or -> <open timed exams or ->
 A value never goes to stderr or a log.
 """
-import base64
-import json
 import sys
 from datetime import timedelta
 
@@ -44,38 +42,12 @@ class Command(BaseCommand):
         parser.add_argument('action', choices=('show', 'set'))
 
     def handle(self, *args, **options):
-        action = options['action']
-        head, _, raw = self._stdin().partition(b'\n')
-        try:
-            request = cce.read_request(action, head)
-            try:
-                self._line('BEFORE', cce.blocks_of(cce.checked(raw)), raw)
-            except ValueError as exc:
-                raise cce.Refused('config') from exc
-            if action == 'show':
-                return self._result('ok')
-            wanted = cce.clean(request)
-            if request['expect_sha256'] != cce.sha256(raw):
-                raise cce.Refused('changed_meanwhile')
-            new = cce.edit(raw, wanted)
-        except cce.Refused as exc:
-            return self._result('refused', exc.reason, exc.field)
-        self._line('AFTER', wanted, new)
-        if new == raw:
-            return self._result('unchanged')
-        self.stdout.write('FILE ' + base64.b64encode(new).decode('ascii'))
-        self._result('ok')
-
-    def _stdin(self):
-        return sys.stdin.buffer.read()
-
-    def _line(self, name, blocks, raw):
-        body = ','.join(f'"{b}":{json.dumps(blocks[b], separators=(",", ":"))}' for b in cce.BLOCKS)
-        self.stdout.write(f'{name} {body},"sha256":"{cce.sha256(raw)}"')
-
-    def _result(self, status, reason=None, field=None):
         try:
             count = open_timed_exams()
         except Exception:   # information only: a database fault must not hide the answer
             count = '-'
-        self.stdout.write(f'RESULT {status} {reason or "-"} {field or "-"} {count}')
+        for line in cce.answer(options['action'], self._stdin(), count):
+            self.stdout.write(line)
+
+    def _stdin(self):
+        return sys.stdin.buffer.read()
