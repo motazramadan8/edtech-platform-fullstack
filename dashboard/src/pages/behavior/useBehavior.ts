@@ -23,19 +23,19 @@ export const VIOLATIONS = new Set(["devtools_open", "right_click", "copy_text", 
 export const label = (type: string) => t(`behavior.ev_${type}`, { defaultValue: type });
 const mmss = (s: unknown) => (typeof s === "number" ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 
-/** Human summary of the metadata the moderator actually needs. */
-export function describe(ev: BehaviorEvent): string {
+/** Human summary of the metadata the moderator actually needs. The redesigned screen passes formatDurationV2 (units in its language). */
+export function describe(ev: BehaviorEvent, duration: (seconds: number) => string = formatDuration): string {
   const m = ev.metadata as Record<string, unknown>;
   const parts: string[] = [];
   if (m.lecture_id) parts.push(t("behavior.lectureN", { id: m.lecture_id }));
   if (ev.event_type.startsWith("video_")) {
     if (typeof m.position === "number") parts.push(t("behavior.atPosition", { pos: mmss(m.position) }));
-    if (typeof m.duration === "number" && m.duration > 0) parts.push(t("behavior.watchedFor", { dur: formatDuration(m.duration) }));
+    if (typeof m.duration === "number" && m.duration > 0) parts.push(t("behavior.watchedFor", { dur: duration(m.duration) }));
     if (ev.event_type === "video_seek") parts.push(`${mmss(m.from)} → ${mmss(m.to)}`);
   }
   if (ev.event_type === "download_tool_detected" && m.user_agent) parts.push(String(m.user_agent).slice(0, 80));
   if (ev.event_type === "copy_text" && m.selected) parts.push(`“${String(m.selected).slice(0, 60)}”`);
-  if (ev.event_type === "idle_end" && typeof m.idle_duration === "number") parts.push(formatDuration(m.idle_duration));
+  if (ev.event_type === "idle_end" && typeof m.idle_duration === "number") parts.push(duration(m.idle_duration));
   return parts.join(" · ");
 }
 

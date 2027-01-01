@@ -73,7 +73,7 @@ export function BehaviorV2() {
     {
       key: "page", header: t("behaviorV2.page"), className: "max-w-[420px]",
       cell: (ev) => {
-        const detail = describe(ev);
+        const detail = describe(ev, formatDurationV2);
         return (
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-mono text-xs text-ui-ink-soft" dir="ltr" title={ev.page}>{ev.page}</span>
