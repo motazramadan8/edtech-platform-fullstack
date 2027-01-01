@@ -138,7 +138,7 @@ function OverviewTab({ p, exams }: { p: StudentProfile; exams: boolean }) {
   const per = p.personal;
   const c = p.contact;
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
       <div className="flex flex-col gap-4">
         <Section title={t("studentProfile.personalInfo")} icon={<User size={16} className="text-ui-primary-ink" aria-hidden="true" />}>
           <InfoGrid rows={[

@@ -50,8 +50,8 @@ function DevicesCard({ userId }: { userId: number }) {
       const Icon = ICON[d.kind];
       return <span className="inline-flex items-center gap-2 font-medium"><Icon size={15} aria-hidden="true" className="text-ui-ink-muted" />{kindLabel(d)}</span>;
     } },
-    { key: "first", header: t("devices.firstSeen"), cell: (d) => formatDate(d.first_seen, false) },
-    { key: "last", header: t("devices.lastSeen"), cell: (d) => formatDate(d.last_seen) },
+    { key: "first", header: t("devices.firstSeen"), className: "whitespace-nowrap", cell: (d) => formatDate(d.first_seen, false) },
+    { key: "last", header: t("devices.lastSeen"), className: "whitespace-nowrap", cell: (d) => formatDate(d.last_seen) },
     ...(data.can_change ? [{ key: "remove", header: <span className="sr-only">{t("devices.remove")}</span>, cell: (d: StudentDevice) => (
       <WriteAction><Btn size="sm" tone="danger" onClick={() => removeDevice(d)}>{t("devices.remove")}</Btn></WriteAction>
     ) }] : []),
