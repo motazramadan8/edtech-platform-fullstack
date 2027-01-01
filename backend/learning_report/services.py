@@ -9,7 +9,7 @@ revision only adds exams whose last answers a teacher has marked since. Counting
 would give away what one student changed. So every revision of a day is a part of one and the same document, and what holds
 for one document (withhold.py) holds for all of them together.
 
-The state is counted once for each calendar month, over that month, and goes with its last day. What runs on from one month to the
+The state (not sent yet: SEND_STATE) is counted once for each calendar month, over that month, and goes with its last day. What runs on from one month to the
 next is withheld while it has changed by fewer than 10 (figures.month_state).
 
 A missed night is made good by the next one, for 30 nights; the state of a month for 3.
@@ -36,6 +36,10 @@ AGAIN_DAYS = 30              # a closed day is gone through on each of the 30 ni
 FIRST_DAY = date(2024, 1, 1)   # the panel takes no day before it
 STATEMENT_TIMEOUT_MS = 20_000
 STATE_NIGHTS = 4             # a month's state is counted on its own night, or on the 3 after it
+# The state of a month is not sent yet: every document says `state: null`. Its blocks count the same students in several ways
+# (by month of joining, with access, active, with recordings), and a search over every small population found withheld
+# numbers that they give away together. The figures of a day do not have that. Nothing is lost: the raw rows are kept for ever.
+SEND_STATE = False
 FINAL = frozenset({'conflict', 'day_too_old', 'too_many_revisions'})   # nothing more is sent of this day
 
 
@@ -93,7 +97,7 @@ def _count_state(row, closed):
     as it has none. A count that fails, or a server that was away, is made good for STATE_NIGHTS nights; until then the day
     waits, as its state goes with the first revision or never."""
     from courses.question_types import speaking_enabled
-    if row.state is not None or row.content is not None or not figures.has_state(row.day):
+    if not SEND_STATE or row.state is not None or row.content is not None or not figures.has_state(row.day):
         return True
     if (closed - row.day).days >= STATE_NIGHTS:
         return True

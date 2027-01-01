@@ -45,6 +45,12 @@ account that `seed_demo` made.
 | `state.cohorts` | of each month of joining (24 at most): joined, and active in each month since |
 | `state.speaking` | the active students with and without AI Speaking recordings, by score and by number of recordings; `null` where it is off. Their exam scores are always `"hidden"` |
 
+**The state is not sent yet: every document says `state: null`** (`SEND_STATE` in `backend/learning_report/services.py`). Its
+blocks count the same students in several ways, and a search over every small population found withheld numbers that the blocks
+give away together: 30 joined and 127 active less the 100 of the older month say that 3 never came. The daily figures do not have
+that. Before it is switched on, one rule has to hold over all blocks at once and over the months after each other, and that
+search has to find nothing. What is said of the state below is how it is built, not what goes out today.
+
 ### What was sent is never changed
 
 **The rule:** each number is counted once and sent once. The server keeps what it sent (`LearningDay.content`) and sends the

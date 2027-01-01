@@ -27,6 +27,17 @@ SECRET = 's' * 48
 DAY = date(2026, 11, 17)
 SERVER = '00000000-0000-4000-8000-000000000001'
 
+SHIPPED_STATE = services.SEND_STATE
+_state_on = mock.patch.object(services, 'SEND_STATE', True)   # the tests of the state are about the day it is switched on
+
+
+def setUpModule():
+    _state_on.start()
+
+
+def tearDownModule():
+    _state_on.stop()
+
 
 def at(day, hour=12, minute=0):
     return datetime(day.year, day.month, day.day, hour, minute, tzinfo=figures.TZ)
@@ -837,6 +848,16 @@ class StateOfAMonth(TestCase):
             first = self.prepare()
             self.assertEqual((first['revision'], first['state']), (1, None))
             self.assertIsNone(self.prepare()['state'])
+
+    def test_as_shipped_no_document_has_a_state_and_none_is_counted(self):
+        self.assertIs(SHIPPED_STATE, False)
+        with mock.patch.object(services, 'SEND_STATE', SHIPPED_STATE), self.broken() as counted, night(self.END):
+            services.start()
+            document = self.prepare()
+            self.assertEqual((document['revision'], document['state'], document['truncated']), (1, None, []))
+            self.assertIsNotNone(document['rest'])   # the month's small exams still go with its last day
+        counted.assert_not_called()
+        self.assertIsNone(LearningDay.objects.get(day=self.END).state)
 
     def test_a_second_state_is_left_out(self):
         with night(self.END):
