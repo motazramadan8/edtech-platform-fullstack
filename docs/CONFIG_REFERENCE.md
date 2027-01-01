@@ -156,6 +156,7 @@ Public, bundled into JS. Field → actually consumed?
 | `contact.phone/email/address/addressEn` | `frontend/src/lib/contact.ts`; `settings.contact` of the server wins | V |
 | `contact.whatsapp`, `social.*`, `supportUrl` | `lib/contact.ts`, `siteConfig.ts` → legal pages contact list (`pages/legal/LegalSection.tsx`), student sidebar support link (supportUrl, else WhatsApp), `components/common/SocialLinks.tsx`, template and Mahmoud footers; render nothing when unset. HTTPS / phone format checked at build time by the plugin. Captain's landing `Footer.tsx` keeps its own placeholder `href: "#"` links | V |
 | `meta.title/description/adminTitle/lang` | `clients/vite-brand-plugin.ts:15-25` (index.html) | V |
+| `meta.staffLang` | `dashboard/src/i18n/index.ts`: the staff dashboard's language in a browser where nobody has switched it yet; `ar` or `en`, unset = `en` | V |
 | `meta.dir` | template landing only; app uses i18n direction | V / I |
 | `assets.*` | favicon via plugin; `logoDark` in the student sidebar, `iconmark` in auth and the template landing (`assets.logo` removed in G3: unused) | V |
 | `colors.*` | plugin injects `--color-atlantic/--color-astral/--color-gold` and the `theme` overrides (`clients/vite-brand-plugin.ts`); `colors.cta` and the `--brand-*` vars removed in G3 (nothing read them) | V |

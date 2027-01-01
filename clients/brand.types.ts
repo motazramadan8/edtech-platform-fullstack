@@ -16,7 +16,11 @@ export interface BrandConfig {
   social: { facebook?: string; instagram?: string; youtube?: string; tiktok?: string };
   /** HTTPS support link. The student sidebar falls back to WhatsApp when omitted. */
   supportUrl?: string;
-  meta: { title: string; description: string; adminTitle: string; lang: string; dir: "rtl" | "ltr" };
+  meta: {
+    title: string; description: string; adminTitle: string; lang: string; dir: "rtl" | "ltr";
+    /** The staff dashboard's language until a staff member chooses one in that browser. Unset: English. */
+    staffLang?: "ar" | "en";
+  };
   /** Paths served from each app's /public directory. */
   assets: { logoDark: string; iconmark: string; favicon: string };
   /**

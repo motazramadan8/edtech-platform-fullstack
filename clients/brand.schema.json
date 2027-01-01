@@ -50,7 +50,8 @@
         "description": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 300 },
         "adminTitle": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 90 },
         "lang": { "enum": ["ar", "en"] },
-        "dir": { "enum": ["rtl", "ltr"] }
+        "dir": { "enum": ["rtl", "ltr"] },
+        "staffLang": { "enum": ["ar", "en"] }
       }
     },
     "assets": {
