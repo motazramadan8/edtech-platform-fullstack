@@ -14,6 +14,7 @@ export const BRAND: BrandConfig = {
     adminTitle: "Mahmoud El-Saeed — Admin",
     lang: "ar",
     dir: "rtl",
+    staffLang: "ar",
   },
   assets: {
     logoDark: "/badge.svg",
