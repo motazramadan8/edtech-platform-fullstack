@@ -3,7 +3,7 @@ import { useVideoTracking } from './useVideoTracking'
 import { useWatchProgress } from './watchProgress'
 import { useTranslation } from 'react-i18next'
 import {
-  Check, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, ShieldAlert, Volume2, VolumeX,
+  Check, Loader2, Maximize, Maximize2, Minimize, Minimize2, Pause, Play, RotateCcw, RotateCw, Settings, ShieldAlert, Volume2, VolumeX,
 } from 'lucide-react'
 import { MovingWatermark } from './Watermark'
 import {
@@ -11,6 +11,7 @@ import {
 } from './engines'
 import type { LectureVideo } from '@/types/api'
 import { PlaybackRenewalContext, VStreamTicketContext, createSourceRenewal } from './sourceRenewal'
+import { useVstreamBar } from './useVstreamBar'
 import { vstreamEngine } from './vstreamEngine'
 import { externalSource, isHlsUrl } from './externalHls'
 
@@ -184,6 +185,12 @@ function Player({ video, watermark, interactive, raisedWatermark = false }: Prot
   // VStream lectures: only its own controls, never two bars; full screen is ours (this whole box). Its frame then has the clicks and the keys; the rules of
   // the in-video questions still hold (playback past an open question is sent back, `onTime`).
   const ownControls = kind === 'vstream'
+  const isFull = fullscreen || pseudoFull
+  /** a question or a message lies over their bar */
+  const barCovered = blocked || tampered || !!state.error
+  /** the way out of full screen is always seen: also when their bar is covered, or not there yet */
+  const showExit = isFull && (barCovered || !state.ready)
+  const bar = useVstreamBar(ownControls && state.playing && !barCovered)
   const togglePlay = () => (blocked ? undefined : state.playing ? engine()?.pause() : engine()?.play())
   const seekTo = (to: number) => engine()?.seek(interactive?.guard ? interactive.guard(state.current, to) : to)
   const seekBy = (d: number) => seekTo(state.current + d)
@@ -267,6 +274,7 @@ function Player({ video, watermark, interactive, raisedWatermark = false }: Prot
       tabIndex={0}
       onKeyDown={onKey}
       onMouseMove={poke}
+      {...(ownControls ? bar.box : {})}
       onTouchStart={poke}
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
@@ -301,21 +309,40 @@ function Player({ video, watermark, interactive, raisedWatermark = false }: Prot
         ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
         : <MovingWatermark text={watermark} onTamper={onTamper} />}
 
-      {/* Our full screen. Always visible: the mouse moves over their frame, which tells this page nothing. Up to 860 px
-          their player shows its own button whatever the library says (their CSS), and on an iPhone that one opens Apple's
-          player without a watermark: there ours lies exactly over it (4 to 32 px from the edge up to a box of 380, then 8 to 40: their settings start there). Wider, theirs is hidden and the
-          corner holds their settings, so ours goes to the top; also over a question. */}
-      {ownControls && (fullscreen || pseudoFull || (!state.error && !blocked)) && (
+      {/* One bar, VStream's own: play, time and volume on its left; the settings and full screen on its right. Their full
+          screen stays off in the library, so nothing in their frame can open it (on an iPhone it would be Apple's
+          player, without a watermark). Ours sits in their bar (places measured, docs/VSTREAM_VIDEO.md):
+          - up to 860 px their CSS shows a full-screen button that does nothing: ours lies over it without a picture, so
+            what is seen comes and goes with their bar by itself;
+          - wider, ours takes the place of their "fill the screen" button, which has no setting, beside the settings, and
+            `useVstreamBar` shows and hides it with their bar. From 621 to 860 px a blurred spot covers that button. */}
+      {ownControls && !barCovered && (
+        <div className="@container pointer-events-none absolute inset-0 z-[5]">
+          {bar.watch && <div data-testid="bar-watch" className="pointer-events-auto absolute inset-0 hidden @min-[621px]:block" {...bar.watch} onClick={togglePlay} />}
+          {bar.edge && <div data-testid="bar-edge" className="pointer-events-auto absolute inset-0 hidden @min-[621px]:block" {...bar.edge} onClick={togglePlay} />}
+          <div data-testid="fill-cover" {...bar.cover} className={`pointer-events-auto absolute bottom-3 right-[68px] hidden h-[34px] w-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_75%,transparent)] @min-[621px]:block @min-[861px]:hidden ${bar.shown ? '' : 'opacity-0'}`} />
+        </div>
+      )}
+      {ownControls && (isFull || !barCovered) && (
         <div className="@container pointer-events-none absolute inset-0 z-[45]">
           <button
             type="button"
+            {...bar.button}
             onClick={() => void toggleFullscreen()}
-            aria-label={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')}
-            title={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')}
-            className={`pointer-events-auto absolute grid h-11 cursor-pointer place-items-center bg-black/85 text-white hover:bg-black focus-visible:outline-2 focus-visible:outline-white ${
-              blocked ? 'right-2 top-2 w-11 rounded-full' : 'bottom-1.5 right-1 w-7 rounded-lg before:absolute before:-inset-y-1.5 before:-right-1 before:left-0 @min-[381px]:right-2 @min-[381px]:w-8 @min-[381px]:before:-right-2 @min-[861px]:bottom-auto @min-[861px]:right-2 @min-[861px]:top-2 @min-[861px]:w-11 @min-[861px]:rounded-full @min-[861px]:before:hidden'}`}
+            aria-label={isFull ? t('player.exitFullscreen') : t('player.fullscreen')}
+            title={isFull ? t('player.exitFullscreen') : t('player.fullscreen')}
+            className={`group/full pointer-events-auto absolute grid h-11 cursor-pointer place-items-center text-white focus-visible:outline-2 focus-visible:outline-white ${
+              showExit ? 'right-2 top-2 w-11 rounded-full bg-black/85 hover:bg-black' : 'bottom-[3px] right-2 w-6 before:absolute before:-right-2 before:inset-y-0 before:left-0 @min-[381px]:bottom-[7px] @min-[381px]:right-3 @min-[381px]:w-7 @min-[381px]:before:-right-3 @min-[861px]:right-10 @min-[861px]:before:right-0 @min-[1280px]:bottom-2.5 @min-[1280px]:right-[46px] @min-[1280px]:w-8'}`}
           >
-            {fullscreen || pseudoFull ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
+            {showExit
+              ? <Minimize className="h-5 w-5" />
+              : <>
+                  {/* hides their button; without an edge, so that ours stands on the bar as the settings do */}
+                  <span aria-hidden="true" className={`pointer-events-none absolute -inset-x-[3px] top-[5px] hidden h-[34px] backdrop-blur-md backdrop-brightness-95 transition-opacity duration-300 [mask-image:radial-gradient(closest-side,#000_55%,transparent)] @min-[861px]:block ${bar.shown ? '' : 'opacity-0'}`} />
+                  <span data-testid="full-icon" className={`relative grid h-6 w-6 place-items-center rounded transition-opacity duration-300 group-focus-visible/full:bg-[var(--ui-primary-ink,var(--brand-primary))] group-focus-visible/full:opacity-100 @min-[381px]:h-7 @min-[381px]:w-7 @min-[1280px]:h-8 @min-[1280px]:w-8 ${bar.hovered ? 'bg-[var(--ui-primary-ink,var(--brand-primary))] opacity-100' : bar.shown ? 'opacity-0 @min-[861px]:opacity-100' : 'opacity-0'}`}>
+                    {isFull ? <Minimize2 className="h-4 w-4" strokeWidth={2.75} /> : <Maximize2 className="h-4 w-4" strokeWidth={2.75} />}
+                  </span>
+                </>}
           </button>
         </div>
       )}
