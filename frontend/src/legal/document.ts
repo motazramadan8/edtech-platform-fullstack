@@ -16,6 +16,7 @@
  * Blank lines separate paragraphs.
  */
 import { BRAND } from '@client/brand'
+import type { Contact } from '@/lib/contact'
 
 export const LEGAL_DOCS = ['terms', 'privacy', 'return-policy'] as const
 export type LegalDoc = (typeof LEGAL_DOCS)[number]
@@ -42,15 +43,15 @@ export function legalSource(doc: LegalDoc, lang: LegalLang, files = { client: CL
 export const LEGAL_VARS = ['brandName', 'legalName', 'jurisdiction', 'email', 'phone', 'address'] as const
 export type LegalVars = Record<(typeof LEGAL_VARS)[number], string>
 
-export function legalVars(lang: LegalLang, brand = BRAND): LegalVars {
+export function legalVars(lang: LegalLang, contact: Contact, brand = BRAND): LegalVars {
   const en = lang === 'en'
   return {
     brandName: `${brand.name.primary} ${brand.name.accent}`.trim(),
     legalName: en ? brand.legalNameEn ?? brand.legalName : brand.legalName,
     jurisdiction: en ? brand.legal.jurisdictionEn ?? brand.legal.jurisdiction : brand.legal.jurisdiction,
-    email: brand.contact.email,
-    phone: brand.contact.phone,
-    address: en ? brand.contact.addressEn ?? brand.contact.address : brand.contact.address,
+    email: contact.email ?? '',
+    phone: contact.phone ?? '',
+    address: contact.address ?? '',
   }
 }
 

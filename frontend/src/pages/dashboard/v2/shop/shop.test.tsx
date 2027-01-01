@@ -55,7 +55,7 @@ const order = (extra: Partial<Order> = {}): Order => ({
   payment_method_display: 'InstaPay', total_amount: '500.00', created_at: NOW, paid_at: null,
   items: [{ id: 1, course_id: 3, title: 'Course C', price: '300.00', thumbnail: null }, { id: 2, course_id: null, title: 'Old item', price: '200.00', thumbnail: null }],
   proof_status: 'NONE', proof_url: null, proof_uploaded_at: null, proof_rejection_reason: '', payment_reference: '',
-  payment_details: { instapay: 'fixture@instapay', wallet: '01000000009', instructions: 'Fixture instructions' }, ...extra,
+  payment_details: { instapay: 'fixture@instapay', wallet: '01000000009', instructions: 'حوّل على 0100 000 0009' }, ...extra,
 })
 
 function Where() {
@@ -196,6 +196,7 @@ describe.each(['v1', 'v2'] as const)('orders and the payment proof (/orders), %s
     expect(screen.getByText(i18n.t('payment.accepted'))).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: i18n.t('payment.send') })).toHaveLength(1) // only the unpaid order
     expect(screen.getByText('fixture@instapay')).toBeInTheDocument()
+    expect(screen.getByText('0100 000 0009', { selector: 'bdo[dir="ltr"]' }).parentElement).toHaveTextContent('حوّل على 0100 000 0009')
   })
 
   it('validates the file exactly as today and uploads with the same fields', async () => {

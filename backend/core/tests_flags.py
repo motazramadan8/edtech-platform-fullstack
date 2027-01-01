@@ -6,6 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase
 
@@ -51,6 +52,13 @@ class ConfigFileTests(SimpleTestCase):
         self.assertEqual({k: v for k, v in got_flags.items() if k != 'cart'}, {k: v for k, v in defaults().items() if k != 'cart'})
         self.assertEqual(got_settings, {'brand_name': 'Acme', 'payment': {'instapay': 'acme@instapay'}})
 
+    def test_contact_details(self):
+        given = {'phone': ' +20 101 234 5678 ', 'whatsapp': '+20 101 234 5678', 'email': 'office@school.test',
+                 'address': 'الجيزة، مصر', 'address_en': 'Giza, Egypt'}
+        got = validate({'settings': {'contact': given}})[1]['contact']
+        self.assertEqual(got, {**given, 'phone': '+20 101 234 5678'})
+        self.assertEqual(validate({'settings': {'contact': {'email': ''}}})[1]['contact'], {'email': ''})   # hides the line
+
     def test_staff_ui_v2_is_on_unless_the_file_says_otherwise(self):
         # Owner decision 22 Dec 2026: the redesigned staff screens are the default. A file without the key (Captain
         # English, Awaad) gets them; an explicit false keeps the previous screens; El-Saeed's hand-set true is unchanged.
@@ -72,6 +80,16 @@ class ConfigFileTests(SimpleTestCase):
             {'settings': {'brand_name': 3}},
             {'settings': {'payment': {'iban': 'x'}}},
             {'settings': {'payment': 'x'}},
+            {'settings': {'contact': 'x'}},
+            {'settings': {'contact': {'fax': '1'}}},
+            {'settings': {'contact': {'phone': 1}}},
+            {'settings': {'contact': {'phone': 'javascript:alert(1)'}}},
+            {'settings': {'contact': {'whatsapp': '123'}}},
+            {'settings': {'contact': {'whatsapp': '01012345678'}}},
+            {'settings': {'contact': {'whatsapp': '0020 101 234 5678'}}},
+            {'settings': {'contact': {'email': 'a@b'}}},
+            {'settings': {'contact': {'email': 'a@b.test?bcc=c@d.test'}}},
+            {'settings': {'contact': {'address': '<b>x</b>'}}},
         ]
         for data in bad:
             with self.subTest(data=data), self.assertRaises(ClientConfigError):
@@ -149,6 +167,11 @@ class ClientConfigEndpointTests(BaseAPITest):
             for value in (True, False):
                 with self.subTest(flag=name, value=value), flags(**{name: value}):
                     self.assertIs(self.client.get(self.URL).json()['flags'][name], value)
+
+    def test_contact_only_when_this_server_sets_it(self):
+        self.assertNotIn('contact', self.client.get(self.URL).json())
+        with self.settings(CLIENT={**settings.CLIENT, 'CONTACT': {'phone': '01012345678', 'email': ''}}):
+            self.assertEqual(self.client.get(self.URL).json()['contact'], {'phone': '01012345678', 'email': ''})
 
 
 class FlagEnforcementTests(BaseAPITest):
