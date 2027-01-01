@@ -2479,10 +2479,10 @@
     "count_other": "{{count}} devices",
     "overLimit": "When a student opens one device too many",
     "refuse": "Refuse the new device",
-    "replace": "Let it in and sign out the oldest device",
+    "replace": "Sign out the oldest device",
     "overLimitHint": {
       "REFUSE": "The student sees a message to ask you to remove an old device.",
-      "REPLACE": "The device used longest ago is signed out at once. A device with a running exam is never signed out."
+      "REPLACE": "The new device gets in, and the device used longest ago is signed out at once. A device with a running exam is never signed out."
     },
     "save": "Save",
     "saved": "Saved.",
