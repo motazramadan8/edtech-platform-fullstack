@@ -10,9 +10,10 @@ import { useFeature, useModuleOn } from "@/lib/features";
 import { usePermissions } from "@/lib/permissions";
 import {
   useGetAtRiskReportQuery, useGetCourseLecturesReportQuery, useGetCoursesReportQuery, useGetExamsReportQuery,
-  useGetIntegrityReportQuery, type LectureFunnelRow, type RiskReason,
+  useGetIntegrityReportQuery, type LectureFunnelRow, type OffenderRow, type RiskReason,
 } from "@/services/analyticsApi";
 import { useGetCoursesQuery } from "@/services/coursesApi";
+import { t } from "@/i18n";
 
 const STUDENT_VIEW = ["students.view_generalsecondarystudent", "students.view_igstudent", "students.view_adultlearner"];
 export type Tab = "overview" | "atRisk" | "courses" | "exams" | "integrity";
@@ -89,6 +90,9 @@ export function useExamsReport(filters: Filters, paged = false) {
     paged ? { ...filters, assessment, page } : { ...filters, assessment });
   return { assessment, setAssessment, data, isLoading, isError, isFetching, page, setPage };
 }
+
+/** A deleted account keeps its figures and has no name (as in the orders list). */
+export const offenderName = (r: OffenderRow) => (r.user_erased ? t("ordersV2.deletedAccount") : r.name);
 
 /** Integrity: the search and the page of students with the most violations. */
 export function useIntegrityReport(days: number) {

@@ -103,6 +103,7 @@ export interface ExamsReport {
 
 export interface OffenderRow {
   user_id: number;
+  user_erased?: boolean;
   name: string | null;
   phone: string | null;
   total: number;
