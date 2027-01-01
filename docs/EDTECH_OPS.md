@@ -653,7 +653,9 @@ The answer is the last line on stdout; a value stands nowhere else, not in stder
 {"step":"client-config","action":"set","request_id":"<uuid>","status":"updated","payment":{},"contact":{},"sha256":"<64 hex>","field":null,"open_timed_exams":0,"restarted":true,"reason":null,"exit_code":0}
 ```
 
-`payment` and `contact` hold every key, as the file has them after the run (`null` when they are not known). `field` names a
+`payment` and `contact` hold every key, as the site shows them after the run (`null` when they are not known). A payment value
+that the file does not name but the server's environment does (`PAYMENT_INSTAPAY`, `PAYMENT_WALLET`, `PAYMENT_INSTRUCTIONS`) is
+shown too; taking it away writes `""` into the file, which hides it. `field` names a
 value that was not accepted. `open_timed_exams`: students inside a timed exam now, `null` when the app could not say.
 
 | Exit | status: reason |

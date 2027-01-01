@@ -20,7 +20,7 @@
 #   {"step":"client-config","action":"show"|"set","request_id":"<uuid>"|null,"status":"ok"|"updated"|"unchanged"|"refused"|
 #    "busy"|"failed"|"rolled_back"|"rollback_failed","payment":{..}|null,"contact":{..}|null,"sha256":"<64 hex>"|null,
 #    "field":"contact.phone"|null,"open_timed_exams":N|null,"restarted":true|false,"reason":"<code>"|null,"exit_code":N}
-#   payment and contact are the values in the file after the run. A value stands in this line only: never in stderr or a log.
+#   payment and contact are the values the site shows after the run. A value stands in this line only: never in stderr or a log.
 #   show with reason unfinished_change: a `set` was cut off, so the site may still run with the values before it.
 #   show while a `set` is at work: busy, deploy_running (the values are not settled yet).
 # Exit: 0 ok, updated, unchanged; 2 usage bad_input wrong_client bad_value arabic_digits; 3 deploy_running; 4 not_root config

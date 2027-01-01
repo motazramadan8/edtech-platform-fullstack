@@ -3,7 +3,9 @@ for byte (flags, names, spacing, order). Used by `manage.py client_config_edit`,
 set` on a server (scripts/server, docs/EDTECH_OPS.md). Pure Python: no database, no file access.
 
 A value has three states: text (shown), "" (nothing is shown), None (not set in the file: for a contact the site shows
-what was built into it). For a payment value "" and None are the same, so an empty one is not written.
+what was built into it). For a payment value "" and None are the same, so an empty one is not written; unless the
+server's environment has one (`env`, PAYMENT_*): the site falls back to it when the file does not name the value, so it
+counts as shown, and only an "" in the file hides it.
 """
 import base64
 import hashlib
@@ -96,11 +98,13 @@ def clean(request) -> dict:
     return wanted
 
 
-def blocks_of(data) -> dict:
-    """The two blocks of a parsed file, complete, in the form of `clean`."""
-    settings = data.get('settings', {})
-    return {block: {n: ((settings.get(block, {}).get(n) or None) if block == 'payment' else settings.get(block, {}).get(n))
-                    for n in names} for block, names in BLOCKS.items()}
+def blocks_of(data, env=None) -> dict:
+    """The two blocks as the site shows them, complete, in the form of `clean`. `env`: the payment values of the
+    environment, which stand in for those that the file does not name (project/settings.py, CLIENT['PAYMENT'])."""
+    settings, env = data.get('settings', {}), env or {}
+    payment, contact = settings.get('payment', {}), settings.get('contact', {})
+    return {'payment': {n: (payment[n] if n in payment else env.get(n)) or None for n in BLOCKS['payment']},
+            'contact': {n: contact.get(n) for n in BLOCKS['contact']}}
 
 
 # ── the text of the file ─────────────────────────────────────────────────────────────────────────────────────
@@ -155,27 +159,29 @@ def checked(raw: bytes) -> dict:
     return data
 
 
-def edit(raw: bytes, wanted: dict) -> bytes:
+def edit(raw: bytes, wanted: dict, env=None) -> bytes:
     """The new file, or `raw` itself when the values are those in force. Raises Refused('config') when it cannot be done."""
     try:
         text, old = raw.decode('utf-8'), checked(raw)
     except ValueError as exc:   # ClientConfigError is one too
         raise Refused('config') from exc
-    if blocks_of(old) == wanted:
+    if blocks_of(old, env) == wanted:
         return raw
-    given = {b: {k: v for k, v in wanted[b].items() if v is not None} or None for b in BLOCKS}
+    hidden = {n: '' for n in BLOCKS['payment'] if (env or {}).get(n)}   # a payment value left out would bring these back
+    given = {b: {k: v for k, v in ((k, hidden.get(k) if v is None and b == 'payment' else v) for k, v in wanted[b].items())
+                 if v is not None} or None for b in BLOCKS}
     new = text
     if _settings_at(new) is None:
         new = _put(new, _skip(new, 0), 'settings', {})
     for block, value in given.items():
-        if blocks_of(old)[block] != wanted[block]:
+        if blocks_of(old, env)[block] != wanted[block]:
             new = _put(new, _settings_at(new), block, value)
     # The proof: read back, it holds the wanted values, the app accepts it, and nothing else differs.
     try:
         got = checked(new.encode('utf-8'))
     except ValueError as exc:
         raise Refused('config') from exc
-    if blocks_of(got) != wanted or _rest(got) != _rest(old):
+    if blocks_of(got, env) != wanted or _rest(got) != _rest(old):
         raise Refused('config')
     return new.encode('utf-8')
 
@@ -190,9 +196,9 @@ def sha256(raw: bytes) -> str:
 
 
 # ── the answer to the server script ──────────────────────────────────────────────────────────────────────────
-def answer(action, data: bytes, count='-') -> list[str]:
+def answer(action, data: bytes, count='-', env=None) -> list[str]:
     """The lines of `manage.py client_config_edit` (its docstring has the form) for `data`: the request line, a line
-    break, the file. `count`: the open timed exams, or "-"."""
+    break, the file. `count`: the open timed exams, or "-". `env`: see blocks_of."""
     head, _, raw = data.partition(b'\n')
     lines = []
 
@@ -206,7 +212,7 @@ def answer(action, data: bytes, count='-') -> list[str]:
     try:
         request = read_request(action, head)
         try:
-            values('BEFORE', blocks_of(checked(raw)), raw)
+            values('BEFORE', blocks_of(checked(raw), env), raw)
         except ValueError as exc:
             raise Refused('config') from exc
         if action == 'show':
@@ -214,7 +220,7 @@ def answer(action, data: bytes, count='-') -> list[str]:
         wanted = clean(request)
         if request['expect_sha256'] != sha256(raw):
             raise Refused('changed_meanwhile')
-        new = edit(raw, wanted)
+        new = edit(raw, wanted, env)
     except Refused as exc:
         return result('refused', exc.reason, exc.field)
     values('AFTER', wanted, new)

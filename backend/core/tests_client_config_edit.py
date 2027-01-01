@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import os
 import random
 from datetime import timedelta
 from unittest import mock
@@ -113,13 +114,14 @@ class EditTests(SimpleTestCase):
 
 
 class CommandTests(BaseAPITest):
-    def run_it(self, action, file=FILE, **change):
+    def run_it(self, action, file=FILE, env=None, **change):
         request = {'schema': cce.SCHEMA, 'request_id': 'r', 'client': 'c'}
         if action == 'set':
             request |= {'expect_sha256': cce.sha256(file.encode()), 'payment': PAYMENT, 'contact': CONTACT}
         raw = json.dumps(request | change).encode() + b'\n' + file.encode()
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(Command, '_stdin', lambda _self: raw):
+        env = {'PAYMENT_INSTAPAY': '', 'PAYMENT_WALLET': '', 'PAYMENT_INSTRUCTIONS': ''} | (env or {})
+        with mock.patch.object(Command, '_stdin', lambda _self: raw), mock.patch.dict(os.environ, env):
             call_command('client_config_edit', action, stdout=out, stderr=err)
         self.assertEqual(err.getvalue(), '')
         self.assertTrue(out.getvalue().isascii())
@@ -144,6 +146,24 @@ class CommandTests(BaseAPITest):
         again = self.run_it('set', file=new.decode())
         self.assertEqual(again['RESULT'], 'unchanged - - 0')
         self.assertNotIn('FILE', again)
+
+    def test_a_payment_value_of_the_environment_is_shown_and_can_be_taken_away(self):
+        """Students see it as long as the file does not name it, so the panel must too; "" in the file hides it."""
+        env, file = {'PAYMENT_WALLET': '01000000001', 'PAYMENT_INSTAPAY': 'env@instapay'}, FILE.replace(', "wallet": ""', '')
+        shown = json.loads('{' + self.run_it('show', file=file, env=env)['BEFORE'] + '}')['payment']
+        self.assertEqual(shown, {'instapay': 'old@instapay', 'wallet': '01000000001', 'instructions': None})   # the file wins
+        same = self.run_it('set', file=file, env=env, payment=shown, contact=NONE['contact'])
+        self.assertEqual(same['RESULT'], 'unchanged - - 0')
+        for gone in (None, ''):
+            got = self.run_it('set', file=file, env=env, payment={**shown, 'wallet': gone}, contact=NONE['contact'])
+            self.assertEqual(json.loads('{' + got['AFTER'] + '}')['payment'], {**shown, 'wallet': None})
+            new = base64.b64decode(got['FILE']).decode()
+            self.assertEqual(json.loads(new)['settings']['payment'], {'instapay': 'old@instapay', 'wallet': ''})
+            self.assertEqual(json.loads('{' + self.run_it('show', file=new, env=env)['BEFORE'] + '}')['payment'],
+                             {**shown, 'wallet': None})
+            validate(json.loads(new))
+        none = self.run_it('set', file='{}', env=env, payment=NONE['payment'], contact=NONE['contact'])
+        self.assertEqual(json.loads(base64.b64decode(none['FILE']))['settings'], {'payment': {'instapay': '', 'wallet': ''}})
 
     def test_refusals(self):
         for change, result in (({'expect_sha256': '0' * 64}, 'changed_meanwhile -'), ({'extra': 1}, 'bad_input -'),
