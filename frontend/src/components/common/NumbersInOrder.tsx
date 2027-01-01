@@ -14,7 +14,8 @@ const NUMBER = new RegExp(`(?<![A-Za-z_@/+]|${D}|[A-Za-z]${SEP}?[.:–-]|${D}[.:
 const SPLIT = new RegExp(`((?<=${D}{10})${SEP}|${SEP}(?=${D}{10}))`)
 // An Egyptian mobile number in groups with an amount before or after it
 const MOBILE = `[0٠۰][1١۱][0125٠١٢٥۰۱۲۵](?:[ \\u00a0.–-]?${D}){8}`
-const WITH_AMOUNT = new RegExp(`^(?:(${D}{1,6})(${SEP}))?(${MOBILE})(?:(${SEP})(${D}{1,6}))?$`)
+const AMOUNT = `[1-9١-٩۱-۹]${D}{0,5}(?:[.,٫٬]${D}{1,2})?`
+const WITH_AMOUNT = new RegExp(`^(?:(${AMOUNT})(${SEP}))?(${MOBILE})(?:(${SEP})(${AMOUNT}))?$`)
 const INTERNATIONAL = /^(?:[A-Za-z]|\+|00|٠٠|۰۰)/
 
 const parts = (run: string) =>
