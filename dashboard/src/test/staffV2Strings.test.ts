@@ -37,6 +37,8 @@ const NOT_UI = /^(services|store|i18n)\//;
 /** Right in every language; each entry says why. */
 const ALLOW: { file: string; text: string; why: string }[] = [
   { file: "components/layout/v2/StaffSideNav.tsx", text: "English", why: "the language switch names English in English (lang=\"en\")" },
+  { file: "pages/auth/v2/LoginV2.tsx", text: "English", why: "the language switch names English in English (lang=\"en\")" },
+  { file: "pages/auth/useStaffLogin.ts", text: "`Bearer ${result.access}`", why: "the Authorization header of the sign-in calls, never shown" },
   { file: "pages/students/v2/ProfileActions.tsx", text: "WhatsApp", why: "brand name" },
   { file: "pages/students/v2/ProfileActions.tsx", text: "`WhatsApp ${phone}`", why: "brand name and a phone number" },
   { file: "pages/reports/v2/ReportTabsV2.tsx", text: "IDM ×", why: "product name (Internet Download Manager)" },

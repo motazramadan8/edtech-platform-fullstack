@@ -3,8 +3,9 @@
  * §3.2, §6.2). Chosen once, in StaffUiVersionProvider above the shell; screens read useStaffUiVersion().
  *
  * - Until /api/client-config/ answers: 'loading'. If it fails: 'v1' (the default), never an endless spinner.
- * - While the lecture studio or the course builder is open, the value is held: a flag change never swaps the
- *   screen under unsaved work. The new value applies on the next route that is neither.
+ * - While the lecture studio, the course builder or the sign-in page is open, the value is held: a flag change never
+ *   swaps the screen under unsaved work (or under a typed password: signing in resets the API cache, so the config is
+ *   fetched again there). The new value applies on the next route that is none of them.
  * - The redesigned staff screens are light by default; dark is the staff member's choice, remembered here.
  */
 import { createContext, useContext } from 'react'
@@ -16,6 +17,7 @@ export type StaffTheme = 'light' | 'dark'
 const HOLD_ROUTES = [
   /^\/studio\/lectures\/[^/]+\/?$/,
   /^\/courses\/[^/]+\/?$/, // the course builder (courses/:courseId); not the list, not /legacy
+  /^\/login\/?$/,
 ]
 
 export function isHoldRoute(pathname: string): boolean {
