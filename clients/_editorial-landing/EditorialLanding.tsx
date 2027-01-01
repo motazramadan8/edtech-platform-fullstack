@@ -1,6 +1,6 @@
 /**
  * The editorial landing: a portrait-led page with a pixel headline, a crossing marquee and scroll-driven motion. One
- * design for any client, driven by the client's brand (`@client/brand`: name, contact) and its landing.json with
+ * design for any client, driven by the client's brand (`@client/brand`: name, contact, unless the server sets the contact) and its landing.json with
  * `template: "editorial/1"` (clients/landing.editorial.schema.json: colours, copy in Arabic and English, photo,
  * sections; a section left out of the file is not shown). clients/<slug>/Landing.tsx is a one-liner that renders it.
  *
@@ -15,6 +15,7 @@ import { BRAND } from "@client/brand";
 import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
 import { SocialLinks } from "@/components/common/SocialLinks";
 import { currentLanguage } from "@/i18n";
+import { useContact } from "@/lib/contact";
 import { hasSession as signedIn } from "@/lib/authSession";
 import { EditorialLandingView } from "./EditorialLandingView";
 import { initLandingFx } from "./fx/initLandingFx";
@@ -22,10 +23,8 @@ import { parseEditorial } from "./types";
 
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-const { phone, email, whatsapp } = BRAND.contact;
-const CONTACT = { phone, email, whatsappUrl: whatsapp && `https://wa.me/${whatsapp.replace(/\D/g, "")}` };
-
 export function EditorialLanding({ content: raw }: { content: unknown }) {
+  const contact = useContact(); // what the server sets wins over the brand
   const language = currentLanguage(); // the page has no language switch: the visitor's choice is already made
   const content = useMemo(() => parseEditorial(raw, language), [raw, language]);
   const isPending = localStorage.getItem("pendingApproval") === "true";
@@ -61,7 +60,7 @@ export function EditorialLanding({ content: raw }: { content: unknown }) {
     <EditorialLandingView
       brand={BRAND}
       content={content}
-      contact={CONTACT}
+      contact={contact}
       rootRef={rootRef}
       effects
       withLoader={withLoader}

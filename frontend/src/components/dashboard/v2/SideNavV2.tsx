@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { BookOpen, ClipboardCheck, FileText, LayoutGrid, LifeBuoy, LineChart, LogOut, Moon, Receipt, Sparkles, Sun, User } from 'lucide-react'
 import { BRAND } from '@client/brand'
 import { SITE_CONFIG } from '@/constants/siteConfig'
+import { useContact } from '@/lib/contact'
 import { useTheme } from '@/context/ThemeContext'
 import { clearCredentials, selectCurrentToken } from '@/features/auth/authSlice'
 import { logout } from '@/lib/session'
@@ -50,7 +51,8 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
   const isOff = useFeatureOff()
   const nav = (isParent ? PARENT_NAV : STUDENT_NAV)
     .filter((n) => !isOff(n.feature))
-  const supportUrl = SITE_CONFIG.supportUrl ?? SITE_CONFIG.whatsappUrl
+  const { whatsappUrl } = useContact()
+  const supportUrl = SITE_CONFIG.supportUrl ?? whatsappUrl
 
   // the exams entry and the results entry share /results: the hash tells them apart
   const isActive = (to: string) => {

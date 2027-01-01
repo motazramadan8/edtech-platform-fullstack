@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { BRAND } from "@client/brand";
 import { currentLanguage } from "@/i18n";
-import { SITE_CONFIG } from "@/constants/siteConfig";
+import { useContact } from "@/lib/contact";
 import LegalLayout from "@/pages/legal/LegalLayout";
 import { ContactList, LegalSection as Section } from "@/pages/legal/LegalSection";
 import {
@@ -34,7 +34,9 @@ function InlineText({ parts }: { parts: Inline[] }) {
 export default function LegalDocumentPage({ doc }: { doc: LegalDoc }) {
   useTranslation(); // re-render on a language switch
   const lang = currentLanguage();
-  const parsed = useMemo(() => parseLegal(legalSource(doc, lang), legalVars(lang)), [doc, lang]);
+  const contact = useContact();
+  const { phone, email, address } = contact;
+  const parsed = useMemo(() => parseLegal(legalSource(doc, lang), legalVars(lang, { phone, email, address })), [doc, lang, phone, email, address]);
   const labels = lang === "en"
     ? { phone: "Phone:", email: "Email:", address: "Address:" }
     : { phone: "الهاتف:", email: "البريد الإلكتروني:", address: "العنوان:" };
@@ -50,7 +52,7 @@ export default function LegalDocumentPage({ doc }: { doc: LegalDoc }) {
               {block.items.map((item, k) => <li key={k}><InlineText parts={item} /></li>)}
             </ul>
           ) : (
-            <ContactList key={j} phone={SITE_CONFIG.phone} email={SITE_CONFIG.email} address={SITE_CONFIG.address} labels={labels} />
+            <ContactList key={j} contact={contact} labels={labels} />
           ),
         );
         return section.title

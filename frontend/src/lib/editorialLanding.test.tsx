@@ -6,11 +6,11 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { landingTemplateDir } from "../../../clients/vite-brand-plugin";
 
-const { holder, fx } = vi.hoisted(() => {
+const { holder, fx, server } = vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
     matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false, onchange: null,
   })) as unknown as typeof window.matchMedia;
-  return { holder: { brand: {} as unknown }, fx: { fail: false } };
+  return { holder: { brand: {} as unknown }, fx: { fail: false }, server: { contact: undefined as undefined | Record<string, string> } };
 });
 // The fixtures live under scripts/, which the image build's context does not have: read at test time, never imported.
 const repo = join(process.cwd(), "..");
@@ -19,7 +19,7 @@ const brand = read("scripts", "tests", "brand", "example", "brand.json");
 const content = read("scripts", "tests", "brand", "editorial", "landing.json");
 
 vi.mock("@client/brand", () => ({ BRAND: holder.brand }));
-vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { powered_by_khatwa: true }, isError: false }) }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { powered_by_khatwa: true, contact: server.contact }, isError: false }) }));
 vi.mock("../../../clients/_editorial-landing/fx/initLandingFx", () => ({
   initLandingFx: () => { if (fx.fail) throw new Error("no motion"); return () => {}; },
 }));
@@ -42,6 +42,7 @@ const change = (path: string[], value: unknown) => {
 beforeEach(async () => {
   localStorage.clear();
   fx.fail = false;
+  server.contact = undefined;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   await i18n.changeLanguage("en");
 });
@@ -108,6 +109,22 @@ describe("EditorialLanding", () => {
     const page = show(content);
     expect(page.querySelector('a[href^="mailto:"]')!.textContent).toBe(brand.contact.email);
     expect(JSON.stringify(content)).not.toMatch(/contact|phone|whatsapp/i);
+  });
+
+  // The client's contact details are changed on the server, without a release: this page must follow.
+  it("shows the contact details set on the server at run time, in place of the built-in ones", () => {
+    server.contact = { phone: "010 1234 5678", email: "office@school.test", whatsapp: "+20 111 222 3335" };
+    const footer = show(content).querySelector("footer")!;
+    expect(footer.querySelector('a[href^="tel:"]')!.getAttribute("href")).toBe("tel:01012345678");
+    expect(footer.querySelector('a[href^="mailto:"]')!.textContent).toBe("office@school.test");
+    expect(footer.querySelector('a[href="https://wa.me/201112223335"]')).not.toBeNull();
+    expect(footer.textContent).not.toContain(brand.contact.email);
+    expect(footer.textContent).not.toContain(brand.contact.phone);
+  });
+
+  it("hides a contact line the server sets to nothing", () => {
+    server.contact = { phone: "", email: "", whatsapp: "" };
+    expect(show(content).querySelectorAll('footer a[href^="tel:"], footer a[href^="mailto:"], footer a[href^="https://wa.me"]')).toHaveLength(0);
   });
 
   it("stays whole without a canvas: no context, or getContext that throws", () => {
