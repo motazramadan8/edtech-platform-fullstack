@@ -660,7 +660,7 @@ value that was not accepted. `open_timed_exams`: students inside a timed exam no
 |---|---|
 | 0 | `ok` (`unfinished_change`: a `set` was cut off, the site may still run with the values before it), `updated`, `unchanged` |
 | 2 | `refused`: `usage`, `bad_input`, `wrong_client`, `bad_value`, `arabic_digits` |
-| 3 | `busy`: `deploy_running`, after 10 s |
+| 3 | `busy`: `deploy_running`: a deploy or a `set` is at work (`set` waits 10 s first, `show` answers at once and names no values) |
 | 4 | `failed`: `config`, `release_too_old` (the running release does not have the command), `unfinished_deploy`, `not_healthy_before`; `refused`: `not_root` |
 | 5 | `failed`: `write_failed`, nothing changed |
 | 6 | `refused`: `changed_meanwhile` |

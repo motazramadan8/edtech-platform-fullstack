@@ -174,7 +174,8 @@ rm -f /tmp/old-release; req | run set; is "and on the newer release again the ne
 reset; cp -p $F $D/client-config.pending; flock -o $D/deploy.lock sleep 5 & sleep .5; echo "$HEAD}" | run show
 is "show while a set is at work: busy, not unfinished" "$rc $(f status) $(f reason) $(f payment)" "3 busy deploy_running null"
 kill %1 2> /dev/null; wait 2> /dev/null; echo "$HEAD}" | run show; is "show after a cut-off one: unfinished" "$rc $(f status) $(f reason)" "0 ok unfinished_change"
-reset; flock -o $D/deploy.lock sleep 5 & sleep .5; echo "$HEAD}" | run show; is "show during a deploy, no change open: the values" "$rc $(f status) $(f reason)" "0 ok null"
+reset; flock -o $D/deploy.lock sleep 5 & sleep .5; echo "$HEAD}" | run show
+is "show while a set is at work that has not written yet: busy, never the old values as if it were over" "$rc $(f status) $(f reason) $(f payment) $(f sha256)" "3 busy deploy_running null null"
 kill %1 2> /dev/null; wait 2> /dev/null
 for what in client-config.pending client-config.json; do
   reset; echo $what > /tmp/full; req | run set; is "a full disk ($what): nothing changed" "$(sum) $(clean)" "5 failed write_failed null false 5 same 0 0"

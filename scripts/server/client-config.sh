@@ -103,7 +103,7 @@ fi
 TARGET=$(tr -cd 'v0-9.' 2> /dev/null < "$STATE_DIR/current_version") || TARGET=""
 [[ $TARGET =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || out failed config 4 "no release is deployed on this server yet"
 
-if [ "$ACTION" = show ] && [ -e "$PENDING" ] && [ -e "$STATE_DIR/deploy.lock" ]; then   # a `set` at work right now is no cut-off one
+if [ "$ACTION" = show ] && [ -e "$STATE_DIR/deploy.lock" ]; then   # a `set` at work has not written yet, or is no cut-off one: no answer about values until it ends
   flock -n "$STATE_DIR/deploy.lock" true || out busy deploy_running 3 "a change or a deploy is running: try again when it has finished"
 fi
 AGAIN=0
