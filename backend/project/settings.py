@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     'interactive',
     'speaking',
     'vstream',
+    'devices',
     'accounts',
     'students',
     'settings_app',
@@ -169,7 +170,7 @@ AUTHENTICATION_BACKENDS = ['accounts.backends.PhoneBackend']
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'devices.authentication.DeviceJWTAuthentication',   # simplejwt's, plus the signed feature `device_limit`
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
