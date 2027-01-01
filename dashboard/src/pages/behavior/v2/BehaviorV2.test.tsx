@@ -33,6 +33,10 @@ vi.mock("@/services/reportsApi", async (orig) => ({
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
 import { BehaviorPage } from "../BehaviorPage";
+import { describe as summary } from "../useBehavior";
+import { formatDurationV2 } from "@/lib/utils";
+import i18n from "@/i18n";
+import type { BehaviorEvent } from "@/types";
 import { currentSearch, LocationProbe, nextPage, pageOf } from "@/test/pager";
 
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Support"], permissions });
@@ -71,6 +75,18 @@ describe("behaviour: the staff_ui_v2 switch", () => {
 });
 
 describe("behaviour v2", () => {
+  it("a duration in the activity list has its unit in the page's language; the current screen's text stays as it was", async () => {
+    const idle = { event_type: "idle_end", metadata: { idle_duration: 245 } } as unknown as BehaviorEvent;
+    const watched = { event_type: "video_pause", metadata: { duration: 5 } } as unknown as BehaviorEvent;
+    await i18n.changeLanguage("ar");
+    try {
+      expect(summary(idle, formatDurationV2)).toBe("4د 5ث");
+      expect(summary(watched, formatDurationV2)).toBe("شاهد 5ث");
+      expect(summary(idle)).toBe("4m 5s");
+    } finally { await i18n.changeLanguage("en"); }
+    expect(summary(idle, formatDurationV2)).toBe("4m 5s");
+  });
+
   it("filters drive the same events call", () => {
     renderBehavior();
     fireEvent.click(screen.getByRole("button", { name: "Violations" }));

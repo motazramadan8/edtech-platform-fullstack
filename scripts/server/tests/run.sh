@@ -139,7 +139,8 @@ derive() {  # derive <version> <extra backend RUN, may be empty>
 }
 derive v1.0.1 ""
 derive v1.0.2 "echo 'import sys; sys.exit(\"broken release (test)\")' > /app/healthcheck.py"
-derive v1.0.3 "echo $MIGRATION | base64 -d > /app/core/migrations/0002_gate_test.py"
+# v1.0.3 also stands for a release from before settings.contact: its own check of client-config.json does not know the block.
+derive v1.0.3 "echo $MIGRATION | base64 -d > /app/core/migrations/0002_gate_test.py && sed -i \"s/{'payment', 'contact'}/{'payment'}/\" /app/core/client_config.py && ! grep -q \"{'payment', 'contact'}\" /app/core/client_config.py"
 derive v1.0.4 ""
 gate_exams() { echo "echo 'import dataclasses as _dc; CATALOG[\"exams\"] = _dc.replace(CATALOG[\"exams\"], gated_since=\"$1\")' >> /app/core/features.py"; }
 derive v1.0.5 "$(gate_exams v1.0.5)"
@@ -218,7 +219,7 @@ assert changed == '-' or d['changed'] == int(changed), d
 assert floor == '-' or d['floor'] == floor, d
 assert want is None or want in (d['reason'] or ''), d
 assert (d['reason'] is None) == (status == 'ok'), d
-for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install', 'panel_endpoints', 'purge_demo', 'set_stage', 'video_install', 'env_seal'):
+for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install', 'panel_endpoints', 'purge_demo', 'set_stage', 'video_install', 'env_seal', 'client_config'):
     assert d['sha256'][k] is None or len(d['sha256'][k]) == 64, d
 PY
 }
@@ -302,11 +303,11 @@ sleep 1
 expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
 expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
 expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
-expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, features-install.sh (\"\" or rotate), panel-endpoints.sh (show or set), purge-demo.sh (dry-run or apply), set-stage.sh (check or live), video-install.sh (show or set) and env-seal.sh (seal), each pinned by sha256" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh set' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh dry-run' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh apply' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/set-stage.sh check' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/set-stage.sh live' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/video-install.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/video-install.sh set' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/env-seal.sh seal' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 13 ]"
+expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, features-install.sh (\"\" or rotate), panel-endpoints.sh (show or set), purge-demo.sh (dry-run or apply), set-stage.sh (check or live), video-install.sh (show or set), env-seal.sh (seal) and client-config.sh (show or set), each pinned by sha256" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh set' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh dry-run' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh apply' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/set-stage.sh check' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/set-stage.sh live' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/video-install.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/video-install.sh set' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/env-seal.sh seal' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/client-config.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/client-config.sh set' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 15 ]"
 expect "P-ROT case 1: break-glass features-trust-reset.sh is root:root 0700 and in no sudoers rule; /etc/edtech/features is root 0755" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/features-trust-reset.sh)\" = 'root:root 700' ] && ! sudo -l -U edtech-ops | grep -q trust-reset && ! grep -rq trust-reset /etc/sudoers /etc/sudoers.d/ && [ \"\$(stat -c '%U %a' /etc/edtech/features)\" = 'root 755' ]"
 expect "sudo: features-install.sh rotate --without-paired-file is refused (root shell only)" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh rotate --without-paired-file' < /dev/null > /dev/null 2>&1"
 expect "sudo: the break-glass is refused for edtech-ops" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-trust-reset.sh --pubkey x --fingerprint y' < /dev/null > /dev/null 2>&1"
-expect "video-install.sh and env-seal.sh are root:root 0755; sudo allows edtech-ops no other form of them" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/video-install.sh /usr/local/lib/edtech/env-seal.sh | sort -u)\" = 'root:root 755' ] && for a in 'video-install.sh' 'video-install.sh --status' 'video-install.sh set x' 'video-install.sh show set' 'video-install.sh --library x --site y' 'env-seal.sh' 'env-seal.sh seal x' 'env-seal.sh --set-recipient /tmp/x'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/\$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
+expect "video-install.sh, env-seal.sh and client-config.sh are root:root 0755; sudo allows edtech-ops no other form of them" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/video-install.sh /usr/local/lib/edtech/env-seal.sh /usr/local/lib/edtech/client-config.sh | sort -u)\" = 'root:root 755' ] && for a in 'video-install.sh' 'video-install.sh --status' 'video-install.sh set x' 'video-install.sh show set' 'video-install.sh --library x --site y' 'env-seal.sh' 'env-seal.sh seal x' 'env-seal.sh --set-recipient /tmp/x' 'client-config.sh' 'client-config.sh set x' 'client-config.sh show set'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/\$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
 expect "sudo: features-install.sh with any argument (--init-floor) is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh --init-floor' < /dev/null > /dev/null 2>&1"
 expect "setup: features floor written once at install: version 0, root:root 0600 in a root 0700 folder" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "sudo: panel-endpoints.sh with another argument (or none, or two) is refused" sx "for a in '' x 'show x' 'set --force'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/panel-endpoints.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
@@ -342,6 +343,8 @@ for cmd in "report-token" "report-token install x" "report-token  install" "repo
            "video-install --library x --site y" "sudo -n /usr/local/lib/edtech/video-install.sh set" \
            "server-env" "server-env seal x" "server-env  seal" "server-env seal; id" "server-env --seal-to /tmp/x" "server-env Seal" \
            "env-seal" "env-seal seal" "env-seal --set-recipient /tmp/x" "sudo -n /usr/local/lib/edtech/env-seal.sh seal" \
+           "client-config" "client-config show x" "client-config  set" "client-config set; id" "client-config Set" "client-config.sh set" \
+           "sudo -n /usr/local/lib/edtech/client-config.sh set" \
            "ping x" "ping; id" " ping" "ping " "Ping" "ping --sudo" $'ping\n'; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
@@ -411,7 +414,7 @@ ss_run "$C" live; [ "$ss" = "0 set live None" ] && sx "grep -qx EDTECH_STAGE=liv
 ss_run "$C" live; [ "$ss" = "0 already live None" ] && pass "set-stage live again: already" || fail "set-stage live again ($ss)"
 sx "cp -a /tmp/pd.keep /usr/local/lib/edtech/purge-demo.sh && cat /tmp/ss.conf > /etc/edtech/deploy.conf && rm -r /tmp/ss.conf $APP/.deploy"
 expect "sudo: a modified set-stage.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/set-stage.sh /tmp/ss.bak && echo '# tampered' >> /usr/local/lib/edtech/set-stage.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/set-stage.sh check' < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/ss.bak /usr/local/lib/edtech/set-stage.sh; exit \$rc"
-say "video-install and server-env seal over SSH: what is answered before the stack is touched"
+say "video-install, server-env seal and client-config over SSH: what is answered before the stack is touched"
 vi_head() { printf '{"schema":"edtech-video-install/1","request_id":"00000000-0000-4000-8000-000000000044","client":"%s"' "$1"; }
 { vi_head "$C"; echo '}'; } | ops "video-install show" > "$WORK/vi.out" 2>&1; rc=$?
 [ $rc -eq 0 ] && [ "$(pd_field "$WORK/vi.out" action) $(pd_field "$WORK/vi.out" status) $(pd_field "$WORK/vi.out" ready)" = "show ok False" ] && pass "video-install show: ok, nothing set yet (the script runs under sudo's digest pin)" || fail "video-install show (rc=$rc: $(cat "$WORK/vi.out"))"
@@ -425,7 +428,13 @@ es_line "$C" | ops "server-env seal" > "$WORK/es.out" 2>&1; rc=$?
 [ $rc -eq 6 ] && [ "$(pd_field "$WORK/es.out" reason)" = no_recipient ] && ! grep -q BEGIN "$WORK/es.out" && pass "server-env seal: no recipient fixed on this server: refused (6), nothing sealed" || fail "server-env seal without a recipient (rc=$rc: $(cat "$WORK/es.out"))"
 es_line "$C" ',"recipient":"age1x"' | ops "server-env seal" > "$WORK/es.out" 2>&1; rc=$?
 [ $rc -eq 2 ] && [ "$(pd_field "$WORK/es.out" reason)" = bad_input ] && pass "server-env seal: a recipient in the request refused (2, bad_input)" || fail "server-env seal with a recipient (rc=$rc: $(cat "$WORK/es.out"))"
-for s in "video-install.sh show" "env-seal.sh seal"; do
+cc_head() { printf '{"schema":"edtech-client-config/1","request_id":"00000000-0000-4000-8000-000000000046","client":"%s"' "$1"; }
+{ cc_head "not-$C"; echo '}'; } | ops "client-config show" > "$WORK/cc.out" 2>&1; rc=$?
+[ $rc -eq 2 ] && [ "$(pd_field "$WORK/cc.out" reason)" = wrong_client ] && pass "client-config show: another client's slug refused (2, wrong_client)" || fail "client-config wrong client (rc=$rc: $(cat "$WORK/cc.out"))"
+{ cc_head "$C"; echo ',"payment":{"wallet":"cc_test_not_a_real_number"}}'; } | ops "client-config set" > "$WORK/cc.out" 2>&1; rc=$?
+[ $rc -eq 2 ] && [ "$(pd_field "$WORK/cc.out" reason)" = bad_input ] && ! grep -q cc_test "$WORK/cc.out" && pass "client-config set: a request that is not the whole one refused (2, bad_input), its value not repeated" || fail "client-config bad request (rc=$rc: $(cat "$WORK/cc.out"))"
+expect "client-config set: the value is in no log of the server" sx "! grep -rq cc_test_not_a_real_number /var/log"
+for s in "video-install.sh show" "env-seal.sh seal" "client-config.sh show"; do
   expect "sudo: a modified ${s% *} is refused (digest pin)" sx "f=/usr/local/lib/edtech/${s% *}; cp -a \$f /tmp/pin.bak && echo '# tampered' >> \$f && ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/$s\" < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/pin.bak \$f; exit \$rc"
 done
 expect "rejected requests are logged to syslog" sx "grep -c 'edtech-ops.*rejected' /var/log/auth.log | grep -qv '^0$'"
@@ -608,6 +617,39 @@ rc=$(deploy_rc broken "deploy v1.0.2" token)
 expect "after rollback: v1.0.1 healthy, state unchanged" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ]"
 expect "no automatic database restore (no restore step, rows untouched)" bash -c "! grep -qi 'pg_restore -d\|restore_db\|\"step\":\"restore' $WORK/broken.jsonl"
 
+say "client-config show and set over SSH on the running stack: the real app checks, the real containers restart"
+cc_field() { python3 -c 'import json, sys; v = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+for k in sys.argv[2].split("."): v = v[k]
+print(v)' "$WORK/$1.out" "$2"; }
+cc_run() {  # cc_run <name> <show|set> <request line> : sets rc
+  printf '%s\n' "$3" | ops "client-config $2" > "$WORK/$1.out" 2> "$WORK/$1.err"; rc=$?
+  { echo "--- $1 rc=$rc"; cat "$WORK/$1.out" "$WORK/$1.err"; } >> "$LOG"
+}
+cc_set() { printf '%s,"expect_sha256":"%s","payment":{"instapay":null,"wallet":%s,"instructions":null},"contact":{"phone":%s,"whatsapp":null,"email":null,"address":null,"address_en":null}}' "$(cc_head "$C")" "$1" "$2" "$3"; }
+cc_env() { docker exec -i "$SRV" bash -c "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml $1"; }
+sx "cp -p $APP/client-config.json /tmp/cc.first"
+cc_run ccshow show "$(cc_head "$C")}"
+[ $rc -eq 0 ] && [ "$(cc_field ccshow status) $(cc_field ccshow open_timed_exams) $(cc_field ccshow contact.phone)" = "ok 0 None" ] && pass "client-config show: ok, no exam open, nothing set" || fail "client-config show on the stack (rc=$rc)"
+old_ids=$(cc_env "ps -q frontend dashboard pgdb redis" < /dev/null | sort)
+cc_run ccset set "$(cc_set "$(cc_field ccshow sha256)" '"01000000009"' '"0100 000 0009"')"
+[ $rc -eq 0 ] && [ "$(cc_field ccset status) $(cc_field ccset restarted) $(cc_field ccset contact.phone)" = "updated True 0100 000 0009" ] && pass "client-config set: updated, the backend restarted and healthy" || fail "client-config set on the stack (rc=$rc)"
+cc_env "exec -T django python -" > "$WORK/ccsite.out" 2>&1 <<'PY'
+import json, urllib.request
+q = urllib.request.Request('http://127.0.0.1:8000/api/client-config/', headers={'Host': 'api.test.example', 'X-Forwarded-Proto': 'https'})
+print(json.load(urllib.request.urlopen(q, timeout=10)).get('contact'))
+PY
+cc_env "exec -T django python manage.py shell -c 'from django.conf import settings; print(settings.CLIENT[\"PAYMENT\"][\"WALLET\"])'" < /dev/null >> "$WORK/ccsite.out" 2>&1
+grep -q "'phone': '0100 000 0009'" "$WORK/ccsite.out" && grep -qx 01000000009 "$WORK/ccsite.out" && pass "client-config set: the site's own endpoint gives the new phone, the app has the new wallet" || fail "client-config set: the site does not show it ($(cat "$WORK/ccsite.out"))"
+[ "$(cc_env "ps -q frontend dashboard pgdb redis" < /dev/null | sort)" = "$old_ids" ] && [ -n "$old_ids" ] && pass "client-config set: the sites, the database and redis were not touched" || fail "client-config set touched another container"
+cc_run ccsame set "$(cc_set "$(cc_field ccset sha256)" '"01000000009"' '"0100 000 0009"')"
+[ $rc -eq 0 ] && [ "$(cc_field ccsame status) $(cc_field ccsame restarted)" = "unchanged False" ] && pass "client-config set, the same values: unchanged, no restart" || fail "client-config set, the same (rc=$rc)"
+cc_run ccbad set "$(cc_set "$(cc_field ccset sha256)" null '"٠١٠٠٠٠٠٠٠٠٩"')"
+[ $rc -eq 2 ] && [ "$(cc_field ccbad reason) $(cc_field ccbad field)" = "arabic_digits contact.phone" ] && pass "client-config set, Arabic digits: refused by the app, the field named" || fail "client-config set, Arabic digits (rc=$rc)"
+cc_run ccnull set "$(cc_set "$(cc_field ccset sha256)" null null)"
+[ $rc -eq 0 ] && [ "$(cc_field ccnull status) $(cc_field ccnull contact.phone)" = "updated None" ] && pass "client-config set, all empty: updated, both blocks gone" || fail "client-config set, all null (rc=$rc)"
+expect "client-config: nothing left over; owner and mode kept" sx "! ls -A $APP $APP/.deploy | grep -qE 'client-config\\.(json\\.|pending)' && [ \"\$(stat -c '%u:%g %a' $APP/client-config.json)\" = \"\$(stat -c '%u:%g %a' /tmp/cc.first)\" ]"
+sx "cat /tmp/cc.first > $APP/client-config.json && rm /tmp/cc.first"
+
 say "CLIENT_SLUG in backend/.env.prod differs from .env -> check_deploy aborts BEFORE the switch"
 sx "echo CLIENT_SLUG=not-$C >> $APP/backend/.env.prod"
 rc=$(deploy_rc slug "deploy v1.0.3" token)
@@ -616,6 +658,13 @@ sx "sed -i '/^CLIENT_SLUG=/d' $APP/backend/.env.prod"
   && pass "slug mismatch: exit 12 at check_deploy, no gate, no switch" || fail "slug mismatch (rc=$rc)"
 expect "check_deploy output names the mismatch (the one-off container got DEPLOY_CLIENT_SLUG)" grep -q "CLIENT_SLUG mismatch: backend env says 'not-$C', compose .env says '$C'" "$WORK/slug.jsonl"
 expect "after the slug abort: v1.0.1 still serving, state unchanged" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ]"
+
+say "contact details in client-config.json and a release that does not know them -> check_deploy aborts BEFORE the switch"
+sx "cp -p $APP/client-config.json /tmp/cc.keep && echo '{\"flags\": {}, \"settings\": {\"contact\": {\"phone\": \"0100\"}}}' > $APP/client-config.json"
+rc=$(deploy_rc contact "deploy v1.0.3" token)
+sx "cat /tmp/cc.keep > $APP/client-config.json && rm /tmp/cc.keep"
+[ "$rc" = 12 ] && grep -q '"step":"check_deploy","status":"failed"' "$WORK/contact.jsonl" && grep -q 'unknown setting(s): contact' "$WORK/contact.jsonl" && ! grep -q '"step":"switch"' "$WORK/contact.jsonl" \
+  && pass "contact details unknown to the release: exit 12 at check_deploy, named, no switch" || fail "contact details unknown to the release (rc=$rc)"
 
 say "deploy v1.0.3: unreviewed migration -> gate aborts BEFORE the switch"
 rc=$(deploy_rc gate "deploy v1.0.3" token)
