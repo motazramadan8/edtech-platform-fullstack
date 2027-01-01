@@ -376,7 +376,7 @@ class DashOrderSerializer(serializers.ModelSerializer):
         from accounts.access import student_profile
         profile = student_profile(obj.user)
         if profile is None:
-            return None
+            return obj.user.full_name if obj.user.erased_at else None   # 'deleted account'; its number is the phone
         return getattr(profile, 'full_name', None) or f'{profile.first_name} {profile.last_name}'
 
 

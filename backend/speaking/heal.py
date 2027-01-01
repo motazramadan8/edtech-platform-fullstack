@@ -10,6 +10,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.erasure import not_erased
+
 from . import client as reviewer
 from . import services
 from .models import CRITERIA, STATUS_READY, SpeakingAttempt, SpeakingConfig
@@ -125,7 +127,7 @@ def heal_zero_results(*, apply=False, client=None, log=lambda line: None):
     """Returns {found, healed, zero, unread, unreachable}. `log` gets one line per recording (ids and marks only)."""
     client = client or reviewer.get_client()
     counts = dict.fromkeys(('found', 'healed', 'zero', 'unread', 'unreachable'), 0)
-    rows = SpeakingAttempt.objects.filter(status=STATUS_READY).exclude(remote_id='').order_by('id')
+    rows = SpeakingAttempt.objects.filter(not_erased('user__'), status=STATUS_READY).exclude(remote_id='').order_by('id')
     ids = [sa.pk for sa in rows.only('id', 'status', 'remote_id', 'result').iterator() if looks_unread(sa)]
     counts['found'] = len(ids)
     for pk in ids:

@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.erasure import not_erased
 from core.permissions import DashboardAccess
 from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.models import AssessmentAttempt, LectureProgress, StudyDay
@@ -187,7 +188,7 @@ class OverviewView(APIView):
             out['attention']['pending_students'] = {'count': count,
                                                     'items': sorted(pending, key=lambda x: x['since'])[:5]}
         if see_exams:
-            waiting = (attempts.filter(review_status=AssessmentAttempt.REVIEW_PENDING)
+            waiting = (attempts.filter(not_erased('user__'), review_status=AssessmentAttempt.REVIEW_PENDING)
                        .select_related('assessment').order_by('submitted_at'))
             items = list(waiting[:5])
             names = _student_names([a.user_id for a in items])
@@ -235,7 +236,7 @@ class OverviewView(APIView):
             out['today']['active_students'] = len(active)
         if see_activity and tracking_on:
             out['today']['online_now'] = (BehaviorSession.objects.filter(
-                ended_at__isnull=True, started_at__gte=now - timedelta(hours=2), user__user_type='STUDENT')
+                not_erased('user__'), ended_at__isnull=True, started_at__gte=now - timedelta(hours=2), user__user_type='STUDENT')
                 .values('user_id').distinct().count())
         if see_courses:
             out['today']['lectures_started'] = LectureProgress.objects.filter(first_opened_at__gte=start_today).count()
@@ -272,20 +273,20 @@ class OverviewView(APIView):
         # ── recent activity feed ─────────────────────────────────────────
         feed = []
         if see_exams:
-            for a in (attempts.filter(user__is_staff=False).select_related('assessment')
+            for a in (attempts.filter(not_erased('user__'), user__is_staff=False).select_related('assessment')
                       .order_by('-submitted_at')[:12]):
                 feed.append({'type': 'exam_submitted', 'at': a.submitted_at, 'user_id': a.user_id,
                              'title': a.assessment.title, 'pct': a.score_pct, 'attempt_id': a.id,
                              'pending': a.review_status == AssessmentAttempt.REVIEW_PENDING})
         if see_students:
-            for usr in User.objects.filter(user_type='STUDENT').order_by('-date_joined')[:5]:
+            for usr in User.objects.filter(not_erased(), user_type='STUDENT').order_by('-date_joined')[:5]:
                 feed.append({'type': 'registered', 'at': usr.date_joined, 'user_id': usr.pk})
         if see_orders:
             for o in Order.objects.order_by('-created_at')[:5]:
                 feed.append({'type': f'order_{o.status.lower()}', 'at': o.created_at, 'user_id': o.user_id,
                              'amount': float(o.total_amount), 'reference': o.reference})
         if see_events:
-            for e in (BehaviorEvent.objects.filter(event_type__in=('download_tool_detected', 'screenshot_attempt',
+            for e in (BehaviorEvent.objects.filter(not_erased('user__'), event_type__in=('download_tool_detected', 'screenshot_attempt',
                                                                    'adblock_detected'))
                       .order_by('-timestamp')[:12]):
                 feed.append({'type': e.event_type, 'at': e.timestamp, 'user_id': e.user_id})

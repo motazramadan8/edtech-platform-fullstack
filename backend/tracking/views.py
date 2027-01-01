@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
+from accounts.erasure import not_erased
 from accounts.throttling import TrackingThrottle
 from core.feature_flags import requires_flag
 from core.permissions import StaffPermission
@@ -89,7 +90,7 @@ class BehaviorSessionViewSet(ReadOnlyModelViewSet):
     serializer_class = BehaviorSessionSerializer
 
     def get_queryset(self):
-        qs = BehaviorSession.objects.select_related('user')
+        qs = BehaviorSession.objects.filter(not_erased('user__')).select_related('user')
         user = self.request.query_params.get('user')
         return qs.filter(user_id=user) if user else qs
 
@@ -99,7 +100,7 @@ class BehaviorEventViewSet(ReadOnlyModelViewSet):
     serializer_class = BehaviorEventSerializer
 
     def get_queryset(self):
-        qs = BehaviorEvent.objects.all()
+        qs = BehaviorEvent.objects.filter(not_erased('user__'))
         p = self.request.query_params
         if p.get('user'):
             qs = qs.filter(user_id=p['user'])

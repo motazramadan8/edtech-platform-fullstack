@@ -10,6 +10,7 @@ import wave
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.cache import cache
 from django.core.files.base import ContentFile
@@ -422,6 +423,9 @@ def _store(sa):
     the link is read again on both sides of the save and never written here, so no result is left without its marks."""
     from courses.models import AssessmentAttempt
     with transaction.atomic():
+        owner = get_user_model().objects.select_for_update().only('erased_at').get(pk=sa.user_id)
+        if owner.erased_at is not None:
+            return   # erased while the service was being asked: its words must not come back (accounts/erasure.py)
         sa.exam_attempt_id = _exam_attempt_id(sa)
         if sa.exam_attempt_id is not None:
             AssessmentAttempt.objects.select_for_update().filter(pk=sa.exam_attempt_id).first()

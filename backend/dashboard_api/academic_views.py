@@ -29,6 +29,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
 from accounts.access import student_profile
+from accounts.erasure import not_erased
 from accounts.parent_views import learning_analytics
 from accounts.throttling import StudentPasswordResetStaffThrottle, StudentPasswordResetTargetThrottle
 from core.permissions import NO_ROLE_DENIAL, StaffPermission, has_dashboard_access
@@ -103,7 +104,7 @@ class ExamReviewStudentsView(APIView):
         attempts = Q()
         if params.get('assessment', '').isdigit():
             attempts &= Q(assessment_attempts__assessment_id=int(params['assessment']))
-        qs = User.objects.filter(user_type='STUDENT').filter(attempts & Q(assessment_attempts__isnull=False))
+        qs = User.objects.filter(not_erased(), user_type='STUDENT').filter(attempts & Q(assessment_attempts__isnull=False))
         search = (params.get('search') or '').strip()
         if search:
             from core.phone import normalize_phone
@@ -212,6 +213,7 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = (AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by', 'user', 'start')
+              .filter(not_erased('user__'))   # nothing left to read or to grade
               .prefetch_related('answer_reviews').order_by('-submitted_at', '-id'))
         params = self.request.query_params
         if params.get('user', '').isdigit():
@@ -364,7 +366,7 @@ class StudentProfileView(APIView):
             'student_profile__preferred_contact_time', 'ig_student_profile__nationality',
             'adult_learner_profile__nationality', 'adult_learner_profile__governorate',
             'adult_learner_profile__current_english_level', 'adult_learner_profile__preferred_contact_time',
-        ), pk=user_id, user_type='STUDENT')
+        ), not_erased(), pk=user_id, user_type='STUDENT')
         viewer = request.user
         profile = student_profile(student)
         track = _track_of(profile)
@@ -550,7 +552,7 @@ class StudentActionView(APIView):
         from students.services import (
             approve_student, reject_student, revoke_user_tokens, suspend_student, unsuspend_student,
         )
-        student = get_object_or_404(User, pk=user_id, user_type='STUDENT')
+        student = get_object_or_404(User, not_erased(), pk=user_id, user_type='STUDENT')
         profile = student_profile(student)
         track = _track_of(profile)
         ensure_student_visible(request.user, track)  # before anything else: no action on an unseen track
@@ -624,7 +626,7 @@ class StudentPasswordResetView(APIView):
         from core.phone import normalize_phone
         from students.services import generate_temporary_password, reset_student_password
 
-        student = get_object_or_404(User, pk=user_id, user_type='STUDENT')
+        student = get_object_or_404(User, not_erased(), pk=user_id, user_type='STUDENT')
         profile = student_profile(student)
         track = _track_of(profile)
         ensure_student_visible(request.user, track)  # before anything else: nothing on an unseen track
@@ -712,7 +714,7 @@ class StudentNoteSerializer(serializers.ModelSerializer):
         return value
 
     def validate_student(self, value):
-        if value.user_type != 'STUDENT':
+        if value.user_type != 'STUDENT' or value.erased_at is not None:
             raise ValidationError('يجب أن يكون المستخدم طالباً.')
         if self.instance is not None and value.pk != self.instance.student_id:
             raise ValidationError('لا يمكن نقل الملاحظة إلى طالب آخر.')

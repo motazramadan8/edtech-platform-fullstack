@@ -6,6 +6,7 @@ filtered by ?course / ?module / ?assessment) are kept for compatibility; their w
 synchronised into ContentPlacement / AssessmentQuestion so both views stay consistent.
 New UI uses the /library/*, /placements/ and /courses/{id}/tree/ endpoints.
 """
+from accounts.erasure import not_erased
 from courses.history import has_student_history
 from courses.question_types import speaking_enabled
 from django.contrib.auth import get_user_model
@@ -520,7 +521,7 @@ class BehaviorSessionViewSet(StaffModelViewSet):
 
     def get_queryset(self):
         from tracking.naming import annotate_user_name, search_users
-        qs = annotate_user_name(BehaviorSession.objects.select_related('user'))
+        qs = annotate_user_name(BehaviorSession.objects.filter(not_erased('user__')).select_related('user'))
         p = self.request.query_params
         if p.get('user', '').isdigit():
             qs = qs.filter(user_id=int(p['user']))
@@ -539,7 +540,7 @@ class BehaviorEventViewSet(StaffModelViewSet):
         from datetime import timedelta
 
         from tracking.naming import GROUPS, NOISE, annotate_user_name, search_users
-        qs = annotate_user_name(BehaviorEvent.objects.select_related('user'))
+        qs = annotate_user_name(BehaviorEvent.objects.filter(not_erased('user__')).select_related('user'))
         p = self.request.query_params
         if p.get('user', '').isdigit():
             qs = qs.filter(user_id=int(p['user']))
@@ -644,7 +645,7 @@ class DashboardEnrollmentViewSet(NoPagination, StaffModelViewSet):
     http_method_names = ['get', 'head', 'options', 'post', 'delete']
 
     def get_queryset(self):
-        qs = Enrollment.objects.select_related(
+        qs = Enrollment.objects.filter(not_erased('user__')).select_related(
             'user', 'course', 'user__student_profile', 'user__ig_student_profile', 'user__adult_learner_profile',
         ).order_by('-created_at')
         p = self.request.query_params
@@ -756,7 +757,7 @@ class IdleReportView(APIView):
     perm_model = BehaviorSession
 
     def get(self, request):
-        data = (BehaviorSession.objects.values('user__id', 'user__phone_number')
+        data = (BehaviorSession.objects.filter(not_erased('user__')).values('user__id', 'user__phone_number')
                 .annotate(total_idle=Sum('total_idle_seconds'), sessions=Count('id')).order_by('-total_idle', 'user__id'))
         rows = lambda page: [  # noqa: E731
             {'user': r['user__id'], 'phone': r['user__phone_number'], 'total_idle': r['total_idle'] or 0,
@@ -785,7 +786,7 @@ class WatchTimeReportView(APIView):
         from django.db.models import IntegerField
         from django.db.models.fields.json import KeyTextTransform
         from django.db.models.functions import Cast
-        rows = (BehaviorEvent.objects.filter(event_type__in=('video_pause', 'video_complete'))
+        rows = (BehaviorEvent.objects.filter(not_erased('user__'), event_type__in=('video_pause', 'video_complete'))
                 .annotate(dur=Cast(KeyTextTransform('duration', 'metadata'), IntegerField()))
                 .values('user__id', 'user__phone_number').annotate(total_watch=Sum('dur'))
                 .order_by('-total_watch', 'user__id'))

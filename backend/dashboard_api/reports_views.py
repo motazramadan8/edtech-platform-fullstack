@@ -31,6 +31,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.erasure import not_erased
 from core.permissions import NO_ROLE_DENIAL, has_dashboard_access
 from courses import tree
 from courses.grading import effective_records
@@ -184,7 +185,7 @@ class OverviewReportView(ReportView):
         kpis = {key: {'value': val, 'previous': prev.get(key), 'change_pct': _pct_change(val, prev.get(key))}
                 for key, val in cur.items()}
         if see_exams:
-            pending = _attempts().filter(review_status=AssessmentAttempt.REVIEW_PENDING)
+            pending = _attempts().filter(not_erased('user__'), review_status=AssessmentAttempt.REVIEW_PENDING)
             if course:
                 pending = pending.filter(course_id=course)
             kpis['pending_grading'] = {'value': pending.count(), 'previous': None, 'change_pct': None}
@@ -267,7 +268,7 @@ def at_risk_rows(*, course=None, search=None):
     now = timezone.now()
     exams_on = is_feature_enabled('exams')
     tracking_on = module_on('student_tracking')   # violations: left out while OFF (§3.1)
-    students = User.objects.filter(user_type='STUDENT', is_active=True, is_suspended=False).filter(
+    students = User.objects.filter(not_erased(), user_type='STUDENT', is_active=True, is_suspended=False).filter(
         Q(student_profile__is_approved=True) | Q(ig_student_profile__is_approved=True)
         | Q(adult_learner_profile__is_approved=True))
     if course:
@@ -518,7 +519,7 @@ class ExamsReportView(ReportView):
             passed=Count('id', filter=Q(score_pct__gte=PASS_PCT, review_status__in=('AUTO', 'PENDING'))
                          | Q(final_pct__gte=PASS_PCT, review_status='REVIEWED')),
             avg_time=Avg('duration_seconds'),
-            pending=Count('id', filter=Q(review_status=AssessmentAttempt.REVIEW_PENDING)),
+            pending=Count('id', filter=not_erased('user__') & Q(review_status=AssessmentAttempt.REVIEW_PENDING)),
         ).order_by('-attempts', 'assessment_id'))
         results = [{
             'assessment_id': r['assessment_id'], 'title': r['assessment__title'],
@@ -562,7 +563,7 @@ class ExamsReportView(ReportView):
             'days': days, 'assessment': assessment, 'pass_mark': PASS_PCT,
             'totals': {'attempts': totals['n'], 'students': totals['students'],
                        'avg_grade': round(totals['avg'], 1) if totals['avg'] is not None else None,
-                       'pending': attempts.filter(review_status=AssessmentAttempt.REVIEW_PENDING).count()},
+                       'pending': attempts.filter(not_erased('user__'), review_status=AssessmentAttempt.REVIEW_PENDING).count()},
             'results': results, 'distribution': distribution, 'hardest_questions': hardest,
         }))
 
@@ -583,7 +584,7 @@ class IntegrityReportView(ReportView):
             if r['day'] in daily:
                 daily[r['day']][r['event_type']] = r['n']
 
-        offenders_qs = search_users(events, request.query_params.get('search'))
+        offenders_qs = search_users(events.filter(not_erased('user__')), request.query_params.get('search'))
         per_user = defaultdict(Counter)
         last = {}
         for uid, et, ts in offenders_qs.values_list('user_id', 'event_type', 'timestamp'):
