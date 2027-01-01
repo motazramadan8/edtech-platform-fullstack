@@ -1,11 +1,12 @@
 import { Link } from "react-router-dom";
 import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
 import { SocialLinks } from "@/components/common/SocialLinks";
-import { SITE_CONFIG } from "@/constants/siteConfig";
+import { useContact } from "@/lib/contact";
 import { BRAND } from "@client/brand";
 import { Wordmark } from "./primitives";
 
 export function Footer() {
+  const contact = useContact();
   const linkCls = "rounded-sm text-white/70 transition-colors hover:text-[var(--me-gold)]";
   return (
     <footer className="bg-[#2c030a] text-white">
@@ -24,13 +25,13 @@ export function Footer() {
           <Link to="/privacy" className={linkCls}>Privacy policy</Link>
         </nav>
         <address className="space-y-1 text-sm not-italic text-white/70">
-          <a href={`tel:${BRAND.contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">
-            {BRAND.contact.phone}
-          </a>
-          <a href={`mailto:${BRAND.contact.email}`} className={`block ${linkCls}`}>
-            {BRAND.contact.email}
-          </a>
-          {SITE_CONFIG.whatsappUrl && <a className={`block ${linkCls}`} href={SITE_CONFIG.whatsappUrl}>WhatsApp</a>}
+          {contact.phone && <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">
+            {contact.phone}
+          </a>}
+          {contact.email && <a href={`mailto:${contact.email}`} className={`block ${linkCls}`}>
+            {contact.email}
+          </a>}
+          {contact.whatsappUrl && <a className={`block ${linkCls}`} href={contact.whatsappUrl}>WhatsApp</a>}
           <SocialLinks />
         </address>
       </div>

@@ -1,14 +1,19 @@
 import { Link } from "react-router-dom";
-import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
+import type { Contact } from "@/lib/contact";
 import type { ReactNode } from "react";
 import { ActionLink, Wordmark, useLanding } from "./primitives";
 
-export function Footer({ socialLinks }: { socialLinks?: ReactNode }) {
+/** `contact`: what the site shows (useContact); without it, the wizard's preview, the brand's own values as they were typed.
+ * Nothing here may ask the server: the preview has none, and no store. */
+export function Footer({ socialLinks, contact: shown, signature }: { socialLinks?: ReactNode; contact?: Contact; signature?: ReactNode }) {
   const { brand, content, ui, label } = useLanding();
   const linkCls = "sl-footer-link rounded-sm text-white/75 transition-colors hover:text-[var(--sl-accent)]";
   const legal = brand.meta.lang === "ar" ? brand.legalName : brand.legalNameEn ?? brand.legalName;
   const big = content.footer?.bigName ?? (brand.meta.lang === "ar" ? brand.legalName : brand.name.primary);
-  const whatsapp = brand.contact.whatsapp;
+  const contact: Contact = shown ?? {
+    ...brand.contact,
+    whatsappUrl: brand.contact.whatsapp && `https://wa.me/${brand.contact.whatsapp.replace(/\D/g, "")}`,
+  };
   const bigNameStyle = content.footer?.bigName ? "wrap-anywhere text-[9.75vw]" : "whitespace-nowrap text-[13vw]";
   return (
     <footer className="sl-footer text-white">
@@ -25,13 +30,13 @@ export function Footer({ socialLinks }: { socialLinks?: ReactNode }) {
           <Link to="/privacy" className={linkCls}>{ui.privacy}</Link>
         </nav>
         <address className="space-y-1 text-sm not-italic text-white/75">
-          <a href={`tel:${brand.contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">
-            {brand.contact.phone}
-          </a>
-          <a href={`mailto:${brand.contact.email}`} className={`block ${linkCls}`}>
-            {brand.contact.email}
-          </a>
-          {whatsapp && <a className={`block ${linkCls}`} href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}>WhatsApp</a>}
+          {contact.phone && <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">
+            {contact.phone}
+          </a>}
+          {contact.email && <a href={`mailto:${contact.email}`} className={`block ${linkCls}`}>
+            {contact.email}
+          </a>}
+          {contact.whatsappUrl && <a className={`block ${linkCls}`} href={contact.whatsappUrl}>WhatsApp</a>}
           {socialLinks}
         </address>
       </div>
@@ -43,7 +48,7 @@ export function Footer({ socialLinks }: { socialLinks?: ReactNode }) {
       <div className="border-t border-white/10">
         <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 px-5 py-6 text-center sm:flex-row sm:justify-between sm:px-8 sm:text-start lg:px-12">
           <p className="text-xs text-white/65">© {brand.copy.rightsYear} {(legal || label).replace(/\.$/, "")}. {ui.rights}</p>
-          <PoweredByKhatwa />
+          {signature}
         </div>
       </div>
     </footer>

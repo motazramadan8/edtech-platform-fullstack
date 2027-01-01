@@ -34,10 +34,43 @@ describe("studio preview of a VStream lecture", () => {
     expect(frame.hasAttribute("tabindex")).toBe(false);
     expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([t("studio.fullscreen")]);
     expect(screen.queryByRole("slider")).toBeNull();
-    // over their frame lies our full-screen button, and nothing else that takes a click
+    // over their frame lie our full-screen button and the cover of their "fill" button, and nothing else that takes a click
     const over = [...frame.parentElement!.parentElement!.children].slice(1);
-    expect(over).toHaveLength(1);
-    expect(over[0].className).toContain("pointer-events-none");
+    expect(over).toHaveLength(2);
+    over.forEach((layer) => expect(layer.className).toContain("pointer-events-none"));
+    expect([...document.querySelectorAll(".pointer-events-auto")]).toEqual([screen.getByTestId("fill-cover"), screen.getByRole("button")]);
+    expect(screen.getByTestId("full-icon").className).toContain("opacity-0");   // what is seen is theirs
+  });
+
+  it("while the mouse rests on a playing video, what is ours in their bar goes with it, and is back at a move", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      const ticket = vi.fn().mockResolvedValue({ status: "READY", embed_url: "https://player.example.test/player/v1" });
+      const { container } = render(<StudioPlayer preview={{ kind: "vstream", src: "v1" }} vstreamTicket={ticket} onTime={() => {}} onControl={() => {}} />);
+      const frame = await waitFor(() => { const f = document.querySelector("iframe"); expect(f).not.toBeNull(); return f!; });
+      const says = (event: string, paused: boolean) => act(() => {
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://player.example.test", source: frame.contentWindow,
+          data: { source: "vstream-player", version: 1, event, currentTime: 1, duration: 30, paused } }));
+      });
+      const cover = () => screen.getByTestId("fill-cover").className;
+      fireEvent.mouseEnter(container.firstElementChild!);
+      says("ready", true); says("play", false);
+      expect(screen.queryByTestId("bar-watch")).toBeNull();   // the mouse is theirs
+      act(() => { vi.advanceTimersByTime(2300); });
+      fireEvent.mouseOver(screen.getByTestId("bar-watch"), { clientX: 9, clientY: 9, relatedTarget: frame });   // it came from their frame
+      expect(cover()).toContain("opacity-0");
+      fireEvent.mouseMove(screen.getByTestId("bar-watch"), { clientX: 12, clientY: 9 });
+      expect(cover()).not.toContain("opacity-0");
+      expect(screen.queryByTestId("bar-watch")).toBeNull();
+      act(() => { vi.advanceTimersByTime(2300); });
+      expect(cover()).toContain("opacity-0");
+      fireEvent.mouseMove(screen.getByTestId("fill-cover"));   // it came into the corner unseen
+      expect(cover()).not.toContain("opacity-0");
+      says("pause", true);
+      act(() => { vi.advanceTimersByTime(9000); });
+      expect(cover()).not.toContain("opacity-0");
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 
   it("puts the whole box in full screen with the question in it; where that is not possible, it fills the page", async () => {
@@ -55,8 +88,12 @@ describe("studio preview of a VStream lecture", () => {
     const box = container.firstElementChild as HTMLElement;
     fireEvent.click(screen.getByRole("button", { name: t("studio.fullscreen") }));   // jsdom, like an iPhone, has no full screen
     expect(box.style.position).toBe("fixed");
+    const exit = () => screen.getByRole("button", { name: t("studio.exitFullscreen") });
+    expect(screen.getByTestId("full-icon").className).toContain("opacity-0");
     rerender(<StudioPlayer {...props} overlay={<p>question</p>} />);
     expect(box.contains(screen.getByText("question"))).toBe(true);
+    expect(exit().querySelector("span")).toBeNull();   // their bar is covered: ours is seen
+    expect(screen.queryByTestId("fill-cover")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: t("studio.exitFullscreen") }));
     expect(box.style.position).toBe("relative");
     expect(screen.queryByRole("button")).toBeNull();   // not over a question
