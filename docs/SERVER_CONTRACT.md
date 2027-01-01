@@ -183,6 +183,8 @@ Target layout for a new server. Owner `root:root` unless stated.
 │                                                         env files". `--set-recipient` is root shell only
 ├── client-config.sh                          root 0755   sudoers pins its sha256 (exactly `show` or `set`): the payment
 │                                                         and contact blocks of client-config.json; EDTECH_OPS.md
+├── server-access.sh                          root 0755   sudoers pins its sha256 (exactly `show`, `add` or `remove`):
+│                                                         people's SSH keys for `deploy`; EDTECH_OPS.md "access"
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
                                                           optional REPORTING_AGENT=on|off (default off; §5.6);
@@ -225,6 +227,7 @@ Target layout for a new server. Owner `root:root` unless stated.
                                                           features-install.sh "" and features-install.sh rotate,
                                                           panel-endpoints.sh show and set, purge-demo.sh dry-run and apply, set-stage.sh check and live,
                                                           video-install.sh show and set, env-seal.sh seal, client-config.sh show and set,
+                                                          server-access.sh show, add and remove,
                                                           each by sha256
 /etc/edtech/panel-endpoints.d/                root 0700   GAP 15: the values before each `panel-endpoints set`
                                                           (<UTC time>.env, 0600, values only; the last 10 kept)

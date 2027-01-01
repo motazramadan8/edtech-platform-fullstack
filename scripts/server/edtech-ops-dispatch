@@ -32,14 +32,16 @@
 #   client-config show            runs `client-config.sh show` through sudo (the payment and contact details of this client's
 #                                 site; changes nothing; the request is one JSON line on stdin)
 #   client-config set             runs `client-config.sh set` through sudo (those details, as one JSON line on stdin)
+#   access show|add|remove        runs `server-access.sh show|add|remove` through sudo (people's SSH keys for the user deploy;
+#                                 the request is one JSON line on stdin)
 #   ping                          runs nothing: prints one JSON result line (the control panel's proof that the
 #                                 edtech-ops login works, R15 Prepare); no sudo, stdin not read
 # (a sudoers rule allows those nine files, each pinned by sha256, and nothing else; features-install.sh only with no
 # argument or with exactly `rotate`; panel-endpoints.sh only with exactly `show` or `set`; purge-demo.sh only with exactly
 # `dry-run` or `apply`; set-stage.sh only with exactly `check` or `live`; video-install.sh only with exactly `show` or `set`; env-seal.sh only with exactly
-# `seal`; client-config.sh only with exactly `show` or `set`). The root-only break-glass features-trust-reset.sh is never reachable from here.
+# `seal`; client-config.sh only with exactly `show` or `set`; server-access.sh only with exactly `show`, `add` or `remove`). The root-only break-glass features-trust-reset.sh is never reachable from here.
 # stdin (the registry token for deploy.sh, the reporting token for report-token-install.sh, the signed flags file
-# or the rotation pair for features-install.sh, the endpoints line for panel-endpoints.sh, the request line for purge-demo.sh, set-stage.sh, video-install.sh, env-seal.sh and client-config.sh) is passed straight through, never read here.
+# or the rotation pair for features-install.sh, the endpoints line for panel-endpoints.sh, the request line for purge-demo.sh, set-stage.sh, video-install.sh, env-seal.sh, client-config.sh and server-access.sh) is passed straight through, never read here.
 # Everything else (a shell, scp/sftp, other commands, `deploy v1.0.0; id`, extra spaces) is rejected with
 # exit 126 and logged to syslog (tag edtech-ops) with the request's length and a sanitized prefix.
 set -u
@@ -53,6 +55,7 @@ readonly SET_STAGE=/usr/local/lib/edtech/set-stage.sh
 readonly VIDEO_INSTALL=/usr/local/lib/edtech/video-install.sh
 readonly ENV_SEAL=/usr/local/lib/edtech/env-seal.sh
 readonly CLIENT_CONFIG=/usr/local/lib/edtech/client-config.sh
+readonly SERVER_ACCESS=/usr/local/lib/edtech/server-access.sh
 readonly RE='^deploy (v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))( --dry-run)?$'
 
 request=${SSH_ORIGINAL_COMMAND-}
@@ -113,6 +116,11 @@ if [ "$request" = "client-config show" ] || [ "$request" = "client-config set" ]
   exec sudo -n "$CLIENT_CONFIG" "${request#client-config }"
 fi
 
+if [ "$request" = "access show" ] || [ "$request" = "access add" ] || [ "$request" = "access remove" ]; then
+  logger -t edtech-ops -p auth.notice -- "accepted: $request from ${client:-local}"
+  exec sudo -n "$SERVER_ACCESS" "${request#access }"
+fi
+
 if [ "$request" = "ping" ]; then
   logger -t edtech-ops -p auth.notice -- "accepted: ping from ${client:-local}"
   printf '{"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"changed":0,"reason":null,"verb":"ping"}\n'
@@ -124,8 +132,8 @@ shown=$(printf '%s' "$request" | tr -c '[:alnum:] ._/:=-' '?' | cut -c1-80)
 if [ -z "${SSH_ORIGINAL_COMMAND+x}" ]; then
   why="interactive session or subsystem without a command"
 else
-  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install', 'features rotate', 'panel-endpoints show|set', 'purge-demo dry-run|apply', 'set-stage check|live', 'video-install show|set', 'server-env seal', 'client-config show|set' or 'ping'"
+  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install', 'features rotate', 'panel-endpoints show|set', 'purge-demo dry-run|apply', 'set-stage check|live', 'video-install show|set', 'server-env seal', 'client-config show|set', 'access show|add|remove' or 'ping'"
 fi
 logger -t edtech-ops -p auth.warning -- "rejected from ${client:-local}: $why (length ${#request}): $shown"
-printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate | panel-endpoints show | panel-endpoints set | purge-demo dry-run | purge-demo apply | set-stage check | set-stage live | video-install show | video-install set | server-env seal | client-config show | client-config set | ping"}\n'
+printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate | panel-endpoints show | panel-endpoints set | purge-demo dry-run | purge-demo apply | set-stage check | set-stage live | video-install show | video-install set | server-env seal | client-config show | client-config set | access show | access add | access remove | ping"}\n'
 exit 126

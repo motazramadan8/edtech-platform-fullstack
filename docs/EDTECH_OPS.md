@@ -339,7 +339,7 @@ digest.
 | `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
 | `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
 | `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show`, `… panel-endpoints.sh set`, `… purge-demo.sh dry-run`, `… purge-demo.sh apply`, `… set-stage.sh check`, `… set-stage.sh live`, `… video-install.sh show`, `… video-install.sh set`, `… env-seal.sh seal`, `… client-config.sh show` and `… client-config.sh set` | the privileged actions, see below |
-| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`, `set-stage.sh`, `video-install.sh`, `env-seal.sh`, `client-config.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass), in no sudoers rule | edtech-ops cannot change what it runs, and cannot run the 0700 one at all |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`, `set-stage.sh`, `video-install.sh`, `env-seal.sh`, `client-config.sh`, `server-access.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass), in no sudoers rule | edtech-ops cannot change what it runs, and cannot run the 0700 one at all |
 | `/etc/edtech/features/` | root 0755, created when missing | the signed flags folder the stack mounts read-only |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
 | `/etc/edtech/release_signers` | root 0644, one `allowed_signers` line `edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>`, **only when `scripts/server/release-signing.pub` is next to the script** (one `ssh-ed25519` key line; checked with `ssh-keygen -l`) | the pinned release key (P10): deploy.sh then requires a release.json signed by it (DEPLOY_SCRIPT.md "Signed releases"). Without the file nothing is pinned (the transition: unsigned deploys with a WARNING). A run without the file never removes a pinned key; a new file (a rotation) replaces it |
@@ -419,6 +419,10 @@ Refused at the dispatcher: `server-env`, `server-env seal x`, `server-env --seal
 **`client-config show`** and **`client-config set`** (exactly) tell and change the payment and contact details of this
 client's site. The dispatcher `exec`s `sudo -n /usr/local/lib/edtech/client-config.sh show|set`; the request is one JSON
 line on stdin. See "Payment and contact details" below.
+
+**`access show`**, **`access add`** and **`access remove`** (exactly) tell and change people's SSH keys for the user `deploy`.
+The dispatcher `exec`s `sudo -n /usr/local/lib/edtech/server-access.sh show|add|remove`; the request is one JSON line on
+stdin. See "People's SSH keys" below.
 
 **The break-glass is never reachable from here.** `features-trust-reset.sh` (a suspected leak of the trusted key,
 signer.md §6.3) is root 0700, named in no sudoers rule and in no dispatcher verb: only the owner in the root shell
@@ -673,6 +677,46 @@ Going back to a release that does not know `contact` while contacts are set: tha
 stops at `check_deploy` (exit 12) before anything is switched. Send a `set` with five `null` contacts first.
 Tests: `scripts/server/tests/client-config.sh`.
 
+## People's SSH keys (`access show|add|remove`)
+
+Changes ONLY `/home/deploy/.ssh/authorized_keys`: never root's file, and never the panel's own key, which belongs to another
+user. One JSON line on stdin, the keys in this order, at most 1024 bytes:
+
+```
+{"schema":"edtech-access/1","request_id":"<uuid>","client":"<slug>"}
+{"schema":"edtech-access/1","request_id":"<uuid>","client":"<slug>","key":"ssh-ed25519 AAAA...","label":"<whose>","added_by":"<who>"}
+{"schema":"edtech-access/1","request_id":"<uuid>","client":"<slug>","fingerprint":"SHA256:<43>"}
+```
+
+- A key is ed25519 or ecdsa (nistp256, 384, 521), without options and without a comment; its own bytes are checked. `label`
+  and `added_by` are 1 to 40 of `A-Z a-z 0-9 . _ @ -`, a letter or a digit first.
+- The line written is `<type> <base64> edtech-access:<label>:<added_by>:<YYYY-MM-DD>` (UTC). Only lines of exactly this form can
+  be removed, and `<type> <base64> panel-access-<uuid>`: the keys that the panel listed when it prepared the server (RSA too;
+  label `panel-access-<uuid>`, no name, no day). Every other line stays byte for byte and is listed with `"managed":false`.
+- `remove` goes by the fingerprint alone. It refuses the last key that can sign in, and a key that also stands in another line.
+- The file is changed by a process of `deploy`, not of root, in a new file that takes the old one's place. A run that was cut
+  off leaves the old or the new file. A link, another owner or a file others can write is refused (`unsafe_file`).
+- **A removed key does not end a session that is open.** End it on the server: `pkill -KILL -u deploy sshd`.
+- A key gives a shell as `deploy`; root still needs deploy's password. So whoever controls the panel can get that shell.
+
+The last line on stdout:
+
+```
+{"step":"access","action":"add","request_id":"<uuid>","status":"added","keys":[{"fingerprint":"SHA256:...","type":"ssh-ed25519","label":"laptop","added_by":"owner","added_on":"2027-01-01","managed":true}],"reason":null,"exit_code":0}
+```
+
+| Exit | Meaning |
+|---|---|
+| 0 | `ok`, `added`, `removed`, or `unchanged` (the key is there already, or not there: a repeat is safe) |
+| 2 | `usage`, `bad_input`, `wrong_client`, `bad_key`, `bad_label` |
+| 3 | `busy`: another change is at work |
+| 4 | `not_root`, `config`, `unsafe_file` |
+| 5 | `write_failed`: call `show` to see the file |
+| 6 | `panel_key`, `not_managed`, `last_key`, `too_many` (50 keys) |
+
+Each change is in syslog (tag `edtech-ops`) with the fingerprint, the label and who added it. Tests:
+`scripts/server/tests/server-access.sh`.
+
 ## Sealed env files (`server-env seal`)
 
 The control panel keeps a copy of each server's `.env` and `backend/.env.prod` that it cannot read: they are sealed on the
@@ -727,7 +771,7 @@ There is never a plaintext copy on the disk. To read a sealed file, with the pri
 `/usr/local/lib/edtech/deploy.sh`, the two installers `report-token-install.sh` and `features-install.sh` (these
 two with no argument at all, and `features-install.sh` also with exactly `rotate`), and `panel-endpoints.sh` (with
 exactly `show` or `set`), `purge-demo.sh` (with exactly `dry-run` or `apply`), `set-stage.sh` (with exactly `check` or `live`), `video-install.sh`
-(with exactly `show` or `set`), `env-seal.sh` (with exactly `seal`) and `client-config.sh` (with exactly `show` or `set`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
+(with exactly `show` or `set`), `env-seal.sh` (with exactly `seal`) `client-config.sh` (with exactly `show` or `set`) and `server-access.sh` (with exactly `show`, `add` or `remove`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
 setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
 both the dispatcher and the script validate.
 
@@ -782,3 +826,5 @@ over real SSH:
   `scripts/server/tests/env-seal.sh`.
 - `client-config show|set` over SSH: the same, and the value of a refused request is in no log. Every other case:
   `scripts/server/tests/client-config.sh`.
+- `access show|add|remove` over SSH: a person signs in with a key that was added, and no more after it was removed. Every other
+  case: `scripts/server/tests/server-access.sh`.
