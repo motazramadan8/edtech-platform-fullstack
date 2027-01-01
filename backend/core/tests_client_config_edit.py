@@ -84,11 +84,25 @@ class EditTests(SimpleTestCase):
             ('payment', 'instapay', 'x' * 201, 'bad_value'), ('payment', 'instructions', 'x' * 1001, 'bad_value'),
             ('payment', 'wallet', '\u202e876', 'bad_value'), ('payment', 'instructions', 'a\u2067b', 'bad_value'),
             ('payment', 'instructions', 'a\rb', 'bad_value'), ('payment', 'instructions', '\ud800', 'bad_value'),
+            ('payment', 'wallet', '０１０', 'bad_value'), ('contact', 'phone', '०१०१२३४५६७', 'bad_value'),   # digits of other scripts
         ):
             with self.subTest(name=name, value=value), self.assertRaises(cce.Refused) as got:
                 blocks = {'payment': PAYMENT, 'contact': CONTACT}
                 cce.clean({**blocks, block: {**blocks[block], name: value}})
             self.assertEqual((got.exception.reason, got.exception.field), (reason, f'{block}.{name}'))
+
+    def test_marks_that_nobody_sees_are_refused_everywhere(self):
+        """One of them inside a number can change the order in which its groups are shown."""
+        for mark in '\u200e\u200f\u061c\u200b\u2060\u2063\ufeff\u00ad\u180e\u202c\u2069\u3164\ue000\x85':
+            for block, name in (('payment', 'wallet'), ('payment', 'instapay'), ('payment', 'instructions'), ('contact', 'address')):
+                with self.subTest(mark=ascii(mark), name=name), self.assertRaises(cce.Refused) as got:
+                    blocks = {'payment': PAYMENT, 'contact': CONTACT}
+                    cce.clean({**blocks, block: {**blocks[block], name: f'010 {mark}1234 5678'}})
+                self.assertEqual((got.exception.reason, got.exception.field), ('bad_value', f'{block}.{name}'))
+        joined = 'می\u200cخواهم \U0001f468\u200d\U0001f469'   # the two joiners turn nothing around: fine in a text, not in a number
+        self.assertEqual(wanted({**PAYMENT, 'instructions': joined})['payment']['instructions'], joined)
+        with self.assertRaises(cce.Refused):
+            wanted({**PAYMENT, 'wallet': '010\u200c1234'})
 
     def test_a_file_the_app_would_refuse_is_never_edited(self):
         for text in ('', '[]', '{"settings": {"payment": {}, "payment": {}}}', '{"flags": {"nope": true}}', '{"settings": []}',

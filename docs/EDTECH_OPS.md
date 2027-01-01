@@ -637,12 +637,15 @@ most 8192 bytes, always both blocks whole:
 - A value is a text, `""` (nothing is shown) or `null` (not set: a contact line then shows what was built into the site; for
   a payment value the same as `""`). `expect_sha256` is the `sha256` of the last answer.
 - The running app checks the values and makes the new file (`manage.py client_config_edit`, `core/client_config_edit.py`):
-  its own rules for the file, InstaPay and wallet of one line of at most 200 characters, no Arabic digits in a number, and
-  no control or direction-turning character anywhere.
+  its own rules for the file, InstaPay and wallet of one line of at most 200 characters, only the digits 0-9 in
+  a number, and no character that nobody sees (control characters, marks of the reading direction, zero-width ones): one
+  inside a number can change the order in which its groups are shown.
 - `set` takes the deploy lock, needs a healthy stack, keeps the old file in `.deploy/client-config.pending`, writes the new one
   (temporary file, rename), recreates `django` and `worker` (the same images; no pull, no migration) and waits until they are
   healthy; else the old file comes back. The same values: nothing is written, nothing restarts. A run that was cut off is
-  finished by the next `set`.
+  finished by the next `set`; when the release running by then does not have the command, nothing is touched
+  (`release_too_old`).
+- `show` while a `set` is at work answers `busy`: the values are not settled yet.
 
 The answer is the last line on stdout; a value stands nowhere else, not in stderr and not in a log:
 

@@ -22,6 +22,7 @@
 #    "field":"contact.phone"|null,"open_timed_exams":N|null,"restarted":true|false,"reason":"<code>"|null,"exit_code":N}
 #   payment and contact are the values in the file after the run. A value stands in this line only: never in stderr or a log.
 #   show with reason unfinished_change: a `set` was cut off, so the site may still run with the values before it.
+#   show while a `set` is at work: busy, deploy_running (the values are not settled yet).
 # Exit: 0 ok, updated, unchanged; 2 usage bad_input wrong_client bad_value arabic_digits; 3 deploy_running; 4 not_root config
 #       unfinished_deploy not_healthy_before; 5 write_failed; 6 changed_meanwhile; 20 rolled_back; 21 rollback_failed (the old
 #       file stays in .deploy/client-config.pending: a human decides).
@@ -55,8 +56,13 @@ ACTION=$1
 
 # ── the request: its form here, its values by the app ────────────────────────────────────────────────────────
 MAX=256; [ "$ACTION" = show ] || MAX=8192
-LINE=""
-IFS= read -r -t 20 -n $((MAX + 1)) LINE || [ -n "$LINE" ] || out refused bad_input 2 "no request on stdin"
+LINE=""; SECONDS=0
+while [ ${#LINE} -le $MAX ] && [ $SECONDS -le 20 ] && IFS= read -r -t 20 -d '' -n 1 c; do   # byte by byte: a plain `read` drops a NUL in silence
+  [ -n "$c" ] || out refused bad_input 2 "a NUL byte in the request"
+  [ "$c" != $'\n' ] || break
+  LINE+=$c
+done
+[ -n "$LINE" ] || out refused bad_input 2 "no request on stdin"
 [ ${#LINE} -le $MAX ] || out refused bad_input 2 "the request is longer than $MAX bytes"
 if IFS= read -r -t 1 -n 1 _; then out refused bad_input 2 "more than one line on stdin"; fi
 LINE=${LINE%$'\r'}
@@ -97,6 +103,9 @@ fi
 TARGET=$(tr -cd 'v0-9.' 2> /dev/null < "$STATE_DIR/current_version") || TARGET=""
 [[ $TARGET =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || out failed config 4 "no release is deployed on this server yet"
 
+if [ "$ACTION" = show ] && [ -e "$PENDING" ] && [ -e "$STATE_DIR/deploy.lock" ]; then   # a `set` at work right now is no cut-off one
+  flock -n "$STATE_DIR/deploy.lock" true || out busy deploy_running 3 "a change or a deploy is running: try again when it has finished"
+fi
 AGAIN=0
 if [ -e "$PENDING" ] || [ -L "$PENDING" ]; then
   AGAIN=1
@@ -164,12 +173,13 @@ go_back() {  # the last working file in place again, and the answer
 }
 
 if ! ask "$ACTION" "$LINE"; then
+  # First: a release without this command may refuse the kept file too, so then nothing is put back.
+  has=$(compose_v "$TARGET" exec -T django sh -c 'if [ ! -f manage.py ]; then echo unknown; elif [ -f core/management/commands/client_config_edit.py ]; then echo yes; else echo no; fi' < /dev/null 2> /dev/null) || has=""
+  [ "${has%$'\r'}" != no ] || out failed release_too_old 4 "the running release $TARGET does not have this command: deploy a newer one first"
   if [ "$ACTION" = set ] && [ $AGAIN -eq 1 ]; then   # the cut-off run may be why: the working file first, then the values once more
     trap '' HUP INT QUIT TERM TSTP PIPE
     go_back
   fi
-  has=$(compose_v "$TARGET" exec -T django sh -c 'if [ ! -f manage.py ]; then echo unknown; elif [ -f core/management/commands/client_config_edit.py ]; then echo yes; else echo no; fi' < /dev/null 2> /dev/null) || has=""
-  [ "${has%$'\r'}" != no ] || out failed release_too_old 4 "the running release $TARGET does not have this command: deploy a newer one first"
   out failed config 4 "the running app gave no answer (docker compose logs django)"
 fi
 [[ $SAID =~ $SAID_RE ]]

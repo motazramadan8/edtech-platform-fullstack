@@ -108,6 +108,8 @@ echo "$HEAD}" | bad set "a show for set"
 { req | tr -d '\n'; printf '%8200s\n' ''; } | bad set "too long for set"
 echo "$HEAD}" | sed s/demo/DEMO/ | bad show "not a slug"
 bad show "nothing on stdin" < /dev/null
+reset; { printf '%s' "$HEAD,\"expect_sha256\":\"$(now)\",\"payment\":{\"instapay\":null,\"wallet\":\"0100"; printf '\0'; printf '%s\n' "999\",\"instructions\":null},$NOCON}"; } | run set
+is "a NUL inside a number: refused, not dropped" "$(sum)" "2 refused bad_input null false 2 same 0"
 for a in "" x "show x" --show; do
   # shellcheck disable=SC2086
   reset; echo "$HEAD}" | run $a; is "argument '$a': usage" "$rc $(f reason) $(f request_id)" "2 usage null"
@@ -166,6 +168,14 @@ reset; touch /tmp/up-fails; req | run set; rm -f /tmp/up-fails; echo ' ' >> $F; 
 is "edited by hand after a cut-off run: a human decides" "$rc $(f reason) $(clean)" "4 config 2"
 reset; cp -p $F $D/client-config.pending; sed 's/OLDsecret/BROKEN/' /tmp/before > $F; now > $D/client-config.pending.new; touch /tmp/no-app; req | run set
 is "a cut-off run and no answer from the app: the working file first" "$(sum) $(clean)" "20 rolled_back not_healthy null true 20 same 1 0"
+reset; cp -p $F $D/client-config.pending; sed 's/OLDsecret/NEWvalue/' /tmp/before > $F; cp -p $F /tmp/before; now > $D/client-config.pending.new; touch /tmp/old-release; req | run set
+is "a cut-off run, then an older release runs: nothing is put back, nothing restarts" "$(sum) $(clean)" "4 failed release_too_old null false 4 same 0 2"
+rm -f /tmp/old-release; req | run set; is "and on the newer release again the next one finishes it" "$rc $(f status) $(clean)" "0 updated 0"
+reset; cp -p $F $D/client-config.pending; flock -o $D/deploy.lock sleep 5 & sleep .5; echo "$HEAD}" | run show
+is "show while a set is at work: busy, not unfinished" "$rc $(f status) $(f reason) $(f payment)" "3 busy deploy_running null"
+kill %1 2> /dev/null; wait 2> /dev/null; echo "$HEAD}" | run show; is "show after a cut-off one: unfinished" "$rc $(f status) $(f reason)" "0 ok unfinished_change"
+reset; flock -o $D/deploy.lock sleep 5 & sleep .5; echo "$HEAD}" | run show; is "show during a deploy, no change open: the values" "$rc $(f status) $(f reason)" "0 ok null"
+kill %1 2> /dev/null; wait 2> /dev/null
 for what in client-config.pending client-config.json; do
   reset; echo $what > /tmp/full; req | run set; is "a full disk ($what): nothing changed" "$(sum) $(clean)" "5 failed write_failed null false 5 same 0 0"
 done

@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import re
+import unicodedata
 from json.decoder import WHITESPACE, scanstring
 
 from core.client_config import _CONTACT, _PAYMENT_KEYS, validate
@@ -18,8 +19,17 @@ MAX_SHOW, MAX_SET = 256, 8192
 BLOCKS = {'payment': _PAYMENT_KEYS, 'contact': ('phone', 'whatsapp', 'email', 'address', 'address_en')}
 _LIMITS = {'payment.instapay': 200, 'payment.wallet': 200, 'payment.instructions': 1000}
 _ARABIC_DIGITS = re.compile('[\u0660-\u0669\u06f0-\u06f9]')
-# Control characters and the marks that turn the reading direction around: a number could look like another one.
-_HIDDEN = re.compile('[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]')
+# What nobody sees: control and format characters (every mark of the reading direction, zero-width ones, a byte order
+# mark), half characters, private ones, line separators, and letters that are drawn as nothing. With one of them a number
+# can look like another one.
+_HIDDEN_KINDS = {'Cc', 'Cf', 'Cs', 'Co', 'Zl', 'Zp'}
+_BLANK_LETTERS = '\u034f\u115f\u1160\u3164\uffa0'
+# In the instructions: a line break, and the two joiners that some words and emoji need (they turn nothing around).
+_IN_TEXT = '\n\u200c\u200d'
+
+
+def _hidden(value, allowed=''):
+    return any(c not in allowed and (unicodedata.category(c) in _HIDDEN_KINDS or c in _BLANK_LETTERS) for c in value)
 
 
 class Refused(ValueError):
@@ -74,10 +84,12 @@ def clean(request) -> dict:
                 raise Refused('bad_value', field)
             if value is not None:
                 value = value.strip()
-                if _HIDDEN.search(value.replace('\n', '') if name == 'instructions' else value):
+                if _hidden(value, _IN_TEXT if name == 'instructions' else ''):
                     raise Refused('bad_value', field)
                 if name in ('instapay', 'wallet', 'phone', 'whatsapp') and _ARABIC_DIGITS.search(value):
                     raise Refused('arabic_digits', field)
+                if name in ('instapay', 'wallet', 'phone', 'whatsapp') and any(c.isdecimal() and not c.isascii() for c in value):
+                    raise Refused('bad_value', field)   # digits of another script
                 if len(value) > _LIMITS.get(field, 1000) or (block == 'contact' and value and not _CONTACT[name].fullmatch(value)):
                     raise Refused('bad_value', field)
             wanted[block][name] = (value or None) if block == 'payment' else value
