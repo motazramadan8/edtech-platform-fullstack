@@ -6,6 +6,7 @@ panel with this server's token. The report is `edtech-report/2` unless the serve
 (DEFAULT_SCHEMA below). Standard library only (the sales sender, sales.py, also imports `cryptography`
 to sign, CP 13:40 (6)); no Django import; runs as a non-root user in its own container (docker-compose.agent.yml)
 with no Docker socket. When EDTECH_SALES_URL is set, sales.py sends the backend's sales events in a thread of its own.
+When EDTECH_LEARNING_SCHEMA is set, learning.py sends the daily learning document in another.
 
 - Aggregates only: the report is assembled field by field from the vendored schema (report_schema.py, a copy of
   the panel's; see VENDORED.md), so a key the schema does not have is never sent, and every value that does not
@@ -398,4 +399,13 @@ def main():
         totals = None
     if totals is not None:
         threading.Thread(target=totals.run, name='sales-totals', daemon=True).start()
+    if os.environ.get('EDTECH_LEARNING_SCHEMA'):  # the daily learning document: off unless the server is told to
+        try:
+            from .learning import learning_from_env
+            learning = learning_from_env(cfg, sales)
+        except Exception as exc:  # noqa: BLE001 - never takes the reports or the sales down
+            log.warning('event=learning_not_configured why=%s', type(exc).__name__)
+            learning = None
+        if learning is not None:
+            threading.Thread(target=learning.run, name='learning', daemon=True).start()
     Agent(cfg).run()

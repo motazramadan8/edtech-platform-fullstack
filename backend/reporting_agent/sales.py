@@ -131,8 +131,8 @@ def _opener():
 class Outbox:
     """The backend's /internal/sales-events/ (read) and ack/ (mark delivered), with the internal stats secret."""
 
-    def __init__(self, url, secret, host):
-        self.url, self.secret, self.host = url, secret, host
+    def __init__(self, url, secret, host, timeout=HTTP_TIMEOUT_S):
+        self.url, self.secret, self.host, self.timeout = url, secret, host, timeout
 
     def _request(self, url, body=None):
         headers = {'X-Internal-Stats-Secret': self.secret, 'Host': self.host, 'X-Forwarded-Proto': 'https',
@@ -141,7 +141,7 @@ class Outbox:
             headers['Content-Type'] = 'application/json'
         req = urllib.request.Request(url, data=body, method='POST' if body is not None else 'GET', headers=headers)
         try:
-            with _opener().open(req, timeout=HTTP_TIMEOUT_S) as r:
+            with _opener().open(req, timeout=self.timeout) as r:
                 data = json.loads(r.read(1_000_000))
         except (OSError, ValueError, urllib.error.URLError):
             return None
@@ -162,10 +162,12 @@ class Panel:
     def __init__(self, url, token):
         self.url, self.token = url, token
 
-    def post(self, body):
-        """(HTTP status or None when unreachable, the answer's JSON object or {})."""
-        req = urllib.request.Request(self.url, data=body, method='POST', headers={
-            'Authorization': f'Bearer {self.token}', 'Content-Type': 'application/json'})
+    def post(self, body, encoding=None):
+        """(HTTP status or None when unreachable, the answer's JSON object or {}). `encoding`: the body's, when packed."""
+        headers = {'Authorization': f'Bearer {self.token}', 'Content-Type': 'application/json'}
+        if encoding:
+            headers['Content-Encoding'] = encoding
+        req = urllib.request.Request(self.url, data=body, method='POST', headers=headers)
         try:
             with _opener().open(req, timeout=HTTP_TIMEOUT_S) as r:
                 status, raw = r.status, r.read(4096)
