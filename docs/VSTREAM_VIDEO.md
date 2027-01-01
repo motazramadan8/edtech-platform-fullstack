@@ -276,10 +276,31 @@ as the student player sends it); a theme change loads the player again at the sa
 message, and none in 20 s is an error.
 
 **Library settings each client's library needs** (`PUT /libraries/<uuid>`, `player_settings_source: "custom"` with the
-whole `player_settings`; the address cannot switch them): `features` `screenshot`, `screenshotEditor`, `pip`,
-`airplay`, `download` and `fullscreen` off, and `fullscreen` out of `controls`. In a frame up to 860 px wide their own
-CSS shows the full-screen button all the same (seen 30 Dec 2026), so there our button lies exactly over it. The first five give away the picture or show it without the watermark;
-their own full screen is Apple's player on an iPhone (no watermark), and elsewhere a dead button beside ours.
+whole `player_settings`; the address cannot switch them):
+- `features` off, all nine: `screenshot`, `screenshotEditor`, `pip`, `airplay`, `download` (they give away the picture or
+  show it without the watermark), `featuresModal` (the "shortcuts and player features" button and its panel), `notes`
+  and `repeat` (off, they leave the settings menu; on, their panels would lie under our strip around the bar and lose
+  clicks), and `fullscreen` (also out of `controls`). `shortcuts`, the keys for play, seek and sound, stays on.
+- `fullscreen` stays off: on, F and a double click open their own full screen (seen on 30 Dec 2026; in Chrome it stays
+  inside the frame, on an iPhone it could be Apple's player, without the watermark). Off, they do nothing.
+
+**Our full-screen button sits in their bar.** Places from the right edge, measured on 30 Dec 2026; measure again when
+they change their bar. In a frame up to 860 px wide their CSS shows a full-screen button all the same, which does
+nothing: ours lies over it without a picture (8 px from the edge, 24 wide, up to a box of 380 px; then 12 px, 28 wide).
+Wider, their bar ends with the settings, and ours takes the place of their "fill the screen" button beside them (40 px,
+28 wide; from 1280 px 46 px, 32 wide). That button has no setting and no address parameter; between 621 and 860 px a
+blurred spot covers it. Their frame never says whether its bar is shown:
+`useVstreamBar` follows the mouse instead, and, while the video plays, a narrow strip around the bar and its menu's corner tells it that the mouse
+went there. A very fast mouse can jump over the strip: on
+its way down, ours fades after 2 s and theirs is seen in its place (the press still opens our full screen); on its way
+up, ours stays until the next move. A play from their own button tells us nothing about the mouse:
+after 2 s ours fades and theirs is seen in its place, until the mouse touches ours or leaves
+the bar; the same for a mouse that jumps straight into the menu's corner (our page gets no event at all, measured on 31 Dec). A mouse that rests in the menu's corner
+counts as on the bar: ours stays shown there. On a touch
+screen wider than 860 px ours stays shown.
+Our layers never lie over their bar with its seek slider (72 px) or its menu's corner, 360 px wide and 340 px high: the
+menu's largest pages measure 332 px (speed) and 310 px (quality) from the corner.
+
 Also `watermark_settings.font_size: "sm"`: they write the watermark on one line and cut it at the edge, and in "md" name, phone
 and date do not fit a phone (390 px). Their bar has the current time only; no setting for the total was found.
 
