@@ -21,11 +21,11 @@ export const BRAND: BrandConfig = {
     favicon: "/favicon.svg",
   },
   /*
-   * Every value comes from the landing (landing/landing.css --me-* tokens, Hero.tsx, Navbar.tsx,
-   * Footer.tsx). Shades the landing does not have are written as color-mix() of two landing colours.
+   * Every value comes from the landing (landing.json, palette.light). Shades the landing does not have are written
+   * as color-mix() of two landing colours.
    *   burgundy #7a0c1c · burgundy-deep #4f0711 · burgundy-bright #a3162b · red #c8323f
-   *   gold #f5b52e · gold-deep #e09a12 · gold-hover #ffc23d (Navbar) · cream #f8f1ea · cream-2 #f3e7dc
-   *   ink #15182a · body #4a4d5c · footer #2c030a (Footer.tsx) · hero stops #6a0716 / #7d0a1a (Hero.tsx)
+   *   gold #f5b52e · gold-deep #e09a12 · gold-hover #ffc23d · cream #f8f1ea · cream-2 #f3e7dc
+   *   ink #15182a · body #4a4d5c · footer #2c030a · hero stops #6a0716 / #7d0a1a
    */
   colors: {
     primary: "#7a0c1c",

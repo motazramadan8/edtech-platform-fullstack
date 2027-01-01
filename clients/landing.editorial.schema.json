@@ -1,0 +1,702 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "edtech-landing-editorial/1",
+  "title": "A client's landing page on the editorial template (clients/<slug>/landing.json)",
+  "description": "Text in Arabic and English, photo and colours of the editorial landing (clients/_editorial-landing/). `template` in landing.json picks the schema: \"standard/1\" is clients/landing.schema.json, \"editorial/1\" is this one. Every section except the hero and the button may be left out: the page then has neither the section nor its menu link. Plain data only: no HTML, no markdown, no script, pictures by path. Names, fonts and contact details come from the brand; contact details and payment numbers are refused here. Checked in CI by scripts/check-brand.py. Changing this file = edtech-landing-editorial/2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "template",
+    "language",
+    "palette",
+    "cta",
+    "hero"
+  ],
+  "properties": {
+    "schema": {
+      "const": "edtech-landing-editorial/1"
+    },
+    "template": {
+      "const": "editorial/1"
+    },
+    "language": {
+      "description": "The page's language: always \"en\" or \"ar\", or \"follow\" = the language the visitor uses in the app. Every text needs the languages the page can show.",
+      "enum": [
+        "en",
+        "ar",
+        "follow"
+      ]
+    },
+    "palette": {
+      "description": "The page keeps this light palette in both app themes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "light"
+      ],
+      "properties": {
+        "light": {
+          "$ref": "#/$defs/colours"
+        }
+      }
+    },
+    "mark": {
+      "description": "The letter mark, as SVG path data in a width x height box: the intro draws its outline. Left out: the brand's iconmark stands in the wordmark and the intro shows the name only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "base"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "base": {
+          "$ref": "#/$defs/pathData"
+        },
+        "facet": {
+          "description": "A lighter second shape on top of base.",
+          "$ref": "#/$defs/pathData"
+        }
+      }
+    },
+    "art": {
+      "description": "Line art behind the learn and finale sections, from the template's fixed set. Left out: none.",
+      "enum": [
+        "london"
+      ]
+    },
+    "cta": {
+      "description": "The main button.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "href"
+      ],
+      "properties": {
+        "label": {
+          "$ref": "#/$defs/text40"
+        },
+        "navLabel": {
+          "description": "The navbar button (default: label).",
+          "$ref": "#/$defs/text40"
+        },
+        "footerLabel": {
+          "description": "The footer link (default: label).",
+          "$ref": "#/$defs/text40"
+        },
+        "menuLabel": {
+          "description": "The menu button (default: Sign up / إنشاء حساب).",
+          "$ref": "#/$defs/text24"
+        },
+        "href": {
+          "$ref": "#/$defs/route"
+        }
+      }
+    },
+    "hero": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "lead",
+        "portrait"
+      ],
+      "properties": {
+        "title": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "line1"
+          ],
+          "properties": {
+            "line1": {
+              "$ref": "#/$defs/text40"
+            },
+            "line2": {
+              "$ref": "#/$defs/text40"
+            },
+            "highlight": {
+              "description": "Follows line2, in the brand colour.",
+              "$ref": "#/$defs/text40"
+            }
+          }
+        },
+        "lead": {
+          "$ref": "#/$defs/text240"
+        },
+        "words": {
+          "description": "Short words in a row under the lead.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/text30"
+          }
+        },
+        "headline": {
+          "description": "The large pixel headline.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "line1"
+          ],
+          "properties": {
+            "line1": {
+              "$ref": "#/$defs/text22"
+            },
+            "line2": {
+              "$ref": "#/$defs/text14"
+            },
+            "spoken": {
+              "description": "What a screen reader says (default: both lines).",
+              "$ref": "#/$defs/text80"
+            }
+          }
+        },
+        "portrait": {
+          "description": "A cut-out portrait (transparent background) under clients/<slug>/public/student/, with its size in pixels.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "src",
+            "alt",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "src": {
+              "$ref": "#/$defs/image"
+            },
+            "alt": {
+              "$ref": "#/$defs/text120"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        },
+        "pillarsLabel": {
+          "description": "Names the list of pillars beside the portrait for screen readers.",
+          "$ref": "#/$defs/text60"
+        }
+      }
+    },
+    "pillars": {
+      "description": "Numbered 01, 02, 03: the titles beside the portrait, the whole cards in the learn section.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "body"
+        ],
+        "properties": {
+          "title": {
+            "$ref": "#/$defs/text60"
+          },
+          "body": {
+            "$ref": "#/$defs/text240"
+          }
+        }
+      }
+    },
+    "marquee": {
+      "description": "Two crossing strips of moving words under the hero.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "words"
+      ],
+      "properties": {
+        "words": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/text30"
+          }
+        },
+        "label": {
+          "description": "Names the section for screen readers (default: the words).",
+          "$ref": "#/$defs/text80"
+        },
+        "summary": {
+          "description": "Read instead of the moving words (default: the words).",
+          "$ref": "#/$defs/text240"
+        }
+      }
+    },
+    "learn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "nav": {
+          "description": "The menu link; left out: no link.",
+          "$ref": "#/$defs/text30"
+        },
+        "kicker": {
+          "$ref": "#/$defs/text40"
+        },
+        "title": {
+          "$ref": "#/$defs/text80"
+        },
+        "highlight": {
+          "description": "A second line in the brand colour.",
+          "$ref": "#/$defs/text80"
+        }
+      }
+    },
+    "chapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "line1"
+      ],
+      "properties": {
+        "nav": {
+          "$ref": "#/$defs/text30"
+        },
+        "line1": {
+          "$ref": "#/$defs/text60"
+        },
+        "line2": {
+          "$ref": "#/$defs/text60"
+        },
+        "outcomes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "$ref": "#/$defs/text60"
+          }
+        },
+        "motto": {
+          "$ref": "#/$defs/text60"
+        }
+      }
+    },
+    "testimonials": {
+      "description": "Real, consented student reviews only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "featured"
+      ],
+      "properties": {
+        "nav": {
+          "$ref": "#/$defs/text30"
+        },
+        "title": {
+          "$ref": "#/$defs/text80"
+        },
+        "featured": {
+          "$ref": "#/$defs/review"
+        },
+        "rating": {
+          "description": "A measured figure only.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "label"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "pattern": "^[0-5](\\.[0-9])?$"
+            },
+            "label": {
+              "description": "Where the figure comes from.",
+              "$ref": "#/$defs/text40"
+            }
+          }
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "$ref": "#/$defs/review"
+          }
+        }
+      }
+    },
+    "finale": {
+      "description": "The closing call to action (uses cta).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "line1"
+      ],
+      "properties": {
+        "badge": {
+          "$ref": "#/$defs/text40"
+        },
+        "line1": {
+          "$ref": "#/$defs/text60"
+        },
+        "line2": {
+          "$ref": "#/$defs/text40"
+        },
+        "highlight": {
+          "$ref": "#/$defs/text40"
+        }
+      }
+    },
+    "footer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "tagline": {
+          "$ref": "#/$defs/text160"
+        },
+        "bigName": {
+          "description": "The giant name (default: the last line of the wordmark).",
+          "$ref": "#/$defs/text30"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "plain": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000-\\u001f\\u007f<>`]*$",
+      "not": {
+        "pattern": "\\$\\{"
+      }
+    },
+    "text14": {
+      "description": "A text of at most 14 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 14
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 14
+        }
+      }
+    },
+    "text22": {
+      "description": "A text of at most 22 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 22
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 22
+        }
+      }
+    },
+    "text24": {
+      "description": "A text of at most 24 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 24
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 24
+        }
+      }
+    },
+    "text30": {
+      "description": "A text of at most 30 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 30
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 30
+        }
+      }
+    },
+    "text40": {
+      "description": "A text of at most 40 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 40
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 40
+        }
+      }
+    },
+    "text60": {
+      "description": "A text of at most 60 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 60
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 60
+        }
+      }
+    },
+    "text80": {
+      "description": "A text of at most 80 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 80
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 80
+        }
+      }
+    },
+    "text120": {
+      "description": "A text of at most 120 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 120
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 120
+        }
+      }
+    },
+    "text160": {
+      "description": "A text of at most 160 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 160
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 160
+        }
+      }
+    },
+    "text240": {
+      "description": "A text of at most 240 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 240
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 240
+        }
+      }
+    },
+    "text280": {
+      "description": "A text of at most 280 characters in each language it is written in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 280
+        },
+        "ar": {
+          "$ref": "#/$defs/plain",
+          "maxLength": 280
+        }
+      }
+    },
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "image": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\\.(png|webp|jpg|avif)$"
+    },
+    "route": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^/(?!/)[a-z0-9/-]*$",
+      "description": "A page of the app (never protocol-relative //host)."
+    },
+    "pathData": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "pattern": "^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]+$"
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quote",
+        "name"
+      ],
+      "properties": {
+        "quote": {
+          "$ref": "#/$defs/text280"
+        },
+        "name": {
+          "$ref": "#/$defs/text60"
+        },
+        "role": {
+          "$ref": "#/$defs/text60"
+        }
+      }
+    },
+    "colours": {
+      "description": "Ten required roles: brand, brandDeep and brandBright (fills, white text sits on them), highlight (small marks), accent and accentDeep (buttons, ink text sits on accent), surface and surfaceAlt (page backgrounds), ink (headings), body (paragraphs). The other shades are optional: one that is left out is mixed from the roles.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "brand",
+        "brandDeep",
+        "brandBright",
+        "highlight",
+        "accent",
+        "accentDeep",
+        "surface",
+        "surfaceAlt",
+        "ink",
+        "body"
+      ],
+      "properties": {
+        "brand": {
+          "$ref": "#/$defs/hex"
+        },
+        "brandDeep": {
+          "$ref": "#/$defs/hex"
+        },
+        "brandBright": {
+          "$ref": "#/$defs/hex"
+        },
+        "highlight": {
+          "$ref": "#/$defs/hex"
+        },
+        "accent": {
+          "$ref": "#/$defs/hex"
+        },
+        "accentDeep": {
+          "$ref": "#/$defs/hex"
+        },
+        "surface": {
+          "$ref": "#/$defs/hex"
+        },
+        "surfaceAlt": {
+          "$ref": "#/$defs/hex"
+        },
+        "ink": {
+          "$ref": "#/$defs/hex"
+        },
+        "body": {
+          "$ref": "#/$defs/hex"
+        },
+        "accentHover": {
+          "$ref": "#/$defs/hex"
+        },
+        "accentLight": {
+          "$ref": "#/$defs/hex"
+        },
+        "mark": {
+          "$ref": "#/$defs/hex"
+        },
+        "heroTop": {
+          "$ref": "#/$defs/hex"
+        },
+        "heroMid": {
+          "$ref": "#/$defs/hex"
+        },
+        "heroEdge": {
+          "$ref": "#/$defs/hex"
+        },
+        "washMid": {
+          "$ref": "#/$defs/hex"
+        },
+        "washLow": {
+          "$ref": "#/$defs/hex"
+        },
+        "washBase": {
+          "$ref": "#/$defs/hex"
+        },
+        "photoGlow": {
+          "$ref": "#/$defs/hex"
+        },
+        "finaleTop": {
+          "$ref": "#/$defs/hex"
+        },
+        "finaleMid": {
+          "$ref": "#/$defs/hex"
+        },
+        "finaleEdge": {
+          "$ref": "#/$defs/hex"
+        },
+        "footer": {
+          "$ref": "#/$defs/hex"
+        },
+        "headline": {
+          "$ref": "#/$defs/hex"
+        },
+        "pixels": {
+          "$ref": "#/$defs/hex"
+        },
+        "menuShadow": {
+          "$ref": "#/$defs/hex"
+        }
+      }
+    }
+  }
+}

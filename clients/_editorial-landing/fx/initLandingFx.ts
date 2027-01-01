@@ -16,6 +16,9 @@
  *   data-marquee           velocity-reactive infinite marquee
  *   data-depth="n"         hero mouse parallax layer
  *
+ * Direction-aware (`sign` = +1 left to right, -1 right to left) and script-aware: letters are only split or scrambled in
+ * Latin text, because Arabic letters join. A part the page leaves out is skipped.
+ *
  * Everything lives inside gsap.matchMedia: with prefers-reduced-motion the page stays static.
  */
 import gsap from "gsap";
@@ -25,6 +28,7 @@ import { ScrambleTextPlugin } from "gsap/ScrambleTextPlugin";
 import { DrawSVGPlugin } from "gsap/DrawSVGPlugin";
 import Lenis from "lenis";
 import "lenis/dist/lenis.css";
+import { isLatin } from "../../_standard-landing/ui";
 
 gsap.registerPlugin(ScrollTrigger, SplitText, ScrambleTextPlugin, DrawSVGPlugin);
 
@@ -49,6 +53,7 @@ function fontsReady(ms = 2000): Promise<unknown> {
 
 export function initLandingFx(root: HTMLElement): Disposer {
   const mm = gsap.matchMedia(root);
+  const sign = getComputedStyle(root).direction === "rtl" ? -1 : 1;
 
   mm.add(
     { motion: "(prefers-reduced-motion: no-preference)", fine: "(pointer: fine)" },
@@ -76,14 +81,15 @@ export function initLandingFx(root: HTMLElement): Disposer {
         history.scrollRestoration = "manual";
         window.scrollTo(0, 0);
         disposers.push(() => (history.scrollRestoration = prev));
-        gsap.set(loader.querySelectorAll("[data-loader-path]"), { drawSVG: "0%" });
+        const paths = loader.querySelectorAll("[data-loader-path]");
+        if (paths.length) gsap.set(paths, { drawSVG: "0%" });
       }
 
       fontsReady().then(() => {
         if (cancelled) return;
         ctx.add(() => {
           buildIntro(root, loader, lenis);
-          buildScroll(root, disposers);
+          buildScroll(root, disposers, sign);
           if (fine) buildPointer(root, disposers);
         });
         ScrollTrigger.refresh();
@@ -110,17 +116,17 @@ function buildIntro(root: HTMLElement, loader: HTMLElement | null, lenis: Lenis)
     const paths = loader.querySelectorAll("[data-loader-path]");
     const count = loader.querySelector("[data-loader-count]");
     const counter = { v: 0 };
-    tl.to(paths, { drawSVG: "100%", duration: 0.95, ease: "power2.inOut", stagger: 0.08 }, 0)
-      .to(counter, {
-        v: 100,
-        duration: 1,
-        ease: "power2.inOut",
-        onUpdate: () => {
-          if (count) count.textContent = String(Math.round(counter.v)).padStart(3, "0");
-        },
-      }, 0)
-      .to(paths, { fillOpacity: 1, duration: 0.3, ease: "none" }, 0.8)
-      .to(loader, { yPercent: -100, duration: 1.05, ease: "expo.inOut" }, 1.1)
+    if (paths.length) tl.to(paths, { drawSVG: "100%", duration: 0.95, ease: "power2.inOut", stagger: 0.08 }, 0);
+    tl.to(counter, {
+      v: 100,
+      duration: 1,
+      ease: "power2.inOut",
+      onUpdate: () => {
+        if (count) count.textContent = String(Math.round(counter.v)).padStart(3, "0");
+      },
+    }, 0);
+    if (paths.length) tl.to(paths, { fillOpacity: 1, duration: 0.3, ease: "none" }, 0.8);
+    tl.to(loader, { yPercent: -100, duration: 1.05, ease: "expo.inOut" }, 1.1)
       .set(loader, { display: "none" })
       .call(() => lenis.start(), [], 1.6);
   }
@@ -146,6 +152,7 @@ function buildIntro(root: HTMLElement, loader: HTMLElement | null, lenis: Lenis)
 
   qa("[data-scramble]").forEach((el, i) => {
     const text = el.textContent ?? "";
+    if (!isLatin(text)) return;
     tl.from(el, { autoAlpha: 0, duration: 0.2 }, t + 0.75 + i * 0.15).to(
       el,
       { duration: 1, scrambleText: { text, chars: "upperCase", speed: 0.5 } },
@@ -162,11 +169,8 @@ function buildIntro(root: HTMLElement, loader: HTMLElement | null, lenis: Lenis)
 
   qa("[data-pixel-line]").forEach((el, i) => {
     const text = el.textContent ?? "";
-    tl.fromTo(el, { autoAlpha: 0, y: 50 }, { autoAlpha: 1, y: 0, duration: 1.1 }, t + 0.3 + i * 0.18).to(
-      el,
-      { duration: 1.7, ease: "none", scrambleText: { text, chars: PIXEL_CHARS, revealDelay: 0.35, speed: 0.45 } },
-      "<",
-    );
+    const rise = tl.fromTo(el, { autoAlpha: 0, y: 50 }, { autoAlpha: 1, y: 0, duration: 1.1 }, t + 0.3 + i * 0.18);
+    if (isLatin(text)) rise.to(el, { duration: 1.7, ease: "none", scrambleText: { text, chars: PIXEL_CHARS, revealDelay: 0.35, speed: 0.45 } }, "<");
   });
 
   tl.from("[data-hero-cta]", { scale: 0.3, autoAlpha: 0, duration: 1.3, ease: "elastic.out(1, 0.55)" }, t + 0.95);
@@ -174,7 +178,7 @@ function buildIntro(root: HTMLElement, loader: HTMLElement | null, lenis: Lenis)
 }
 
 /* ───────────────────────────── Scroll-driven ───────────────────────────── */
-function buildScroll(root: HTMLElement, disposers: Disposer[]) {
+function buildScroll(root: HTMLElement, disposers: Disposer[], sign: number) {
   const qa = (s: string, scope: ParentNode = root) => Array.from(scope.querySelectorAll<HTMLElement>(s));
 
   // Reading-progress bar
@@ -202,11 +206,11 @@ function buildScroll(root: HTMLElement, disposers: Disposer[]) {
   // Hero parallax on scroll
   const hero = root.querySelector<HTMLElement>("[data-hero]");
   if (hero) {
-    gsap.timeline({ scrollTrigger: { trigger: hero, start: "top top", end: "bottom top", scrub: true } })
+    const tl = gsap.timeline({ scrollTrigger: { trigger: hero, start: "top top", end: "bottom top", scrub: true } })
       .to("[data-hero-portrait-wrap]", { yPercent: 16, ease: "none" }, 0)
-      .to("[data-hero-intro]", { y: -160, autoAlpha: 0, ease: "none" }, 0)
-      .to("[data-hero-pillars]", { y: -110, autoAlpha: 0, ease: "none" }, 0)
-      .to("[data-hero-pixel]", { y: -70, ease: "none" }, 0);
+      .to("[data-hero-intro]", { y: -160, autoAlpha: 0, ease: "none" }, 0);
+    if (hero.querySelector("[data-hero-pillars]")) tl.to("[data-hero-pillars]", { y: -110, autoAlpha: 0, ease: "none" }, 0);
+    tl.to("[data-hero-pixel]", { y: -70, ease: "none" }, 0);
   }
 
   // Generic reveal (batched so siblings stagger together)
@@ -219,7 +223,7 @@ function buildScroll(root: HTMLElement, disposers: Disposer[]) {
   });
 
   qa("[data-line-grow]").forEach((el) =>
-    gsap.from(el, { scaleX: 0, transformOrigin: "0% 50%", duration: 1.3, ease: "expo.out", scrollTrigger: { trigger: el, start: "top 90%" } }),
+    gsap.from(el, { scaleX: 0, transformOrigin: sign < 0 ? "100% 50%" : "0% 50%", duration: 1.3, ease: "expo.out", scrollTrigger: { trigger: el, start: "top 90%" } }),
   );
 
   // Headlines: words rise out of line masks
@@ -227,7 +231,7 @@ function buildScroll(root: HTMLElement, disposers: Disposer[]) {
     const split = SplitText.create(el, { type: "lines,words", mask: "lines", aria: splitAria(el) });
     gsap.from(split.words, {
       yPercent: 120,
-      rotate: 4,
+      rotate: 4 * sign,
       duration: 1.2,
       ease: "expo.out",
       stagger: 0.04,
@@ -248,6 +252,7 @@ function buildScroll(root: HTMLElement, disposers: Disposer[]) {
 
   qa("[data-scramble-in]").forEach((el) => {
     const text = el.textContent ?? "";
+    if (!isLatin(text)) return;
     gsap.to(el, { duration: 1.6, scrambleText: { text, chars: "lowerCase", speed: 0.4, revealDelay: 0.3 }, scrollTrigger: { trigger: el, start: "top 88%" } });
   });
 
@@ -308,10 +313,10 @@ function buildScroll(root: HTMLElement, disposers: Disposer[]) {
   const checks = qa("[data-check-item]");
   if (checks.length) {
     const st = { trigger: checks[0], start: "top 88%" };
-    gsap.from(checks, { x: 50, autoAlpha: 0, duration: 1.1, ease: "expo.out", stagger: 0.13, scrollTrigger: st });
+    gsap.from(checks, { x: 50 * sign, autoAlpha: 0, duration: 1.1, ease: "expo.out", stagger: 0.13, scrollTrigger: st });
     gsap.from(checks.map((c) => c.querySelector("[data-check-icon]")), {
       scale: 0,
-      rotation: -180,
+      rotation: -180 * sign,
       duration: 0.9,
       ease: "back.out(2.5)",
       stagger: 0.13,
@@ -331,8 +336,9 @@ function buildScroll(root: HTMLElement, disposers: Disposer[]) {
 
   // Footer giant wordmark
   qa("[data-footer-word]").forEach((el) => {
-    const split = SplitText.create(el, { type: "chars", aria: splitAria(el) });
-    gsap.from(split.chars, {
+    const letters = isLatin(el.textContent ?? "");
+    const split = SplitText.create(el, { type: letters ? "chars" : "words", aria: splitAria(el) });
+    gsap.from(letters ? split.chars : split.words, {
       yPercent: 110,
       ease: "none",
       stagger: 0.04,

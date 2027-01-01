@@ -1,0 +1,219 @@
+{
+  "schema": "edtech-landing-editorial/1",
+  "template": "editorial/1",
+  "language": "en",
+  "palette": {
+    "light": {
+      "brand": "#7a0c1c",
+      "brandDeep": "#4f0711",
+      "brandBright": "#a3162b",
+      "highlight": "#c8323f",
+      "accent": "#f5b52e",
+      "accentDeep": "#e09a12",
+      "surface": "#f8f1ea",
+      "surfaceAlt": "#f3e7dc",
+      "ink": "#15182a",
+      "body": "#4a4d5c",
+      "accentHover": "#ffc23d",
+      "accentLight": "#ffd36e",
+      "mark": "#8e0f1f",
+      "heroTop": "#fbf6f1",
+      "heroMid": "#f6ece6",
+      "heroEdge": "#f1dcd8",
+      "washMid": "#8e0d1e",
+      "washLow": "#7d0a1a",
+      "washBase": "#6a0716",
+      "photoGlow": "#b01a31",
+      "finaleTop": "#8e0f22",
+      "finaleMid": "#5c0814",
+      "finaleEdge": "#3d040c",
+      "footer": "#2c030a",
+      "headline": "#ffecf0",
+      "pixels": "#ffe4ea",
+      "menuShadow": "#280008"
+    }
+  },
+  "mark": {
+    "width": 98,
+    "height": 72,
+    "base": "M0 72 L18 0 L38 0 L49.5 34 L78 0 L98 0 L80 72 L60 72 L70 32 L47.5 58 L39.5 58 L30 32 L20 72 Z",
+    "facet": "M0 72 L18 0 L38 0 L20 72 Z"
+  },
+  "art": "london",
+  "cta": {
+    "label": {
+      "en": "Book a Free Trial Class"
+    },
+    "navLabel": {
+      "en": "Book a Free Session"
+    },
+    "footerLabel": {
+      "en": "Book a free class"
+    },
+    "menuLabel": {
+      "en": "Sign up"
+    },
+    "href": "/register"
+  },
+  "hero": {
+    "title": {
+      "line1": {
+        "en": "Learn English"
+      },
+      "line2": {
+        "en": "with"
+      },
+      "highlight": {
+        "en": "Mahmoud El‑Saeed"
+      }
+    },
+    "lead": {
+      "en": "Expert English teacher, helping you speak confidently, achieve your goals, and unlock new opportunities."
+    },
+    "words": [
+      {
+        "en": "Learn"
+      },
+      {
+        "en": "Practice"
+      },
+      {
+        "en": "Succeed"
+      }
+    ],
+    "headline": {
+      "line1": {
+        "en": "Your English Journey"
+      },
+      "line2": {
+        "en": "Starts Here."
+      },
+      "spoken": {
+        "en": "Your English journey starts here."
+      }
+    },
+    "portrait": {
+      "src": "/mahmoud.webp",
+      "alt": {
+        "en": "Mahmoud El-Saeed, English teacher"
+      },
+      "width": 1280,
+      "height": 1229
+    },
+    "pillarsLabel": {
+      "en": "What you’ll master"
+    }
+  },
+  "pillars": [
+    {
+      "title": {
+        "en": "Grammar Mastery"
+      },
+      "body": {
+        "en": "Clear rules, real examples and smart practice — so grammar stops being a guessing game."
+      }
+    },
+    {
+      "title": {
+        "en": "Speaking Confidence"
+      },
+      "body": {
+        "en": "Guided conversation, pronunciation drills and feedback until you speak without hesitating."
+      }
+    },
+    {
+      "title": {
+        "en": "Exam Success"
+      },
+      "body": {
+        "en": "Focused exam strategy, past-paper training and progress tracking to hit the grade you need."
+      }
+    }
+  ],
+  "marquee": {
+    "words": [
+      {
+        "en": "Learn"
+      },
+      {
+        "en": "Practice"
+      },
+      {
+        "en": "Succeed"
+      },
+      {
+        "en": "Grammar"
+      },
+      {
+        "en": "Speaking"
+      },
+      {
+        "en": "Exams"
+      }
+    ],
+    "label": {
+      "en": "Learn, practice, succeed"
+    },
+    "summary": {
+      "en": "Learn. Practice. Succeed. Grammar, speaking and exams."
+    }
+  },
+  "learn": {
+    "nav": {
+      "en": "What you’ll learn"
+    },
+    "kicker": {
+      "en": "What Changes Here"
+    },
+    "title": {
+      "en": "You don’t just learn English."
+    },
+    "highlight": {
+      "en": "You build a better future."
+    }
+  },
+  "chapter": {
+    "nav": {
+      "en": "Your next chapter"
+    },
+    "line1": {
+      "en": "Your next chapter starts"
+    },
+    "line2": {
+      "en": "with better English."
+    },
+    "outcomes": [
+      {
+        "en": "Improve your speaking"
+      },
+      {
+        "en": "Ace your exams"
+      },
+      {
+        "en": "Achieve your goals"
+      }
+    ],
+    "motto": {
+      "en": "Learn. Practice. Succeed."
+    }
+  },
+  "finale": {
+    "badge": {
+      "en": "Ready when you are"
+    },
+    "line1": {
+      "en": "Your next chapter starts"
+    },
+    "line2": {
+      "en": "with"
+    },
+    "highlight": {
+      "en": "Mahmoud El‑Saeed."
+    }
+  },
+  "footer": {
+    "tagline": {
+      "en": "Learn. Practice. Succeed. — English coaching for grammar, speaking and exams."
+    }
+  }
+}
