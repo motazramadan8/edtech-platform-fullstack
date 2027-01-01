@@ -22,6 +22,8 @@ urlpatterns = [
     path('api/dashboard/studio/', include(interactive_urls.studio_urlpatterns)),
     path('api/dashboard/interactive/', include(interactive_urls.dashboard_results_urlpatterns)),
     path('api/dashboard/speaking/', include(speaking_urls.staff_urlpatterns)),
+    # Devices per student (404 unless the signed feature `device_limit` is on).
+    path('api/dashboard/student-devices/', include('devices.urls')),
     path('api/dashboard/', include('dashboard_api.urls')),
     path('api/tracking/', include('tracking.urls')),
     path('api/parent/', include('accounts.parent_urls')),

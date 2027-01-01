@@ -49,6 +49,7 @@ _FEATURES = (
             requires=('exams',), gated_since='v1.4.0'),
     Feature('vstream_video', 'Videos hosted on VStream: upload from the studio, protected per-student playback.',
             requires=('lecture_studio',)),
+    Feature('device_limit', 'A limit on how many devices a student may use, with the student\'s device list for staff.'),
     Feature('payment_gateway', 'Online card / wallet payment at checkout through a payment gateway.',
             requires=('online_sales',)),
     Feature('suspended_mode', 'The platform is suspended: students see a notice instead of their content.', control=True),

@@ -11,7 +11,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from . import refresh_cookie
 from .security_log import log_event
-from .serializers import CustomTokenObtainPairSerializer, UserSerializer
+from .serializers import CustomTokenObtainPairSerializer, DeviceTokenRefreshSerializer, UserSerializer
 from .throttling import LoginFailureGuard, LoginIPThrottle, PasswordChangeThrottle, TokenRefreshThrottle
 
 
@@ -69,6 +69,7 @@ class LoginView(TokenObtainPairView):
 
 
 class ThrottledTokenRefreshView(TokenRefreshView):
+    serializer_class = DeviceTokenRefreshSerializer
     throttle_classes = [TokenRefreshThrottle]
 
     def get_serializer(self, *args, **kwargs):
@@ -77,7 +78,7 @@ class ThrottledTokenRefreshView(TokenRefreshView):
         if not (isinstance(data, dict) and data.get('refresh')):
             token = refresh_cookie.token_from_cookie(self.request)
             if token:
-                kwargs['data'] = {'refresh': token}
+                kwargs['data'] = {**(data if isinstance(data, dict) else {}), 'refresh': token}
         return super().get_serializer(*args, **kwargs)
 
     def post(self, request, *args, **kwargs):
@@ -220,6 +221,7 @@ class ChangePasswordView(APIView):
         from django.core.exceptions import ValidationError as DjangoValidationError
 
         from core.phone import normalize_phone
+        from devices.services import keep_device
         from students.services import revoke_user_tokens
 
         user = request.user
@@ -248,6 +250,7 @@ class ChangePasswordView(APIView):
         user.save(update_fields=['password', 'must_change_password'])
         revoke_user_tokens(user)
         refresh = CustomTokenObtainPairSerializer.get_token(user)  # same claims as a login
+        keep_device(request.auth, refresh)
         log_event('password_changed', request, user=user)
         return refresh_cookie.move_to_cookie(request, Response({
             'detail': 'تم تغيير كلمة المرور بنجاح.', 'access': str(refresh.access_token), 'refresh': str(refresh)}))

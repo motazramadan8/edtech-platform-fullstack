@@ -43,6 +43,9 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
 - **VStream** (`docs/VSTREAM_VIDEO.md`): four videos, 30 days of usage and webhook events. With `VSTREAM_MODE=demo`
   (DEBUG only) and `vstream_video` signed (with `lecture_studio`), also a lecture in the free course that plays in a
   local stand-in player.
+- **Devices** (`docs/DEVICE_LIMIT.md`): 3 devices per student (over the limit the oldest is signed out), a phone and for
+  some a laptop, two automatic sign-outs of the main student, and one student with an own number. Shown with
+  `device_limit` signed.
 - **Not seeded:** HLS renditions and uploaded videos (the lectures use the external player, so no page is empty);
   the paused mode stays off (the coverage check asserts it).
 

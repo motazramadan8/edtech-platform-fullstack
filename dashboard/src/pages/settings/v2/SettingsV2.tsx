@@ -5,23 +5,31 @@
  * useLookupTable: add, edit in the row, activate / deactivate, delete (or deactivate when the item is in use).
  */
 import { useState } from "react";
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, Smartphone, Trash2, X } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
 import { EmptyState } from "@/components/kit/list";
 import { Alert, Btn, Card, Chip, Input, Muted, SearchInput, StaffTopBar, Table, TablePager, Tabs, type Column } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
 import { t } from "@/i18n";
+import { useFeature } from "@/lib/features";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import type { LookupResource, SettingItem } from "@/services/settingsApi";
 import { permOf, useLookupTable, type Draft, type FieldDef, type TabDef } from "../useLookupTable";
 import { WriteAction } from "@/components/WriteAction";
 import { useReadOnly } from "@/lib/suspension";
+import { DeviceLimitPanel } from "./DeviceLimitPanel";
+
+/** The academy's number of devices is for who may see (change) all the settings tables (backend/devices/views.py). */
+const DEVICE_LIMIT_TABLES = ["nationality", "governorate", "educationsystem", "contacttimeslot", "englishlevel", "notecategory"];
 
 export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
   const { can } = usePermissions();
   const tabs = all.filter((tab) => can(permOf(tab, "view")));
-  const [active, setActive] = useState<LookupResource | undefined>(tabs[0]?.key);
+  const [active, setActive] = useState<LookupResource | "student-devices" | undefined>(tabs[0]?.key);
+  const mayAll = (verb: "view" | "change") => DEVICE_LIMIT_TABLES.every((table) => can(`settings_app.${verb}_${table}`));
+  const devices = useFeature("device_limit") && mayAll("view");
+  const onDevices = devices && active === "student-devices";
   const tab = tabs.find((x) => x.key === active) ?? tabs[0];
 
   return (
@@ -30,10 +38,13 @@ export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
         <StaffTopBar title={t("settings.settings")} eyebrow={t("settings.managePlatformLookupTables")} />
         <div className="flex flex-col gap-4 p-5 lg:p-7">
           {tab && (
-            <Tabs label={t("settingsV2.tables")} value={tab.key} onChange={setActive} className="flex-wrap"
-              tabs={tabs.map(({ key, label, icon: Icon }) => ({ id: key, label: <><Icon size={15} aria-hidden="true" /> {label()}</> }))} />
+            <Tabs label={t("settingsV2.tables")} value={onDevices ? "student-devices" : tab.key} onChange={setActive} className="flex-wrap"
+              tabs={[
+                ...tabs.map(({ key, label, icon: Icon }) => ({ id: key, label: <><Icon size={15} aria-hidden="true" /> {label()}</> })),
+                ...(devices ? [{ id: "student-devices" as const, label: <><Smartphone size={15} aria-hidden="true" /> {t("devices.settingsTitle")}</> }] : []),
+              ]} />
           )}
-          {tab ? (
+          {onDevices ? <DeviceLimitPanel canChange={mayAll("change")} /> : tab ? (
             <LookupTable key={tab.key} tab={tab}
               allowed={{ add: can(permOf(tab, "add")), change: can(permOf(tab, "change")), delete: can(permOf(tab, "delete")) }} />
           ) : null}

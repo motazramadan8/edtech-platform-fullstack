@@ -22,7 +22,7 @@ function LoginV1() {
     userType, setUserType,
     phone, setPhone,
     password, setPassword,
-    isLoading, fieldError, lockedFor,
+    isLoading, fieldError, lockedFor, signedOut,
     handleSubmit,
   } = useLoginForm()
   const parentPortal = useFlag('parent_dashboard')
@@ -64,6 +64,10 @@ function LoginV1() {
                 </span>
               </Alert>
             </motion.div>
+          )}
+
+          {signedOut && (
+            <Alert variant="warning" role="status" className="mb-5 text-center text-sm">{t(`auth.device.${signedOut}`)}</Alert>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">

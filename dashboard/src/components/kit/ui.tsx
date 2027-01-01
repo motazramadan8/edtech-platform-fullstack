@@ -171,9 +171,11 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
     e.preventDefault();
     onRowClick?.(r);
   }
+  // relative: the visually hidden caption and headings are positioned, so without it they leave this scroll box and make
+  // the whole page scroll (sideways on a phone, and past the end of the shell)
   return (
     <div aria-busy={busy || undefined}
-      className={cn("rounded-2xl border border-ui-line bg-ui-card", stickyHeader ? "max-h-[70vh] overflow-auto" : "overflow-x-auto",
+      className={cn("relative rounded-2xl border border-ui-line bg-ui-card", stickyHeader ? "max-h-[70vh] overflow-auto" : "overflow-x-auto",
         busy && "opacity-70")}>
       <table className="w-full border-collapse text-sm text-ui-ink">
         <caption className="sr-only">{caption}</caption>

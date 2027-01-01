@@ -12,6 +12,7 @@ import { BRAND } from '@client/brand'
 import { useClientConfigQuery } from '@/services/configApi'
 import { useAppSelector } from '@/store/hooks'
 import { logout } from '@/lib/session'
+import { deviceFields } from '@/lib/device'
 import { COOKIE_INIT, hasSession, inCookieMode, storedRefresh, storeRefresh } from '@/lib/authSession'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
@@ -28,7 +29,7 @@ async function freshAccessToken(): Promise<string | null> {
     const res = await fetch(`${API_URL}/api/auth/token/refresh/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(cookie ? COOKIE_INIT.headers : {}) },
-      body: JSON.stringify(refresh ? { refresh } : {}),
+      body: JSON.stringify({ ...(refresh ? { refresh } : {}), ...deviceFields() }),
       ...(cookie ? { credentials: COOKIE_INIT.credentials } : {}),
     })
     if (!res.ok) return null

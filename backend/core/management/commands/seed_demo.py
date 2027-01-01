@@ -405,6 +405,7 @@ class Command(BaseCommand):
             self.seed_showcase()
             self.seed_speaking()
             self.seed_vstream()
+            self.seed_devices()
             self.seed_staff_activity()
 
     # ── registry ─────────────────────────────────────────────────────────────
@@ -448,8 +449,10 @@ class Command(BaseCommand):
                 | Qx(document_id__in=ids[Document]) | Qx(assessment_id__in=ids[Assessment])).delete()
             blocked = []
             # lectures (and their chapters / in-video questions) before the questions those reference
+            from devices.models import DeviceLimitSettings
             from speaking.models import SpeakingSettings
-            for model in (Assessment, Lecture, Document, CourseModule, Question, QuestionTopic, Course, SpeakingSettings):
+            for model in (Assessment, Lecture, Document, CourseModule, Question, QuestionTopic, Course, SpeakingSettings,
+                          DeviceLimitSettings):
                 try:
                     model.objects.filter(pk__in=ids[model]).delete()
                 except ProtectedError:   # one row in use must not keep all the others: row by row, only it stays
@@ -1669,6 +1672,36 @@ class Command(BaseCommand):
         for model in (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent):
             model.objects.filter(library_uuid=library)._raw_delete(model.objects.db)
 
+    def seed_devices(self):
+        """Devices of a few students (signed feature `device_limit`): the academy's number is 3, the main student has a
+        phone and a laptop (so a demo sign-in still fits) and was signed out automatically twice; one student has an own
+        number. The demo's rows are rebuilt relative to now; a device that really signed in to the demo is left alone."""
+        from devices.models import DeviceLimitSettings, StudentDevice, StudentDeviceLimit
+        if not DeviceLimitSettings.objects.exists() or demo_ids(DeviceLimitSettings):
+            row, _ = DeviceLimitSettings.objects.update_or_create(
+                pk=1, defaults={'limit': 3, 'over_limit': DeviceLimitSettings.REPLACE})
+            self.track(row)
+        StudentDevice.objects.filter(user_id__in=demo_user_ids(), device_id__startswith='demo-device-').delete()
+        approved = [u for u, _persona, _t, _p, status in self.students if status == 'approved'][:8]
+        main = User.objects.get(phone_number=MAIN_STUDENT)
+        rows = []
+
+        def device(user, n, kind, since, seen, **removed):
+            rows.append(StudentDevice(user=user, device_id=f'demo-device-{user.pk}-{n}', kind=kind, last_seen=seen,
+                                      first_seen=self.now - timedelta(days=since), **removed))
+        others = [u for u in approved if u.pk != main.pk]
+        for k, user in enumerate([main] + others):
+            device(user, 1, 'phone', 25 - k, self.now - timedelta(minutes=12 + 47 * k))
+            if k % 2 == 0:
+                device(user, 2, 'laptop', 18 - k, self.now - timedelta(days=1 + k, hours=3))
+        for n, days in ((3, 4), (4, 11)):
+            gone = self.now - timedelta(days=days)
+            device(main, n, 'tablet', days + 6, gone - timedelta(hours=5), removed_at=gone,
+                   removed_reason=StudentDevice.REPLACED)
+        StudentDevice.objects.bulk_create(rows)
+        StudentDeviceLimit.objects.update_or_create(user=others[0], defaults={'limit': 1})   # has one device
+        self.stats['devices'] = len(rows)
+
     def seed_staff_activity(self):
         for k, (ph, _role, _name) in enumerate(STAFF):
             User.objects.filter(phone_number=ph, pk__in=demo_user_ids()).update(
@@ -1691,6 +1724,7 @@ class Command(BaseCommand):
         w(f'  AI speaking: {self.stats["speaking"]} recordings (ready, pending, failed). To see the pages sign the feature '
           f'`ai_speaking` (with `exams`) and run the server with SPEAKING_DEMO=1: docs/LOCAL_DEMO_DATA.md')
         w(f'  VStream: {self.stats["vstream"]} demo videos, 30 days of usage (sign `vstream_video` to see them)')
+        w(f'  Devices: {self.stats["devices"]} rows, 3 devices per student (sign `device_limit` to see them)')
         w(f'  Orders: paid {self.stats["orders_paid"]}, pending {self.stats["orders_pending"]}, '
           f'cancelled {self.stats["orders_cancelled"]}')
         if self.password is None:
