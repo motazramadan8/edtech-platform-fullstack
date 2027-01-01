@@ -15,6 +15,8 @@ export interface ClientConfig {
   auth_refresh_cookie?: boolean
   /** The "Powered by Khatwa" switch: false hides the signature. Absent (an older server) means shown. */
   powered_by_khatwa?: boolean
+  /** Contact details set on this server; they win over the built-in ones. Read them with useContact(), never directly. */
+  contact?: Partial<Record<'phone' | 'email' | 'address' | 'address_en' | 'whatsapp', string>>
 }
 
 /**

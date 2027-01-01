@@ -3,6 +3,8 @@ import { StandardLandingView } from "../../../clients/_standard-landing/Standard
 import { parseLanding, type Roles } from "../../../clients/_standard-landing/types";
 import { ink, mix, onColor, NEAR_BLACK, WHITE } from "../../../clients/brand-colors";
 import { displayName, type BrandConfig } from "../../../clients/brand.types";
+import { Signature } from "@/components/common/PoweredByKhatwa";
+import { KHATWA_SIGNATURE_VARIANT } from "@/constants/khatwa";
 import sample from "virtual:preview-landing";
 import portrait from "virtual:preview-portrait";
 
@@ -41,7 +43,7 @@ export function LandingPreview({ brand, dark }: { brand: BrandConfig; dark: bool
 
   return (
     <div className="preview-landing" onClickCapture={blockNavigation} onAuxClickCapture={blockNavigation}>
-      <StandardLandingView brand={brand} content={content} dark={dark} />
+      <StandardLandingView brand={brand} content={content} dark={dark} signature={<Signature variant={KHATWA_SIGNATURE_VARIANT} />} />
     </div>
   );
 }

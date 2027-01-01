@@ -466,6 +466,7 @@ CLIENT = {
         'INSTRUCTIONS': _payment.get('instructions', config('PAYMENT_INSTRUCTIONS', default='')),
     },
     'DEFAULT_FROM_EMAIL': _setting('default_from_email', 'DEFAULT_FROM_EMAIL'),
+    'CONTACT': _file_settings.get('contact', {}),   # {} = the site shows what was built into it
 }
 
 # ── Features switched on by the control plane (docs/FEATURE_ENTITLEMENTS.md) ──

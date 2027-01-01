@@ -29,6 +29,8 @@ def client_config(request):
         # SEC-6: only while the refresh-token cookie is on, so the apps know before login to send credentials
         # (docs/design/refresh-token-cookie.md §2.3). Off: the key is absent and the response is as before.
         **({'auth_refresh_cookie': True} if refresh_cookie.enabled() else {}),
+        # The contact details set on this server (client-config.json); absent when none are, as before.
+        **({'contact': c['CONTACT']} if c.get('CONTACT') else {}),
     })
 
 
