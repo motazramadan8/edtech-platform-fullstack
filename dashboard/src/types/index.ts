@@ -49,6 +49,8 @@ export interface Order {
   user: number;
   user_phone: string;
   user_name: string | null;
+  /** The student's account was deleted: a waiting order can only be cancelled (the server refuses an approval). */
+  user_erased?: boolean;
   status: OrderStatus;
   status_display: string;
   payment_method: string;

@@ -348,12 +348,13 @@ class DashOrderSerializer(serializers.ModelSerializer):
     items = DashOrderItemSerializer(many=True, read_only=True)
     user_phone = serializers.CharField(source='user.phone_number', read_only=True)
     user_name = serializers.SerializerMethodField()
+    user_erased = serializers.SerializerMethodField()
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)
 
     class Meta:
         model = Order
-        fields = ['id', 'reference', 'user', 'user_phone', 'user_name', 'status', 'status_display',
+        fields = ['id', 'reference', 'user', 'user_phone', 'user_name', 'user_erased', 'status', 'status_display',
                   'payment_method', 'payment_method_display', 'total_amount', 'created_at', 'paid_at', 'items',
                   'proof_status', 'proof_url', 'proof_is_pdf', 'proof_uploaded_at', 'payment_reference', 'proof_note',
                   'proof_rejection_reason', 'reviewed_by_name', 'reviewed_at']
@@ -361,6 +362,9 @@ class DashOrderSerializer(serializers.ModelSerializer):
     proof_url = serializers.SerializerMethodField()
     proof_is_pdf = serializers.SerializerMethodField()
     reviewed_by_name = serializers.SerializerMethodField()
+
+    def get_user_erased(self, obj):
+        return obj.user.erased_at is not None
 
     def get_proof_url(self, obj):
         return signed_url(obj.payment_proof, self.context.get('request'))

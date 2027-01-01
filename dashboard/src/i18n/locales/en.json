@@ -2050,6 +2050,7 @@
     "close": "Close"
   },
   "ordersV2": {
+    "accountErased": "The student's account was deleted, so this order cannot be approved. You can only cancel it.",
     "proofNoImage": "No image to show",
     "proofNoImageHint": "The uploaded file is missing or could not be loaded.",
     "order": "Order",

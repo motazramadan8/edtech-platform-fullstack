@@ -5,6 +5,7 @@
  * - approve, cancel and reject-proof only with `payments.change_order`, approve / cancel only while the order is
  *   pending, reject only for a pending order whose proof is waiting, through the same mutations (cancel asks for
  *   confirmation first: owner decision, redesign §10);
+ * - a waiting order of a deleted student account: cancel only, with a note that says why;
  * - the proof block hidden for a cancelled order with no proof, as ProofPanel does.
  * Self-contained: no online-sales gating here (docs/design/all-modules-behind-flags.md §8.1 is a later change).
  */
@@ -27,8 +28,9 @@ import { useConfirm } from "@/lib/confirm";
 import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/academicApi";
-import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
+import { useRejectProofMutation } from "@/services/ordersApi";
 import type { Order, OrderStatus } from "@/types";
+import { useOrderDecision } from "../useOrderDecision";
 import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "../useOrdersList";
 import { WriteAction } from "@/components/WriteAction";
 
@@ -165,8 +167,7 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
     box.current?.scrollIntoView?.({ block: "nearest" });
     box.current?.focus({ preventScroll: true });
   }, []);
-  const [approve, { isLoading: approving }] = useApproveOrderMutation();
-  const [cancel, { isLoading: cancelling }] = useCancelOrderMutation();
+  const { approve, cancel, approving, cancelling, error } = useOrderDecision(order.id);
   const confirm = useConfirm();
   // Cancelling asks first (owner decision, redesign §10), then sends the same request; approving does not ask.
   async function onCancel() {
@@ -176,7 +177,7 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
       confirmLabel: t("ordersV2.cancelConfirm"),
       cancelLabel: t("ordersV2.cancelKeep"),
       tone: "danger",
-    })) cancel(order.id);
+    })) cancel();
   }
   const showProof = !(order.status === "CANCELLED" && order.proof_status === "NONE");
   return (
@@ -209,10 +210,13 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
 
         {order.status === "PENDING" && canDecide && (
           <div className="flex flex-wrap gap-2 border-t border-ui-line pt-4">
-            <WriteAction><Btn tone="primary" disabled={approving || cancelling} onClick={() => approve(order.id)}>
-              {approving ? <Loader2 size={15} className="animate-spin" /> : <BadgeCheck size={15} />}{t("orders.approveGrantLicense")}
-            </Btn></WriteAction>
+            {order.user_erased ? <p className="m-0 w-full text-[13px] text-ui-ink-soft">{t("ordersV2.accountErased")}</p> : (
+              <WriteAction><Btn tone="primary" disabled={approving || cancelling} onClick={approve}>
+                {approving ? <Loader2 size={15} className="animate-spin" /> : <BadgeCheck size={15} />}{t("orders.approveGrantLicense")}
+              </Btn></WriteAction>
+            )}
             <WriteAction><Btn disabled={approving || cancelling} onClick={onCancel}><Ban size={15} /> {t("orders.cancel")}</Btn></WriteAction>
+            {error && !order.user_erased && <div className="w-full"><Alert message={error} /></div>}
           </div>
         )}
       </div>
@@ -280,7 +284,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
         )}
       </dl>
 
-      {canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED" && !rejecting && (
+      {canDecide && !order.user_erased && order.status === "PENDING" && order.proof_status === "SUBMITTED" && !rejecting && (
         <WriteAction><Btn tone="danger" size="sm" className="w-fit" onClick={() => { setRejecting(true); setError(null); }}>
           <ShieldX size={14} /> {t("orders.rejectProof")}
         </Btn></WriteAction>

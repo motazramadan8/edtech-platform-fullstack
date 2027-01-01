@@ -131,7 +131,7 @@ Usage, sales, behaviour and AI ledger rows are never `erased`.
 - **Security log** (the server's log stream): holds ids, IP addresses and the last three digits of a phone, never a name.
   Written lines cannot be changed; they end with the server's log rotation.
 - **Order list**: the order stays, shown as `حساب محذوف` with the number. An order that was still waiting keeps its status; staff
-  cancel or approve it as they see fit.
+  can only cancel it. An approval is refused (`account_erased`), because nobody can use the course and it would count as a sale.
 - **Backups** taken before the deletion still hold the person until they are rotated out. After restoring one, delete again.
 - **The speaking service** keeps its own copy of each recording. `backend/speaking/client.py` has **no delete call** (the service
   offers none), so this copy is not erased from here. It was always sent under an opaque id (`u<id>`), never a name. The LMS

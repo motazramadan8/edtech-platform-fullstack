@@ -76,7 +76,7 @@ export function ProofPanel({ order, canDecide }: { order: Order; canDecide: bool
         )}
       </div>
 
-      {canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED" && (
+      {canDecide && !order.user_erased && order.status === "PENDING" && order.proof_status === "SUBMITTED" && (
         <WriteAction><button className="btn-danger" style={{ fontSize: 12, alignSelf: "center" }} onClick={() => { setRejecting(true); setError(null); }}>
           <ShieldX size={14} /> {t("orders.rejectProof")}
         </button></WriteAction>

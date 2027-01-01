@@ -27,6 +27,11 @@ class OrderNotPending(Exception):
     """The order does not wait for a decision any more (it was cancelled): staff cannot approve it."""
 
 
+class OrderAccountErased(Exception):
+    """The student's account was deleted (accounts/erasure.py): nobody can use the course, so the order is no sale. It can
+    only be cancelled."""
+
+
 class Enrollment(models.Model):
     """A granted license: this user may access this course's content."""
     user = models.ForeignKey(
@@ -198,10 +203,13 @@ class Order(models.Model):
     @transaction.atomic
     def approve(self):
         """Staff approve a request: only one that still waits, decided on the locked row (another staff member may have
-        cancelled it since the page was opened). A paid order stays as it is. Raises OrderNotPending."""
+        cancelled it since the page was opened). A paid order stays as it is. Raises OrderNotPending, and
+        OrderAccountErased when the student was deleted."""
         self.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
         if self.status not in (ORDER_STATUS_PENDING, ORDER_STATUS_PAID):
             raise OrderNotPending(self.status)
+        if self.status == ORDER_STATUS_PENDING and self.user.erased_at is not None:
+            raise OrderAccountErased
         self.mark_paid()
 
     @transaction.atomic

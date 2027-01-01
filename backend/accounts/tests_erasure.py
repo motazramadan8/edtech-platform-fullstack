@@ -624,6 +624,32 @@ class StaffViewsTests(ErasureFixture):
         self.assertEqual((row['proof_url'], row['payment_reference'], row['proof_note']), (None, '', ''))
         self.assertEqual((row['status'], row['total_amount']), ('PAID', '100.00'))
 
+    def test_a_waiting_order_can_be_cancelled_and_not_approved(self):
+        from django.contrib.messages import get_messages
+        orders = [Order.objects.create(user=self.user, payment_method='INSTAPAY', total_amount='100', proof_status='SUBMITTED')
+                  for _ in range(2)]
+        for order in orders:
+            OrderItem.objects.create(order=order, course=self.course, title=self.course.title, price='100')
+        Enrollment.objects.filter(user=self.user).delete()
+        self.erase(self.user)
+        sales, paid = SaleEvent.objects.count(), self.get('orders/summary/')['revenue']
+        url = f'/api/dashboard/orders/{orders[0].pk}/'
+        self.assertTrue(self.get(f'orders/{orders[0].pk}/')['user_erased'])
+        for action, data in (('approve', {}), ('reject_proof', {'reason': 'unreadable'})):
+            r = self.client.post(f'{url}{action}/', data, format='json')
+            self.assertEqual((r.status_code, r.data['code']), (409, 'account_erased'), action)
+        self.client.force_login(self.root)
+        r = self.client.post('/admin/payments/order/', {'action': 'approve_orders', '_selected_action': [o.pk for o in orders]})
+        self.assertEqual(sum('حساب الطالب محذوف' in str(m) for m in get_messages(r.wsgi_request)), 2)
+        self.assertEqual(set(Order.objects.filter(pk__in=[o.pk for o in orders]).values_list('status', flat=True)), {'PENDING'})
+        self.assertEqual((SaleEvent.objects.count(), self.get('orders/summary/')['revenue']), (sales, paid))
+        self.assertFalse(Enrollment.objects.filter(user=self.user).exists())
+        r = self.client.post('/api/dashboard/enrollments/', {'user': self.user.pk, 'course': self.course.pk}, format='json')
+        self.assertIn(r.status_code, (400, 404), r.data)
+        self.assertEqual(self.client.post(f'{url}cancel/').data['status'], 'CANCELLED')
+        done = Order.objects.get(user=self.user, status='PAID')   # paid before: approving again stays harmless
+        self.assertEqual(self.client.post(f'/api/dashboard/orders/{done.pk}/approve/').status_code, 200)
+
     def test_the_recording_kept_by_the_service_is_not_played(self):
         from speaking import services
         from speaking.client import FakeReviewerClient

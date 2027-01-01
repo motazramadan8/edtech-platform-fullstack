@@ -32,7 +32,7 @@ from courses.models import (
     QuestionChoice, QuestionTopic,
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
-from payments.models import Enrollment, Order, OrderCourseClosed, OrderNotPending
+from payments.models import Enrollment, Order, OrderAccountErased, OrderCourseClosed, OrderNotPending
 from payments.queries import QUEUES, awaiting_activation, to_review
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import GeneralSecondaryStudent
@@ -559,6 +559,9 @@ class BehaviorEventViewSet(StaffModelViewSet):
 
 
 # ─── Orders / licenses ──────────────────────────────────────────────────────
+ORDER_OF_ERASED = {'detail': 'حساب الطالب محذوف، فلا يمكن تفعيل الطلب. يمكنك إلغاؤه فقط.', 'code': 'account_erased'}
+
+
 class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashOrderSerializer
     http_method_names = ['get', 'head', 'options', 'post']
@@ -601,6 +604,8 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         except OrderNotPending:
             return Response({'detail': 'هذا الطلب ملغي، لا يمكن تفعيله. اطلب من الطالب طلباً جديداً.',
                              'code': 'order_cancelled'}, status=status.HTTP_409_CONFLICT)
+        except OrderAccountErased:
+            return Response(ORDER_OF_ERASED, status=status.HTTP_409_CONFLICT)
         except OrderCourseClosed as closed:
             return Response({'detail': 'انتهى موعد الاشتراك في: ' + '، '.join(closed.titles)
                                        + '. حدّد تاريخ انتهاء جديداً للكورس أو تعامل مع الطلب يدوياً.',
@@ -619,6 +624,8 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         if order.status != ORDER_STATUS_PENDING or order.proof_status != Order.PROOF_SUBMITTED:
             return Response({'detail': 'لا يوجد إثبات دفع بانتظار المراجعة لهذا الطلب.'},
                             status=status.HTTP_400_BAD_REQUEST)
+        if order.user.erased_at is not None:   # nobody is left to read the reason
+            return Response(ORDER_OF_ERASED, status=status.HTTP_409_CONFLICT)
         reason = request.data.get('reason', '') if isinstance(request.data, dict) else ''
         reason = reason.strip()[:1000] if isinstance(reason, str) else ''
         if not reason:

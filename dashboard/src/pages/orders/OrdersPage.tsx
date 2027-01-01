@@ -4,14 +4,14 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { paymentMethodLabel } from "@/lib/displayLabels";
-import { useApproveOrderMutation, useCancelOrderMutation } from "@/services/ordersApi";
 import { ProofPanel } from "./ProofPanel";
 import type { Order, OrderStatus } from "@/types";
+import { useOrderDecision } from "./useOrderDecision";
 import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "./useOrdersList";
 import { formatMoney } from "@/lib/money";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { OrdersV2 } from "./v2/OrdersV2";
-import { Empty } from "@/components/lib/ui";
+import { Empty, ErrorBox } from "@/components/lib/ui";
 import { Pager } from "@/components/lib/Pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
@@ -53,8 +53,7 @@ function PaymentIcon({ method }: { method: string }) {
 }
 
 function OrderRow({ order }: { order: Order }) {
-  const [approve, { isLoading: approving }] = useApproveOrderMutation();
-  const [cancel, { isLoading: cancelling }] = useCancelOrderMutation();
+  const { approve, cancel, approving, cancelling, error } = useOrderDecision(order.id);
   const meta = STATUS_META[order.status] ?? STATUS_META.PENDING;
   const StatusIcon = meta.icon;
   const canDecide = usePermissions().can("payments.change_order");
@@ -110,18 +109,20 @@ function OrderRow({ order }: { order: Order }) {
 
       {/* Actions */}
       {order.status === "PENDING" && canDecide && (
-        <div style={{ display: "flex", gap: 8, marginTop: 14, paddingTop: 12, borderTop: "1px solid #1A2E48" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14, paddingTop: 12, borderTop: "1px solid #1A2E48" }}>
+          {order.user_erased ? <p style={{ width: "100%", margin: 0, fontSize: 12, color: "#C9D6EA" }}>{t("ordersV2.accountErased")}</p> : (
+            <WriteAction><button
+              className="btn-primary"
+              disabled={approving || cancelling}
+              onClick={approve}
+            >
+              {approving ? <Loader2 size={14} className="spin" /> : <BadgeCheck size={14} />}
+              {t("orders.approveGrantLicense")}
+            </button></WriteAction>
+          )}
           <WriteAction><button
-            className="btn-primary"
             disabled={approving || cancelling}
-            onClick={() => approve(order.id)}
-          >
-            {approving ? <Loader2 size={14} className="spin" /> : <BadgeCheck size={14} />}
-            {t("orders.approveGrantLicense")}
-          </button></WriteAction>
-          <WriteAction><button
-            disabled={approving || cancelling}
-            onClick={() => cancel(order.id)}
+            onClick={cancel}
             style={{
               display: "inline-flex", alignItems: "center", gap: 6,
               fontSize: 12, fontWeight: 600, padding: "8px 14px", borderRadius: 9,
@@ -131,6 +132,7 @@ function OrderRow({ order }: { order: Order }) {
           >
             <Ban size={14} /> {t("orders.cancel")}
           </button></WriteAction>
+          {error && !order.user_erased && <div style={{ width: "100%" }}><ErrorBox message={error} /></div>}
         </div>
       )}
     </div>
