@@ -338,8 +338,8 @@ digest.
 | login shell | `/usr/local/lib/edtech/edtech-ops-dispatch` | even `su edtech-ops` or a session without a command only reaches the dispatcher |
 | `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
 | `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
-| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show`, `… panel-endpoints.sh set`, `… purge-demo.sh dry-run`, `… purge-demo.sh apply`, `… set-stage.sh check`, `… set-stage.sh live`, `… video-install.sh show`, `… video-install.sh set` and `… env-seal.sh seal` | the privileged actions, see below |
-| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`, `set-stage.sh`, `video-install.sh`, `env-seal.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass), in no sudoers rule | edtech-ops cannot change what it runs, and cannot run the 0700 one at all |
+| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show`, `… panel-endpoints.sh set`, `… purge-demo.sh dry-run`, `… purge-demo.sh apply`, `… set-stage.sh check`, `… set-stage.sh live`, `… video-install.sh show`, `… video-install.sh set`, `… env-seal.sh seal`, `… client-config.sh show` and `… client-config.sh set` | the privileged actions, see below |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`, `set-stage.sh`, `video-install.sh`, `env-seal.sh`, `client-config.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass), in no sudoers rule | edtech-ops cannot change what it runs, and cannot run the 0700 one at all |
 | `/etc/edtech/features/` | root 0755, created when missing | the signed flags folder the stack mounts read-only |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
 | `/etc/edtech/release_signers` | root 0644, one `allowed_signers` line `edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>`, **only when `scripts/server/release-signing.pub` is next to the script** (one `ssh-ed25519` key line; checked with `ssh-keygen -l`) | the pinned release key (P10): deploy.sh then requires a release.json signed by it (DEPLOY_SCRIPT.md "Signed releases"). Without the file nothing is pinned (the transition: unsigned deploys with a WARNING). A run without the file never removes a pinned key; a new file (a rotation) replaces it |
@@ -415,6 +415,10 @@ one JSON line on stdin, so no secret is ever in a command, a process list or a l
 **`server-env seal`** (exactly) hands out this server's env files, sealed. The dispatcher `exec`s
 `sudo -n /usr/local/lib/edtech/env-seal.sh seal`; the request is one JSON line on stdin. See "Sealed env files" below.
 Refused at the dispatcher: `server-env`, `server-env seal x`, `server-env --seal-to f`, `env-seal seal` and every other spelling.
+
+**`client-config show`** and **`client-config set`** (exactly) tell and change the payment and contact details of this
+client's site. The dispatcher `exec`s `sudo -n /usr/local/lib/edtech/client-config.sh show|set`; the request is one JSON
+line on stdin. See "Payment and contact details" below.
 
 **The break-glass is never reachable from here.** `features-trust-reset.sh` (a suspected leak of the trusted key,
 signer.md §6.3) is root 0700, named in no sudoers rule and in no dispatcher verb: only the owner in the root shell
@@ -617,6 +621,58 @@ or `deploy_running` (deploy.sh's lock, or an unfinished deploy), exit 3; `demo_d
 renamed over `deploy.conf` (root:root 0600). When any step fails the file stays as it was, still `uat`. Tests:
 `scripts/server/tests/set-stage.sh`.
 
+## Payment and contact details (`client-config show|set`)
+
+Changes ONLY `settings.payment` and `settings.contact` of the server's `client-config.json` ([FEATURE_FLAGS.md](FEATURE_FLAGS.md));
+flags, names and every other byte stay. No secret is involved (students see these values), but whoever changes a payment
+number redirects money: permission, a fresh code and the audit are the panel's side.
+
+One line of compact JSON on stdin, the keys in this order. `show` (at most 256 bytes) takes the first three only; `set` at
+most 8192 bytes, always both blocks whole:
+
+```json
+{"schema":"edtech-client-config/1","request_id":"<uuid>","client":"<slug>","expect_sha256":"<64 hex>","payment":{"instapay":null,"wallet":null,"instructions":null},"contact":{"phone":null,"whatsapp":null,"email":null,"address":null,"address_en":null}}
+```
+
+- A value is a text, `""` (nothing is shown) or `null` (not set: a contact line then shows what was built into the site; for
+  a payment value the same as `""`). `expect_sha256` is the `sha256` of the last answer.
+- The running app checks the values and makes the new file (`manage.py client_config_edit`, `core/client_config_edit.py`):
+  its own rules for the file, InstaPay and wallet of one line of at most 200 characters, only the digits 0-9 in
+  a number, and no character that nobody sees (control characters, marks of the reading direction, zero-width ones): one
+  inside a number can change the order in which its groups are shown.
+- `set` takes the deploy lock, needs a healthy stack, keeps the old file in `.deploy/client-config.pending`, writes the new one
+  (temporary file, rename), recreates `django` and `worker` (the same images; no pull, no migration) and waits until they are
+  healthy; else the old file comes back. The same values: nothing is written, nothing restarts. A run that was cut off is
+  finished by the next `set`; when the release running by then does not have the command, nothing is touched
+  (`release_too_old`).
+- `show` while a `set` is at work answers `busy`: the values are not settled yet.
+
+The answer is the last line on stdout; a value stands nowhere else, not in stderr and not in a log:
+
+```json
+{"step":"client-config","action":"set","request_id":"<uuid>","status":"updated","payment":{},"contact":{},"sha256":"<64 hex>","field":null,"open_timed_exams":0,"restarted":true,"reason":null,"exit_code":0}
+```
+
+`payment` and `contact` hold every key, as the site shows them after the run (`null` when they are not known). A payment value
+that the file does not name but the server's environment does (`PAYMENT_INSTAPAY`, `PAYMENT_WALLET`, `PAYMENT_INSTRUCTIONS`) is
+shown too; taking it away writes `""` into the file, which hides it. `field` names a
+value that was not accepted. `open_timed_exams`: students inside a timed exam now, `null` when the app could not say.
+
+| Exit | status: reason |
+|---|---|
+| 0 | `ok` (`unfinished_change`: a `set` was cut off, the site may still run with the values before it), `updated`, `unchanged` |
+| 2 | `refused`: `usage`, `bad_input`, `wrong_client`, `bad_value`, `arabic_digits` |
+| 3 | `busy`: `deploy_running`: a deploy or a `set` is at work (`set` waits 10 s first, `show` answers at once and names no values) |
+| 4 | `failed`: `config`, `release_too_old` (the running release does not have the command), `unfinished_deploy`, `not_healthy_before`; `refused`: `not_root` |
+| 5 | `failed`: `write_failed`, nothing changed |
+| 6 | `refused`: `changed_meanwhile` |
+| 20 | `rolled_back`: `not_healthy`, the old file is back and the stack is healthy |
+| 21 | `rollback_failed`: a human decides; the working file is in `.deploy/client-config.pending` |
+
+Going back to a release that does not know `contact` while contacts are set: that release refuses the file, so `deploy.sh`
+stops at `check_deploy` (exit 12) before anything is switched. Send a `set` with five `null` contacts first.
+Tests: `scripts/server/tests/client-config.sh`.
+
 ## Sealed env files (`server-env seal`)
 
 The control panel keeps a copy of each server's `.env` and `backend/.env.prod` that it cannot read: they are sealed on the
@@ -667,11 +723,11 @@ There is never a plaintext copy on the disk. To read a sealed file, with the pri
 
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
-**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly six root-owned files as root, with no password:
+**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly nine root-owned files as root, with no password:
 `/usr/local/lib/edtech/deploy.sh`, the two installers `report-token-install.sh` and `features-install.sh` (these
 two with no argument at all, and `features-install.sh` also with exactly `rotate`), and `panel-endpoints.sh` (with
 exactly `show` or `set`), `purge-demo.sh` (with exactly `dry-run` or `apply`), `set-stage.sh` (with exactly `check` or `live`), `video-install.sh`
-(with exactly `show` or `set`) and `env-seal.sh` (with exactly `seal`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
+(with exactly `show` or `set`), `env-seal.sh` (with exactly `seal`) and `client-config.sh` (with exactly `show` or `set`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
 setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
 both the dispatcher and the script validate.
 
@@ -724,3 +780,5 @@ over real SSH:
   `--set-recipient`), a modified copy is refused, another client's request and a malformed one are refused (2), and a server
   without a fixed recipient answers `no_recipient`. Every other case: `scripts/server/tests/video-install.sh` and
   `scripts/server/tests/env-seal.sh`.
+- `client-config show|set` over SSH: the same, and the value of a refused request is in no log. Every other case:
+  `scripts/server/tests/client-config.sh`.
