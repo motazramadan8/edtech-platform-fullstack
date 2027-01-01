@@ -311,7 +311,12 @@ describe("orders: a deleted student account and a refused decision", () => {
 
   it.each(["v1", "v2"] as const)("%s: a waiting order of a deleted account can only be cancelled, and says why", (version) => {
     renderOrders({ version, orders: [order(1, erased)] });
-    if (version === "v2") open("FIX-1");
+    if (version === "v2") {
+      open("FIX-1");
+      expect(screen.getByText(t("ordersV2.proofErased"))).toBeTruthy();
+    }
+    expect(screen.getAllByText("Deleted account").length).toBeGreaterThan(0); // not the server's Arabic label
+    expect(screen.queryByText("حساب محذوف")).toBeNull();
     expect(screen.getByText(t("ordersV2.accountErased"))).toBeTruthy();
     expect(screen.queryByRole("button", { name: t("orders.approveGrantLicense") })).toBeNull();
     expect(screen.queryByRole("button", { name: t("orders.rejectProof") })).toBeNull();

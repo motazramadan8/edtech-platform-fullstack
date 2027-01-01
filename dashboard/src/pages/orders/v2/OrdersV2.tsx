@@ -31,7 +31,7 @@ import { apiErrorMessage } from "@/services/academicApi";
 import { useRejectProofMutation } from "@/services/ordersApi";
 import type { Order, OrderStatus } from "@/types";
 import { useOrderDecision } from "../useOrderDecision";
-import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "../useOrdersList";
+import { buyerName, FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "../useOrdersList";
 import { WriteAction } from "@/components/WriteAction";
 
 const STATUS_TONE: Record<OrderStatus, { tone: ChipTone; icon: typeof Clock }> = {
@@ -78,8 +78,8 @@ export function OrdersV2() {
       key: "student", header: t("ordersV2.student"),
       cell: (o) => (
         <span className="flex flex-col">
-          <bdi className="font-medium">{o.user_name || "—"}</bdi>
-          <span className="text-xs text-ui-ink-muted" dir="ltr">{o.user_phone}</span>
+          <bdi className="font-medium">{buyerName(o)}</bdi>
+          <span className="whitespace-nowrap text-xs text-ui-ink-muted" dir="ltr">{o.user_phone}</span>
         </span>
       ),
     },
@@ -185,7 +185,7 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
       <div ref={box} tabIndex={-1} data-inspector={order.id} className="flex flex-col gap-4 outline-none">
         <div className="flex flex-wrap items-center gap-2"><StatusChip order={order} /></div>
         <div className="flex flex-col">
-          <bdi className="font-semibold">{order.user_name || "—"}</bdi>
+          <bdi className="font-semibold">{buyerName(order)}</bdi>
           <span className="text-xs text-ui-ink-muted" dir="ltr">{order.user_phone}</span>
         </div>
         <ul className="m-0 flex list-none flex-col gap-1.5 rounded-xl bg-ui-sunken p-3 text-[13px]">
@@ -267,7 +267,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
             onError={onImageError} />
           <span className="absolute bottom-1.5 end-1.5 flex rounded-md bg-ui-card p-1 text-ui-ink"><Maximize2 size={12} /></span>
         </button>
-      ) : order.proof_status !== "NONE" && <NoProofImage />}
+      ) : order.proof_status !== "NONE" && <NoProofImage erased={order.user_erased} />}
       <dl className="m-0 grid gap-1.5">
         {order.payment_reference && (
           <div className="flex gap-1.5"><dt className="text-ui-ink-muted">{t("orders.transactionNo")}:</dt><dd className="m-0 font-mono" dir="ltr">{order.payment_reference}</dd></div>
@@ -321,14 +321,14 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
 }
 
 /** A proof was sent but there is no image to show: no file on the order, or the file could not be loaded. */
-function NoProofImage() {
+function NoProofImage({ erased = false }: { erased?: boolean }) {
   return (
     <div role="img" aria-label={t("ordersV2.proofNoImage")} data-proof-missing
       className="flex w-full max-w-xs items-center gap-3 rounded-xl border border-dashed border-ui-line-strong bg-ui-sunken p-3">
       <ImageOff size={20} aria-hidden="true" className="shrink-0 text-ui-ink-muted" />
       <span className="flex flex-col">
         <b className="text-ui-ink">{t("ordersV2.proofNoImage")}</b>
-        <span className="text-xs text-ui-ink-muted">{t("ordersV2.proofNoImageHint")}</span>
+        <span className="text-xs text-ui-ink-muted">{erased ? t("ordersV2.proofErased") : t("ordersV2.proofNoImageHint")}</span>
       </span>
     </div>
   );

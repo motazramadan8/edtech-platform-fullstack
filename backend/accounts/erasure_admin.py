@@ -3,7 +3,7 @@ from collections import Counter
 
 from django.db import transaction
 
-from .erasure import delete_account
+from .erasure import delete_account, holds_rows
 from .models import User
 
 
@@ -18,10 +18,13 @@ class EraseOnDeleteMixin:
         return obj if isinstance(obj, User) else obj.user
 
     def get_deleted_objects(self, objs, request):
-        """Django would list the cascade and ask for the delete permission on every related model. Nothing cascades for a
-        person: the page says what is erased and what stays."""
-        people = [o for o in objs if not self._account(o).is_staff]
-        others = [o for o in objs if self._account(o).is_staff]
+        """Django would list the cascade and ask for the delete permission on every related model. Nothing cascades for an
+        account that is erased in place: the page says what is erased and what stays."""
+        def erased_in_place(obj):
+            account = self._account(obj)
+            return not account.is_staff or (isinstance(obj, User) and holds_rows(account))
+        people = [o for o in objs if erased_in_place(o)]
+        others = [o for o in objs if o not in people]
         listed, counts, perms, protected = super().get_deleted_objects(others, request) if others else ([], {}, set(), [])
         counts = Counter(counts)
         for obj in people:

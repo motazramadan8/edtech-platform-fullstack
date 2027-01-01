@@ -458,6 +458,10 @@ class DeletionPathTests(ErasureFixture):
         page = self.admin().get(url)
         self.assertContains(page, 'cannot be undone')
         self.assertContains(page, 'الحذف نهائي')
+        self.assertContains(page, 'متأكد إنك عايز تمسح ده؟')
+        self.assertNotContains(page, 'related items will be deleted')   # nothing related is: the figures stay
+        with override_settings(LANGUAGE_CODE='en'):
+            self.assertContains(self.client.get(url), 'Are you sure you want to delete this?')
         self.assertEqual(self.post(url, {'post': 'yes'}).status_code, 302)
         self.assertErased(user)
         self.assertEqual(holding(SECRET, phone), [])   # also not in the log row the admin itself writes
@@ -469,7 +473,10 @@ class DeletionPathTests(ErasureFixture):
         for user in users:
             self.fill(user)
         data = {'action': 'delete_selected', '_selected_action': [u.pk for u in users]}
-        self.assertContains(self.admin().post('/admin/accounts/user/', data), 'cannot be undone')
+        page = self.admin().post('/admin/accounts/user/', data)
+        self.assertContains(page, 'cannot be undone')
+        self.assertContains(page, 'متأكد إنك عايز تمسح ده؟')
+        self.assertNotContains(page, 'related items will be deleted')
         from accounts import erasure_admin
         real, calls = erasure_admin.delete_account, []
 
@@ -523,6 +530,9 @@ class DeletionPathTests(ErasureFixture):
         User.objects.filter(pk=user.pk).update(is_staff=True, user_type='ADMIN')
         self.course.created_by = user
         self.course.save()
+        page = self.admin().get(f'/admin/accounts/user/{user.pk}/delete/')   # erased in place: no cascade is announced
+        self.assertNotContains(page, Order.objects.get().reference)
+        self.assertContains(page, 'name="post"')
         before = counts()
         with self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(self.auth(self.root).delete(f'/api/dashboard/staff/{user.pk}/').status_code, 204)
@@ -604,7 +614,7 @@ class StaffViewsTests(ErasureFixture):
                 self.assertNotIn(uid, shown(url))
         home = self.get('overview/')
         self.assertEqual(home['attention']['pending_grading']['count'], 1)
-        self.assertEqual({f['type'] for f in home['feed'] if f['user_id'] == uid}, {'order_paid'})
+        self.assertEqual([(f['type'], f['user_erased']) for f in home['feed'] if f['user_id'] == uid], [('order_paid', True)])
         attempt = AssessmentAttempt.objects.get(user=uid).pk
         for url in (f'student-profiles/{uid}/', f'students/{pid}/', f'exam-review/attempts/{attempt}/',
                     f'student-notes/?student={uid}'):

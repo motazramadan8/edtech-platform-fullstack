@@ -282,9 +282,10 @@ class OverviewView(APIView):
             for usr in User.objects.filter(not_erased(), user_type='STUDENT').order_by('-date_joined')[:5]:
                 feed.append({'type': 'registered', 'at': usr.date_joined, 'user_id': usr.pk})
         if see_orders:
-            for o in Order.objects.order_by('-created_at')[:5]:
+            for o in Order.objects.select_related('user').order_by('-created_at')[:5]:
                 feed.append({'type': f'order_{o.status.lower()}', 'at': o.created_at, 'user_id': o.user_id,
-                             'amount': float(o.total_amount), 'reference': o.reference})
+                             'amount': float(o.total_amount), 'reference': o.reference,
+                             'user_erased': o.user.erased_at is not None})   # the order stays, there is no profile
         if see_events:
             for e in (BehaviorEvent.objects.filter(not_erased('user__'), event_type__in=('download_tool_detected', 'screenshot_attempt',
                                                                    'adblock_detected'))

@@ -22,7 +22,7 @@ export interface OverviewData {
   kpis?: Partial<Record<"active_students" | "new_students" | "paid_orders_month" | "revenue_month", Kpi>>;
   lecture_views?: { date: string; views: number }[];
   completion?: { course_id: number; title: string; students: number; completion_pct: number }[];
-  feed: { type: string; at: string; user_id: number; name: string | null; title?: string; pct?: number;
+  feed: { type: string; at: string; user_id: number; user_erased?: boolean; name: string | null; title?: string; pct?: number;
     attempt_id?: number; pending?: boolean; amount?: number; reference?: string }[];
 }
 

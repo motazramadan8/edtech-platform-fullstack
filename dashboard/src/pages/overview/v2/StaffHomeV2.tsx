@@ -407,13 +407,13 @@ function FeedBlock({ items, profileLinks, canOpenBehavior }: { items: OverviewDa
           <ol className="m-0 list-none px-0 py-1">
             {rows.map((f, i) => {
               const meta = FEED[f.type] ?? { icon: Activity, tone: "neutral" as Tone };
-              const who = f.name ?? `#${f.user_id}`;
+              const who = f.user_erased ? t("ordersV2.deletedAccount") : f.name ?? `#${f.user_id}`;
               return (
                 <li key={`${f.type}-${f.at}-${i}`} className="grid grid-cols-[32px_minmax(0,1fr)_auto] items-start gap-3 px-5 py-2.5">
                   <IconBox icon={meta.icon} tone={meta.tone} size="sm" />
                   <div className="min-w-0 text-[13px] leading-relaxed">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {profileLinks
+                      {profileLinks && !f.user_erased
                         ? <Link to={`/students/${f.user_id}/profile`} className={cn("font-semibold text-ui-ink no-underline hover:underline", FOCUS)}><bdi>{who}</bdi></Link>
                         : <strong className="text-ui-ink"><bdi>{who}</bdi></strong>}
                       {f.repeat > 1 && <Chip tone="bad">×{f.repeat}</Chip>}

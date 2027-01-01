@@ -44,7 +44,7 @@ def _entries(what):
             yield apps.get_model(label), name, decision.path or name, decision
 
 
-def _holds_rows(user):
+def holds_rows(user):
     return any(model._base_manager.filter(**{path: user}).exists()
                for what in (KEPT, ERASED) for model, _name, path, _d in _entries(what))
 
@@ -59,7 +59,7 @@ def delete_account(user, *, by=None, request=None, source=''):
     user = get_user_model()._base_manager.select_for_update().get(pk=user.pk)
     if user.erased_at is not None:
         return AccountErasure.objects.get(user_ref=user.pk)
-    if user.is_staff and not _holds_rows(user):
+    if user.is_staff and not holds_rows(user):
         user.delete()
         return None
     return _erase(user, by=by, request=request, source=source)

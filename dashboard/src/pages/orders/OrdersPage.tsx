@@ -7,7 +7,7 @@ import { paymentMethodLabel } from "@/lib/displayLabels";
 import { ProofPanel } from "./ProofPanel";
 import type { Order, OrderStatus } from "@/types";
 import { useOrderDecision } from "./useOrderDecision";
-import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "./useOrdersList";
+import { buyerName, FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "./useOrdersList";
 import { formatMoney } from "@/lib/money";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { OrdersV2 } from "./v2/OrdersV2";
@@ -79,7 +79,7 @@ function OrderRow({ order }: { order: Order }) {
             </span>
           </div>
           <div style={{ fontSize: 12, color: "#7A90B5", marginTop: 4 }}>
-            {order.user_name || "—"}
+            {buyerName(order)}
           </div>
           <div style={{ fontSize: 11, color: "#4A6480", direction: "ltr" }}>{order.user_phone}</div>
         </div>
