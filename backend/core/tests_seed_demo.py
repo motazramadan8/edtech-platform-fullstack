@@ -259,6 +259,10 @@ class SeedDemoTests(TestCase):
         pending.refresh_from_db()
         self.assertFalse(pending.is_approved)
 
+    def test_an_order_is_paid_this_month_on_every_day_of_the_month(self):
+        """The seed's own moment is the only time that is surely in the month shown, above all on its first days."""
+        self.assertTrue(Order.objects.filter(user__pk__in=demo.demo_user_ids(), status='PAID', paid_at=datetime.fromisoformat(NOW)).exists())
+
     def test_seed_coverage_finds_no_empty_page(self):
         flags = {**settings.FLAGS, 'pronunciation_reference': True}
         speaking = {**settings.AI_SPEAKING, 'SHOW_PAUSES': True}
