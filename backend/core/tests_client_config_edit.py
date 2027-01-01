@@ -165,6 +165,22 @@ class CommandTests(BaseAPITest):
         none = self.run_it('set', file='{}', env=env, payment=NONE['payment'], contact=NONE['contact'])
         self.assertEqual(json.loads(base64.b64decode(none['FILE']))['settings'], {'payment': {'instapay': '', 'wallet': ''}})
 
+    def test_an_old_value_that_would_be_refused_today_does_not_block_other_changes(self):
+        env, file = {'PAYMENT_WALLET': '٠١٠ ١٢٣'}, FILE.replace(', "wallet": ""', '').replace('old@instapay', '٠١١')
+        shown = json.loads('{' + self.run_it('show', file=file, env=env)['BEFORE'] + '}')['payment']
+        self.assertEqual(shown, {'instapay': '٠١١', 'wallet': '٠١٠ ١٢٣', 'instructions': None})
+        contact = {**NONE['contact'], 'phone': '+20 101 234 5678'}
+        got = self.run_it('set', file=file, env=env, payment=shown, contact=contact)
+        self.assertEqual(got['RESULT'], 'ok - - 0')
+        new = json.loads(base64.b64decode(got['FILE']))['settings']
+        self.assertEqual((new['payment'], new['contact']), ({'instapay': '٠١١'}, {'phone': '+20 101 234 5678'}))
+        # one payment value changed: the one of the environment is not copied into the file
+        got = self.run_it('set', file=file, env=env, payment={**shown, 'instapay': 'new@instapay'}, contact=NONE['contact'])
+        self.assertEqual(json.loads(base64.b64decode(got['FILE']))['settings']['payment'], {'instapay': 'new@instapay'})
+        # a NEW value is judged as before
+        got = self.run_it('set', file=file, env=env, payment={**shown, 'wallet': '٠١٠ ٩٩٩'}, contact=NONE['contact'])
+        self.assertEqual(got['RESULT'], 'refused arabic_digits payment.wallet 0')
+
     def test_refusals(self):
         for change, result in (({'expect_sha256': '0' * 64}, 'changed_meanwhile -'), ({'extra': 1}, 'bad_input -'),
                                ({'payment': {'wallet': '1'}}, 'bad_input -'), ({'schema': 'x'}, 'bad_input -'),

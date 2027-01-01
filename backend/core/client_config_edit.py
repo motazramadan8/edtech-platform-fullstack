@@ -75,13 +75,18 @@ def read_request(action, raw: bytes) -> dict:
     return data
 
 
-def clean(request) -> dict:
-    """The two blocks as they go into the file, or Refused(reason, field). None = not in the file."""
+def clean(request, now=None) -> dict:
+    """The two blocks as they go into the file, or Refused(reason, field). None = not in the file. A value equal to the one
+    in force (`now`, from blocks_of) is no change and is not judged: an old one typed on the server by hand that would be
+    refused today must not stand in the way of every other change."""
     wanted = {}
     for block, names in BLOCKS.items():
         wanted[block] = {}
         for name in names:
             field, value = f'{block}.{name}', request[block][name]
+            if now and value is not None and value == now[block][name]:
+                wanted[block][name] = value
+                continue
             if value is not None and not isinstance(value, str):
                 raise Refused('bad_value', field)
             if value is not None:
@@ -165,17 +170,22 @@ def edit(raw: bytes, wanted: dict, env=None) -> bytes:
         text, old = raw.decode('utf-8'), checked(raw)
     except ValueError as exc:   # ClientConfigError is one too
         raise Refused('config') from exc
-    if blocks_of(old, env) == wanted:
+    before = blocks_of(old, env)
+    if before == wanted:
         return raw
-    hidden = {n: '' for n in BLOCKS['payment'] if (env or {}).get(n)}   # a payment value left out would bring these back
-    given = {b: {k: v for k, v in ((k, hidden.get(k) if v is None and b == 'payment' else v) for k, v in wanted[b].items())
-                 if v is not None} or None for b in BLOCKS}
+    given = {block: {k: v for k, v in wanted[block].items() if v is not None} for block in BLOCKS}
+    in_file = old.get('settings', {}).get('payment', {})
+    for name in BLOCKS['payment']:
+        if name not in in_file and wanted['payment'][name] == before['payment'][name]:
+            given['payment'].pop(name, None)   # not changed: the environment's value is not copied into the file
+        elif wanted['payment'][name] is None and (env or {}).get(name):
+            given['payment'][name] = ''        # left out, the environment's value would come back
     new = text
     if _settings_at(new) is None:
         new = _put(new, _skip(new, 0), 'settings', {})
     for block, value in given.items():
-        if blocks_of(old, env)[block] != wanted[block]:
-            new = _put(new, _settings_at(new), block, value)
+        if before[block] != wanted[block]:
+            new = _put(new, _settings_at(new), block, value or None)
     # The proof: read back, it holds the wanted values, the app accepts it, and nothing else differs.
     try:
         got = checked(new.encode('utf-8'))
@@ -212,12 +222,13 @@ def answer(action, data: bytes, count='-', env=None) -> list[str]:
     try:
         request = read_request(action, head)
         try:
-            values('BEFORE', blocks_of(checked(raw), env), raw)
+            now = blocks_of(checked(raw), env)
         except ValueError as exc:
             raise Refused('config') from exc
+        values('BEFORE', now, raw)
         if action == 'show':
             return result('ok')
-        wanted = clean(request)
+        wanted = clean(request, now)
         if request['expect_sha256'] != sha256(raw):
             raise Refused('changed_meanwhile')
         new = edit(raw, wanted, env)
