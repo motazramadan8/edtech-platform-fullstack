@@ -617,10 +617,12 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         return Response(self.get_serializer(order).data)
 
     @action(detail=True, methods=['post'])
+    @transaction.atomic
     def reject_proof(self, request, pk=None):
         """The uploaded proof is not valid (wrong amount, unreadable…): the order stays pending and the
         student sees the reason and can upload a new proof."""
         order = self.get_object()
+        order.lock_with_account()
         if order.status != ORDER_STATUS_PENDING or order.proof_status != Order.PROOF_SUBMITTED:
             return Response({'detail': 'لا يوجد إثبات دفع بانتظار المراجعة لهذا الطلب.'},
                             status=status.HTTP_400_BAD_REQUEST)
@@ -639,7 +641,7 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     def cancel(self, request, pk=None):
         order = self.get_object()
         with transaction.atomic():   # on the locked row: an order approved a moment ago is not cancelled over it
-            order.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
+            order.lock_with_account()
             if order.status == ORDER_STATUS_PAID:
                 return Response({'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'}, status=status.HTTP_400_BAD_REQUEST)
             order.status = ORDER_STATUS_CANCELLED
@@ -764,11 +766,11 @@ class IdleReportView(APIView):
     perm_model = BehaviorSession
 
     def get(self, request):
-        data = (BehaviorSession.objects.filter(not_erased('user__')).values('user__id', 'user__phone_number')
+        data = (BehaviorSession.objects.values('user__id', 'user__phone_number', 'user__erased_at')
                 .annotate(total_idle=Sum('total_idle_seconds'), sessions=Count('id')).order_by('-total_idle', 'user__id'))
         rows = lambda page: [  # noqa: E731
             {'user': r['user__id'], 'phone': r['user__phone_number'], 'total_idle': r['total_idle'] or 0,
-             'sessions': r['sessions']} for r in page]
+             'sessions': r['sessions'], 'user_erased': r['user__erased_at'] is not None} for r in page]
         return _report_response(request, self, data, rows, legacy_cap=50)
 
 
@@ -793,10 +795,11 @@ class WatchTimeReportView(APIView):
         from django.db.models import IntegerField
         from django.db.models.fields.json import KeyTextTransform
         from django.db.models.functions import Cast
-        rows = (BehaviorEvent.objects.filter(not_erased('user__'), event_type__in=('video_pause', 'video_complete'))
+        rows = (BehaviorEvent.objects.filter(event_type__in=('video_pause', 'video_complete'))
                 .annotate(dur=Cast(KeyTextTransform('duration', 'metadata'), IntegerField()))
-                .values('user__id', 'user__phone_number').annotate(total_watch=Sum('dur'))
+                .values('user__id', 'user__phone_number', 'user__erased_at').annotate(total_watch=Sum('dur'))
                 .order_by('-total_watch', 'user__id'))
         shape = lambda page: [{'user': r['user__id'], 'phone': r['user__phone_number'],  # noqa: E731
-                               'total_watch': r['total_watch'] or 0} for r in page]
+                               'total_watch': r['total_watch'] or 0,
+                               'user_erased': r['user__erased_at'] is not None} for r in page]
         return _report_response(request, self, rows, shape, legacy_cap=50)

@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from rest_framework import status
 from rest_framework.exceptions import AuthenticationFailed, Throttled, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -10,6 +11,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from . import refresh_cookie
+from .erasure import hold_account
 from .security_log import log_event
 from .serializers import CustomTokenObtainPairSerializer, UserSerializer
 from .throttling import LoginFailureGuard, LoginIPThrottle, PasswordChangeThrottle, TokenRefreshThrottle
@@ -245,8 +247,10 @@ class ChangePasswordView(APIView):
 
         user.set_password(new)
         user.must_change_password = False  # the student chose their own after a staff reset
-        user.save(update_fields=['password', 'must_change_password'])
-        revoke_user_tokens(user)
+        with transaction.atomic():
+            hold_account(user.pk)   # an erased account gets no password back
+            user.save(update_fields=['password', 'must_change_password'])
+            revoke_user_tokens(user)
         refresh = CustomTokenObtainPairSerializer.get_token(user)  # same claims as a login
         log_event('password_changed', request, user=user)
         return refresh_cookie.move_to_cookie(request, Response({

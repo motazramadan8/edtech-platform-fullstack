@@ -1,6 +1,7 @@
 from django.contrib import admin, messages
 from django.db import transaction
 
+from accounts.erasure import AccountErased
 from accounts.erasure_admin import EraseOnDeleteMixin
 
 from .models import AdultLearner, GeneralSecondaryStudent, IGStudent
@@ -21,7 +22,10 @@ class ApproveViaServiceMixin:
             for profile in queryset.select_related('user'):
                 if profile.is_approved and profile.user.is_active:
                     continue
-                approve_student(profile, request.user)
+                try:
+                    approve_student(profile, request.user)
+                except AccountErased:   # deleted since the page was opened
+                    continue
                 count += 1
         self.message_user(request, f'تمت الموافقة على {count}', messages.SUCCESS)
 
@@ -32,7 +36,10 @@ class ApproveViaServiceMixin:
             for profile in queryset.select_related('user'):
                 if profile.user.is_suspended or profile.user.is_staff:
                     continue
-                suspend_student(profile, request.user)
+                try:
+                    suspend_student(profile, request.user)
+                except AccountErased:
+                    continue
                 count += 1
         self.message_user(request, f'تم إيقاف {count}', messages.SUCCESS)
 
@@ -43,7 +50,10 @@ class ApproveViaServiceMixin:
             for profile in queryset.select_related('user'):
                 if not profile.user.is_suspended:
                     continue
-                unsuspend_student(profile, request.user)
+                try:
+                    unsuspend_student(profile, request.user)
+                except AccountErased:
+                    continue
                 count += 1
         self.message_user(request, f'تم إلغاء إيقاف {count}', messages.SUCCESS)
 

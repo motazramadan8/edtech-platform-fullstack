@@ -25,7 +25,7 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.erasure import delete_account, not_erased
+from accounts.erasure import delete_account, hold_account, not_erased
 from accounts.roles import ROLES
 from accounts.security_log import log_event
 from core.permissions import NO_ROLE_DENIAL, has_dashboard_access
@@ -188,6 +188,7 @@ class StaffUserSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        hold_account(instance.pk)   # the whole row is saved below: never over an erasure
         password = validated_data.pop('password', None)
         groups = validated_data.pop('groups', None)
         perms = validated_data.pop('permissions', None)

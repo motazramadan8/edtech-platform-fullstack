@@ -129,7 +129,8 @@ def _paged(request, rows, view):
 
 
 def _student_names(user_ids):
-    rows = annotate_user_name(User.objects.filter(pk__in=user_ids), prefix='').values('pk', 'user_name', 'phone_number')
+    rows = annotate_user_name(User.objects.filter(pk__in=user_ids), prefix='').values(
+        'pk', 'user_name', 'phone_number', 'erased_at')
     return {r['pk']: r for r in rows}
 
 
@@ -570,7 +571,8 @@ class ExamsReportView(ReportView):
 
 # ─── Integrity ───────────────────────────────────────────────────────────────
 class IntegrityReportView(ReportView):
-    """Rule violations: totals by type, per day, and the students with the most (server-paged)."""
+    """Rule violations: totals by type, per day, and the students with the most (server-paged). A deleted account
+    keeps its line (`user_erased`), so the lines add up to the totals."""
     required_any = (VIEW_EVENTS,)
 
     def get(self, request):
@@ -584,7 +586,7 @@ class IntegrityReportView(ReportView):
             if r['day'] in daily:
                 daily[r['day']][r['event_type']] = r['n']
 
-        offenders_qs = search_users(events.filter(not_erased('user__')), request.query_params.get('search'))
+        offenders_qs = search_users(events, request.query_params.get('search'))
         per_user = defaultdict(Counter)
         last = {}
         for uid, et, ts in offenders_qs.values_list('user_id', 'event_type', 'timestamp'):
@@ -600,6 +602,7 @@ class IntegrityReportView(ReportView):
             info = names.get(r['user_id'], {})
             r['name'] = info.get('user_name') or info.get('phone_number')
             r['phone'] = info.get('phone_number') if show_phone else None
+            r['user_erased'] = info.get('erased_at') is not None   # the figures stay, there is no profile
         response.data.update({'days': days, 'types': list(types), 'by_type': by_type,
                               'daily': [daily[d] for d in dates]})
         return response

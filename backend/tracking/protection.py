@@ -15,6 +15,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import transaction
 from django.utils import timezone
 
 DOWNLOAD_TOOL = 'download_tool_detected'
@@ -41,13 +42,20 @@ def flag_download_tool(user_id, request, lecture_id):
     """Record a detection (at most one row per user per minute)."""
     if not user_id or not cache.add(f'protect:dl:{user_id}', 1, timeout=60):
         return
+    from accounts.erasure import AccountErased, hold_account
+
     from .models import BehaviorEvent
-    BehaviorEvent.objects.create(
-        user_id=user_id, session_key='server', event_type=DOWNLOAD_TOOL, page=request.path[:500],
-        timestamp=timezone.now(),
-        metadata={'lecture_id': lecture_id, 'user_agent': request.META.get('HTTP_USER_AGENT', '')[:300],
-                  'sec_fetch_mode': request.META.get('HTTP_SEC_FETCH_MODE')},
-    )
+    try:
+        with transaction.atomic():
+            hold_account(user_id)   # a signed playlist link may outlive the account
+            BehaviorEvent.objects.create(
+                user_id=user_id, session_key='server', event_type=DOWNLOAD_TOOL, page=request.path[:500],
+                timestamp=timezone.now(),
+                metadata={'lecture_id': lecture_id, 'user_agent': request.META.get('HTTP_USER_AGENT', '')[:300],
+                          'sec_fetch_mode': request.META.get('HTTP_SEC_FETCH_MODE')},
+            )
+    except AccountErased:
+        return
 
 
 def active_download_block(user):

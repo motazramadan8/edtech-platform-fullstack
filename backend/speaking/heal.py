@@ -10,7 +10,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.erasure import not_erased
+from accounts.erasure import AccountErased, hold_account, not_erased
 
 from . import client as reviewer
 from . import services
@@ -104,6 +104,7 @@ def _heal(pk, raw, config, apply):
     try:
         with transaction.atomic():
             row = SpeakingAttempt.objects.get(pk=pk)
+            hold_account(row.user_id)   # the account first, then the exam attempt (the order of speaking.services._store)
             attempt, rec = _exam(row)   # the attempt first, then the recording: the order staff grading locks them in
             sa = SpeakingAttempt.objects.select_for_update().get(pk=pk)
             if not looks_unread(sa):
@@ -120,6 +121,8 @@ def _heal(pk, raw, config, apply):
                 raise _DryRun
     except _DryRun:
         pass
+    except AccountErased:   # since the list was made: the service's words must not come back
+        return None
     return f'points {services.total_points(sa.result["points"])}, {note}'
 
 

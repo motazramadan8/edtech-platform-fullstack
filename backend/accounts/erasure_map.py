@@ -32,6 +32,8 @@ DECISIONS: dict[str, Decision] = {
     'students.AdultLearner.user': Decision(ERASED),
     'students.ParentStudentLink.parent': Decision(ERASED),
     'students.ParentStudentLink.student': Decision(ERASED, path='student__user'),
+    'students.FormerParentLink.parent': Decision(ERASED),
+    'students.FormerParentLink.student': Decision(ERASED, path='student__user'),
     'students.StudentNote.student': Decision(ERASED),
     'notifications.Notification.user': Decision(ERASED),
 

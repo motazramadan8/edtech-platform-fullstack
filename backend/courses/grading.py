@@ -39,6 +39,7 @@ TWO = Decimal('0.01')
 def fmt(value):
     return str(Decimal(value or 0).quantize(TWO))
 
+from accounts.erasure import hold_account
 from core.permissions import is_content_staff
 
 from .models import AnswerReview, AssessmentAttempt, AssessmentStart
@@ -194,7 +195,7 @@ def start_attempt(*, user, assessment, course, resume_only=False):
     `resume_only`: the student may only continue a running sitting (their access ended or a lock appeared while they
     were inside), so a sitting that ran out since the caller checked is refused, never replaced by a fresh one."""
     # One start at a time per student (the lock of `submit_attempt`): two tabs or a double click open one sitting, one clock.
-    type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
+    hold_account(user.pk)
     now = timezone.now()
     current = resumable_start(user, assessment, course, now)
     if current is not None:
@@ -384,7 +385,7 @@ def _submit_attempt(user, assessment, course, data, since=None):
         # One submit at a time per student. The same sitting submitted twice at the same moment (two tabs whose time ends
         # together, a retry while the first request still runs): the second one waited here, and gets the first one's
         # attempt. PostgreSQL would otherwise skip the start the first one took, and this would become a second attempt.
-        type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
+        hold_account(user.pk)
         done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)
         if done is not None:
             return done

@@ -1,5 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.db import transaction
+
 from .erasure import not_erased
 from .erasure_admin import EraseOnDeleteMixin
 from .models import User
@@ -29,3 +31,7 @@ class UserAdmin(EraseOnDeleteMixin, BaseUserAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).filter(not_erased())
+
+    def user_change_password(self, request, *args, **kwargs):
+        with transaction.atomic():   # Django saves the whole account here, without a transaction of its own
+            return super().user_change_password(request, *args, **kwargs)

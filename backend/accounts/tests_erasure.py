@@ -1,12 +1,15 @@
 """Deleting an account erases the person and keeps the figures (accounts/erasure.py, docs/ACCOUNT_ERASURE.md)."""
+import re
 import shutil
 import tempfile
 import uuid
 from datetime import timedelta
 from io import StringIO
+from pathlib import Path
 from unittest import mock
 
 from django.apps import apps
+from django.conf import settings
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -32,7 +35,9 @@ from notifications.models import Notification
 from payments.models import Cart, CartItem, Enrollment, Order, OrderItem, SaleEvent
 from settings_app.models import EnglishLevel
 from speaking.models import MinutesRefusal, SpeakingAttempt
-from students.models import AdultLearner, GeneralSecondaryStudent, IGStudent, ParentStudentLink, StudentNote
+from students.models import (
+    AdultLearner, FormerParentLink, GeneralSecondaryStudent, IGStudent, ParentStudentLink, StudentNote,
+)
 from tracking.models import BehaviorEvent, BehaviorSession
 from vstream.models import VStreamPlaybackGrant
 
@@ -129,6 +134,8 @@ class ErasureFixture(BaseAPITest):
                         'word_errors': [{'word': SECRET, 'type': 'mispronunciation', 'index': 3}],
                         'superseded': {'scores': {'accuracy': 0}, 'transcript': SECRET}} if no == 1 else {})
         MinutesRefusal.objects.create(user=user, assessment=self.exam, question_id=self.question.pk, code='student')
+        FormerParentLink.objects.create(student=user.student_profile, parent=User.objects.create_user(
+            Factory.phone(), STRONG_PASSWORD, user_type='PARENT'))
         StudentNote.objects.create(student=user, author=self.root, body=f'{SECRET} lives in my street')
         Notification.objects.create(user=user, kind='exam_graded', title=f'for {SECRET}')
         self.log(user, str(user), CHANGE)
@@ -154,7 +161,7 @@ class EraseStudentTests(ErasureFixture):
         self.fill(user)
         for key, d in DECISIONS.items():
             if d.what != DETACHED and key not in ('students.IGStudent.user', 'students.AdultLearner.user',
-                                                  'students.ParentStudentLink.parent'):   # tests of their own below
+                                                  'students.ParentStudentLink.parent', 'students.FormerParentLink.parent'):   # tests of their own below
                 label, name = key.rsplit('.', 1)
                 self.assertTrue(apps.get_model(label)._base_manager.filter(**{d.path or name: user}).exists(), key)
 
@@ -217,9 +224,45 @@ class EraseStudentTests(ErasureFixture):
         rows = dict(BehaviorEvent.objects.values_list('event_type', 'metadata'))
         self.assertEqual(rows, {
             'video_pause': {'duration': 60, 'course_id': self.course.pk, 'lecture_id': self.lecture.pk},
-            'copy_text': {}, 'click': {'tag': 'P'}, 'session_start': {'device': 'phone'}})
+            'copy_text': {}, 'click': {}, 'session_start': {'device': 'phone'}})
         self.assertEqual(set(BehaviorEvent.objects.values_list('page', flat=True)), {'/courses/1'})
         self.assertEqual(BehaviorSession.objects.get().page_views, 4)
+
+    def test_digits_in_behaviour_are_not_ids(self):
+        """Phone and identity numbers, whatever they were typed, selected or shown in. Ids and seconds stay."""
+        user = self.student()
+        cid, lid, now = self.course.pk, self.lecture.pk, timezone.now()
+        lecture_page = f'/courses/{cid}/lectures/{lid}'
+        cases = [   # (page, metadata) before -> after
+            ('/dashboard', {'selected': user.phone_number}, '/dashboard', {}),
+            ('/dashboard', {'text': '29901011234567', 'tag': 'TD', 'id': '01099999999'}, '/dashboard', {}),
+            ('/dashboard', {'selected': '٠١٠٩٩٩٩٩٩٩٩', 'a_new_key': 1099999999, 'duration': 1099999999}, '/dashboard', {}),
+            ('/p/01099999999#01088888888', {'path': '/x#01077777777'}, '', {}),
+            ('/courses/01099999999', {'path': '/courses/1099999999'}, '', {}),
+            ('/courses/٠١٠٩٩٩٩٩٩٩٩', {'course_id': '٠١٠٩٩٩٩٩', 'lecture_id': '01099999999'}, '', {}),
+            (f'{lecture_page}?t=01099999999#01088888888', {'path': f'{lecture_page}#01077777777'},
+             lecture_page, {'path': lecture_page}),
+            ('/login/omar-01099999999', {'title': 'call 01099999999', 'referrer': '/01099999999'}, '', {}),
+            ('/', {'device': '01099999999', 'reason': 'omar', 'position': True, 'from': [1099999999]}, '/', {}),
+            (lecture_page, {'course_id': cid, 'lecture_id': str(lid), 'duration': 21599, 'position': 3.25, 'from': 0, 'to': '12',
+                            'device': 'tablet', 'reason': 'leave'}, lecture_page, None)]
+        for page, meta, _p, _m in cases:
+            BehaviorEvent.objects.create(user=user, session_key='s', event_type='click', page=page, metadata=meta, timestamp=now)
+        self.erase(user)
+        rows = list(BehaviorEvent.objects.order_by('pk').values_list('page', 'metadata'))
+        for (page, meta, want_page, want), got in zip(cases, rows, strict=True):
+            with self.subTest(page=page, meta=meta):
+                self.assertEqual(got, (want_page, meta if want is None else want))
+
+    def test_every_page_of_the_student_app_is_a_known_page(self):
+        """A new route gets its line in accounts.erasure.PAGES, or its name is lost when an account is erased."""
+        from accounts.erasure import _page
+        router = Path(settings.BASE_DIR).parent / 'frontend/src/router/index.tsx'
+        routes = set(re.findall(r'path="(/[^"]*)"', router.read_text(encoding='utf-8')))
+        self.assertGreater(len(routes), 15)
+        for route in routes:
+            path = re.sub(r':\w+', '12', route)
+            self.assertEqual(_page(path), path, route)
 
     def test_speaking_keeps_the_ledger_and_loses_the_voice(self):
         self.fill(user := self.student())
@@ -417,6 +460,32 @@ class ParentTests(ErasureFixture):
         self.assertEqual(holding(father), [])
         self.assertEqual(AccountErasure.objects.get(user_ref=parent.pk).source, 'parent_of_student')
 
+    def change_father(self, user, phone):
+        r = self.auth(self.root).patch(f'/api/dashboard/students/{user.student_profile.pk}/', {'father_phone': phone}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def test_a_parent_staff_unlinked_by_a_new_phone_goes_with_the_student(self):
+        old, new = Factory.phone(), Factory.phone()
+        user = self.student(father_phone=old)
+        parent = User.objects.get(phone_number=old)
+        self.change_father(user, new)
+        self.assertFalse(parent.child_links.exists())
+        self.assertTrue(User.objects.filter(pk=parent.pk, is_active=True, erased_at=None).exists())   # as before: not touched
+        self.erase(User.objects.get(pk=user.pk))
+        self.assertEqual(holding(old, new), [])
+        self.assertEqual(AccountErasure.objects.get(user_ref=parent.pk).source, 'parent_of_student')
+
+    def test_an_unlinked_parent_with_another_child_stays_and_strangers_are_never_guessed(self):
+        old = Factory.phone()
+        user, sibling = self.student(father_phone=old), self.student(father_phone=old)
+        childless = User.objects.create_user(Factory.phone(), STRONG_PASSWORD, user_type='PARENT')
+        self.change_father(user, Factory.phone())
+        self.erase(User.objects.get(pk=user.pk))
+        parent = User.objects.get(phone_number=old)
+        self.assertEqual(parent.child_links.get().student.user_id, sibling.pk)
+        childless.refresh_from_db()
+        self.assertEqual((parent.erased_at, childless.erased_at), (None, None))
+
     def test_a_staff_member_who_is_a_parent_stays(self):
         father = Factory.phone()
         child = self.student(father_phone=father)
@@ -504,6 +573,33 @@ class DeletionPathTests(ErasureFixture):
                                           'post': 'yes'}).status_code, 302)
         for user in (one, many):
             self.assertErased(user)
+
+    def test_the_profile_needs_the_permission_of_the_account_page(self):
+        """Django admin asks for 'delete student profile' there, which the Administrator role has: it erases the account."""
+        from accounts.roles import ROLE_ADMINISTRATOR
+        user = self.student()
+        staff_owned = self.student()
+        User.objects.filter(pk=staff_owned.pk).update(is_staff=True)
+        base, account = '/admin/students/generalsecondarystudent/', f'/admin/accounts/user/{user.pk}/delete/'
+        pid, other = user.student_profile.pk, staff_owned.student_profile.pk
+        bulk = {'action': 'delete_selected', '_selected_action': [pid, other], 'post': 'yes'}
+        admin = Factory.staff(roles=[ROLE_ADMINISTRATOR])
+        self.assertTrue(admin.has_perm('students.delete_generalsecondarystudent'))
+        self.assertFalse(admin.has_perm('accounts.delete_user'))
+        self.client.force_login(admin)
+        for url in (account, f'{base}{pid}/delete/'):
+            self.assertEqual((self.client.get(url).status_code, self.client.post(url, {'post': 'yes'}).status_code), (403, 403), url)
+        self.assertEqual(self.client.post(base, bulk).status_code, 403)
+        self.assertFalse(User.objects.filter(erased_at__isnull=False).exists())
+        self.assertEqual(GeneralSecondaryStudent.objects.count(), 2)
+        self.client.post(f'{base}{other}/delete/', {'post': 'yes'})   # only a profile: the rule there is as it was
+        self.assertEqual(GeneralSecondaryStudent.objects.get().pk, pid)
+        from django.contrib.auth.models import Permission
+        admin.user_permissions.add(Permission.objects.get(codename='delete_user'))
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.post(f'{base}{pid}/delete/', {'post': 'yes'}).status_code, 302)
+        user.refresh_from_db()
+        self.assertIsNotNone(user.erased_at)
 
     def test_the_profile_of_a_staff_account_goes_alone(self):
         user = self.student()
@@ -597,8 +693,7 @@ class StaffViewsTests(ErasureFixture):
         uid, pid = self.user.pk, self.user.student_profile.pk
         AssessmentAttempt.objects.update(review_status='PENDING')
         lists = ('students/', 'pending-students/', 'enrollments/', 'behavior/sessions/', 'behavior/events/',
-                 'exam-review/students/', 'exam-review/attempts/', 'reports/at-risk/', 'reports/integrity/', 'reports/idle/',
-                 'reports/watch-time/', f'course-locks/{self.rule.pk}/overrides/', f'search/?q={SECRET}')
+                 'exam-review/students/', 'exam-review/attempts/', 'reports/at-risk/', f'course-locks/{self.rule.pk}/overrides/', f'search/?q={SECRET}')
 
         def shown(url):
             data = self.get(url)
@@ -607,7 +702,7 @@ class StaffViewsTests(ErasureFixture):
             rows = data.get('results', data) if isinstance(data, dict) else data
             return {r.get('user') or r.get('user_id') for r in rows}
         listed = {url for url in lists if uid in shown(url)}
-        self.assertGreaterEqual(len(listed), 10, listed)
+        self.assertGreaterEqual(len(listed), 8, listed)
         self.erase(self.user)
         for url in lists:
             with self.subTest(url=url):
@@ -626,6 +721,25 @@ class StaffViewsTests(ErasureFixture):
                           ('student-notes/', {'student': uid, 'body': 'x'}),
                           (f'course-locks/{self.rule.pk}/overrides/', {'user': uid, 'reason': 'x'})):
             self.assertIn(self.client.post(f'/api/dashboard/{url}', data, format='json').status_code, (400, 404), url)
+
+    def test_report_lists_keep_the_figures_under_the_erased_account(self):
+        """Their lines add up to the totals, before and after."""
+        BehaviorSession.objects.update(total_idle_seconds=500)
+        urls = {'reports/integrity/': 'total', 'reports/idle/': 'total_idle', 'reports/watch-time/': 'total_watch'}
+
+        def sums():
+            return {url: sorted(r[key] for r in self.get(url)['results']) for url, key in urls.items()}
+        before = sums()
+        self.assertTrue(all(len(v) == 2 and min(v) > 0 for v in before.values()), before)
+        record = self.erase(self.user)
+        self.assertEqual(sums(), before)
+        for url in urls:
+            with self.subTest(url=url):
+                rows = {r.get('user') or r.get('user_id'): r for r in self.get(url)['results']}
+                row = rows[self.user.pk]
+                self.assertEqual((row['phone'], row['user_erased']), (f'erased-{record.number}', True))
+                self.assertIs(rows[self.other.pk]['user_erased'], False)
+                self.assertIn(row.get('name'), (None, ERASED_NAME))
 
     def test_the_order_list_keeps_the_order_and_names_nobody(self):
         record = self.erase(self.user)

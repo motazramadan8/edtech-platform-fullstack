@@ -10,7 +10,6 @@ import wave
 from datetime import date, timedelta
 from decimal import Decimal
 
-from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.cache import cache
 from django.core.files.base import ContentFile
@@ -19,6 +18,7 @@ from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from accounts.erasure import AccountErased, hold_account
 from core.feature_entitlements import is_feature_enabled
 from courses.results_detail import details_hidden
 
@@ -350,7 +350,7 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
         raise SpeakingError('recording_too_long', f'أقصى مدة للتسجيل {config.max_recording_seconds} ثانية.', 400)
 
     with transaction.atomic():
-        type(user).objects.select_for_update().filter(pk=user.pk).first()   # one submit at a time per student
+        hold_account(user.pk)   # one submit at a time per student, and none of an account erased meanwhile
         rows = list(current_rows(user, assessment.pk, qid).order_by('attempt_no'))
         sa, created = None, False
         if take_id:
@@ -372,7 +372,11 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
     if sa.remote_id:
         return sa, False   # already accepted by the service: nothing is sent again
     try:
-        save_audio(sa, data)
+        with transaction.atomic():
+            hold_account(user.pk)   # an erasure since the row was made has passed: the voice is not stored after it
+            save_audio(sa, data)
+    except AccountErased:
+        raise
     except Exception:
         if created:
             sa.delete()
@@ -423,8 +427,9 @@ def _store(sa):
     the link is read again on both sides of the save and never written here, so no result is left without its marks."""
     from courses.models import AssessmentAttempt
     with transaction.atomic():
-        owner = get_user_model().objects.select_for_update().only('erased_at').get(pk=sa.user_id)
-        if owner.erased_at is not None:
+        try:
+            hold_account(sa.user_id)
+        except AccountErased:
             return   # erased while the service was being asked: its words must not come back (accounts/erasure.py)
         sa.exam_attempt_id = _exam_attempt_id(sa)
         if sa.exam_attempt_id is not None:

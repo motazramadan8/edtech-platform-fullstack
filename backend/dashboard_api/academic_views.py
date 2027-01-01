@@ -29,7 +29,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
 from accounts.access import student_profile
-from accounts.erasure import not_erased
+from accounts.erasure import hold_account, not_erased
 from accounts.parent_views import learning_analytics
 from accounts.throttling import StudentPasswordResetStaffThrottle, StudentPasswordResetTargetThrottle
 from core.permissions import NO_ROLE_DENIAL, StaffPermission, has_dashboard_access
@@ -262,9 +262,14 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
         if attempt.user.is_staff:
             raise ValidationError({'detail': 'لا يمكن تصحيح محاولات حسابات الموظفين.'})
         data = request.data
-        if is_feature_enabled('ai_speaking') and isinstance(data, dict) and isinstance(data.get('answers'), list):
-            from speaking import services as speaking
-            with transaction.atomic():   # a decision and the review that follows it are saved together
+        ai = is_feature_enabled('ai_speaking')
+        decided = isinstance(data, dict) and isinstance(data.get('answers'), list)
+        if not ai and decided and any(isinstance(i, dict) and 'speaking_decision' in i for i in data['answers']):
+            raise ValidationError({'answers': 'قرار النطق غير متاح: الميزة غير مفعّلة.'})   # never ignored silently
+        with transaction.atomic():   # a decision and the review that follows it are saved together
+            hold_account(attempt.user_id)   # a comment about a student erased meanwhile is not stored
+            if ai and decided:
+                from speaking import services as speaking
                 # the attempt first, then its recordings: the order in which arriving results lock them (speaking._store)
                 AssessmentAttempt.objects.select_for_update().filter(pk=attempt.pk).first()
                 answers = speaking.apply_decisions(attempt, data['answers'], by=request.user)   # out-of-minutes decision, else 400
@@ -272,11 +277,8 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
                 attempt, records, summary = apply_review(attempt, request.user, data)
                 if speaking.decision_completes(attempt, request.data['answers'], summary):
                     attempt, records, summary = apply_review(attempt, request.user, {'finalize': True})
-        else:
-            if isinstance(data, dict) and isinstance(data.get('answers'), list) and any(
-                    isinstance(i, dict) and 'speaking_decision' in i for i in data['answers']):
-                raise ValidationError({'answers': 'قرار النطق غير متاح: الميزة غير مفعّلة.'})   # never ignored silently
-            attempt, records, summary = apply_review(attempt, request.user, data)
+            else:
+                attempt, records, summary = apply_review(attempt, request.user, data)
         attempt = self.get_queryset().get(pk=attempt.pk)
         return Response(self._detail(attempt, records, summary))
 
@@ -737,7 +739,9 @@ class StudentNoteViewSet(ModelViewSet):
             qs = qs.filter(student_id=int(student))
         return qs
 
+    @transaction.atomic
     def perform_create(self, serializer):
+        hold_account(serializer.validated_data['student'].pk)
         note = serializer.save(author=self.request.user)
         if note.visible_to_family:
             from notifications.services import note_shared
@@ -748,8 +752,10 @@ class StudentNoteViewSet(ModelViewSet):
         if note.author_id != user.id and not _can(user, MANAGE_ALL_NOTES):
             raise PermissionDenied('يمكنك تعديل أو حذف ملاحظاتك فقط.')
 
+    @transaction.atomic
     def perform_update(self, serializer):
         self._check_owner(serializer.instance)
+        hold_account(serializer.instance.student_id)   # erased with the note: saving would bring it back
         was_shared = serializer.instance.visible_to_family
         note = serializer.save()
         from notifications.services import note_shared, withdraw_note

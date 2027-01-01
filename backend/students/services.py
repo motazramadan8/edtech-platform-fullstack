@@ -3,12 +3,14 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.erasure import hold_account
 from accounts.security_log import log_event
 from core.phone import normalize_phone
 
-from .models import ParentStudentLink
+from .models import FormerParentLink, ParentStudentLink
 
 
+@transaction.atomic
 def ensure_parent_links(student):
     """Create (if missing) PARENT users for the father/mother phones and link them.
 
@@ -22,7 +24,8 @@ def ensure_parent_links(student):
         phone = normalize_phone(raw)
         if not phone or phone == normalize_phone(student.personal_phone):
             continue
-        parent = User.objects.filter(phone_number=phone).first()
+        # Locked: an account that is being erased right now is waited for, and then no longer has this number.
+        parent = User.objects.select_for_update(no_key=True).filter(phone_number=phone).first()
         if parent is None:
             parent = User(phone_number=phone, user_type='PARENT', is_active=True)
             parent.set_password(phone)  # business requirement — see docstring
@@ -36,10 +39,11 @@ def ensure_parent_links(student):
 @transaction.atomic
 def sync_parent_links(student):
     """After a staff edit of father/mother phones: drop links that no longer match, add the new ones.
-    Parent accounts themselves are never deleted (they may have other children)."""
+    Parent accounts themselves are never deleted (they may have other children); FormerParentLink remembers them."""
     current = {'FATHER': normalize_phone(student.father_phone), 'MOTHER': normalize_phone(student.mother_phone)}
     for link in ParentStudentLink.objects.filter(student=student).select_related('parent'):
         if link.parent.phone_number != current.get(link.relation):
+            FormerParentLink.objects.get_or_create(parent=link.parent, student=student)
             link.delete()
     ensure_parent_links(student)
 
@@ -60,6 +64,7 @@ def register_student(*, profile_model, phone_field, student_type, validated_data
 
 @transaction.atomic
 def approve_student(profile, approved_by):
+    hold_account(profile.user_id)
     profile.is_approved = True
     profile.approved_by = approved_by
     profile.approved_at = timezone.now()
@@ -72,6 +77,7 @@ def approve_student(profile, approved_by):
 
 @transaction.atomic
 def reject_student(profile):
+    hold_account(profile.user_id)
     profile.is_approved = False
     profile.save(update_fields=['is_approved'])
     profile.user.is_active = False
@@ -114,6 +120,7 @@ def reset_student_password(student, reset_by, password, request=None, mode='gene
     ends every other session (all outstanding refresh tokens blacklisted) and writes an audit entry with ids only.
     The plain password is the caller's to show once; it is never logged or stored here.
     """
+    hold_account(student.pk)
     student.set_password(password)
     student.must_change_password = True
     student.save(update_fields=['password', 'must_change_password'])
@@ -124,6 +131,7 @@ def reset_student_password(student, reset_by, password, request=None, mode='gene
 @transaction.atomic
 def suspend_student(profile, suspended_by, reason=''):
     """Suspend a student (approved or not). Approval data on the profile is kept untouched."""
+    hold_account(profile.user_id)
     user = profile.user
     user.is_suspended = True
     user.is_active = False
@@ -138,6 +146,7 @@ def suspend_student(profile, suspended_by, reason=''):
 @transaction.atomic
 def unsuspend_student(profile, unsuspended_by):
     """Lift a suspension. Login is restored; content access still requires profile.is_approved."""
+    hold_account(profile.user_id)
     user = profile.user
     user.is_suspended = False
     user.is_active = True

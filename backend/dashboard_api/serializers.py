@@ -292,11 +292,13 @@ class DashStudentSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         from django.db import transaction
+        from accounts.erasure import hold_account
         from accounts.security_log import log_event
         from students.services import sync_parent_links
 
         old = {f: getattr(instance, f) for f in ('personal_phone', 'father_phone', 'mother_phone')}
         with transaction.atomic():
+            hold_account(instance.user_id)   # erased since it was read: saving would bring the profile back
             instance = super().update(instance, validated_data)
             # The student's phone is also their login: keep the account in sync.
             if instance.personal_phone != old['personal_phone']:

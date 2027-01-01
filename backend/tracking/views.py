@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
-from accounts.erasure import not_erased
+from accounts.erasure import hold_account, not_erased
 from accounts.throttling import TrackingThrottle
 from core.feature_flags import requires_flag
 from core.permissions import StaffPermission
@@ -44,17 +44,17 @@ class TrackEventView(APIView):
         serializer = BehaviorEventBatchSerializer(data={'events': events_raw})
         serializer.is_valid(raise_exception=True)
 
-        session, created = BehaviorSession.objects.get_or_create(
-            session_id=session_id,
-            defaults={'user': request.user, 'user_agent': request.META.get('HTTP_USER_AGENT', '')[:500],
-                      'ip_address': request.META.get('REMOTE_ADDR')},
-        )
-        if session.user_id != request.user.pk:
-            # A client cannot write into another user's session.
-            return Response({'detail': 'invalid session'}, status=status.HTTP_400_BAD_REQUEST)
-
         events = serializer.validated_data['events']
         with transaction.atomic():
+            hold_account(request.user.pk)   # erased meanwhile: no session (its IP address, its browser) and no event
+            session, created = BehaviorSession.objects.get_or_create(
+                session_id=session_id,
+                defaults={'user': request.user, 'user_agent': request.META.get('HTTP_USER_AGENT', '')[:500],
+                          'ip_address': request.META.get('REMOTE_ADDR')},
+            )
+            if session.user_id != request.user.pk:
+                # A client cannot write into another user's session.
+                return Response({'detail': 'invalid session'}, status=status.HTTP_400_BAD_REQUEST)
             # The app keeps what it is not sure arrived and sends it again: an event counts once, by its id. The lock
             # makes two requests with the same events wait for each other, so the session's counters stay right too.
             session = BehaviorSession.objects.select_for_update().get(pk=session.pk)

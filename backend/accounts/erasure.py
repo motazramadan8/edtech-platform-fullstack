@@ -9,6 +9,7 @@ Only the demo purge (core seed_demo / purge_uat_demo) still deletes account rows
 """
 import json
 import logging
+import re
 import secrets
 
 from django.apps import apps
@@ -17,6 +18,7 @@ from django.core.files.storage import default_storage
 from django.db import models, transaction
 from django.db.models import Q
 from django.utils import timezone
+from rest_framework.exceptions import APIException
 
 from core.phone import normalize_phone
 from core.stored_files import NAME_FIELDS, names_in_use
@@ -34,6 +36,28 @@ BATCH = 500
 def not_erased(path=''):
     """Q: the account at `path` ('' on User, 'user__' on a row with a user) is still a person. For every list of people."""
     return Q(**{f'{path}erased_at__isnull': True})
+
+
+class AccountErased(APIException):
+    """The account was erased while the request ran: nothing of it was written."""
+    status_code = 409
+    default_detail = {'detail': 'الحساب ده اتمسح، فمفيش حاجة اتحفظت.', 'code': 'account_erased'}
+
+    def __init__(self):
+        super().__init__(self.default_detail)
+
+
+def hold_account(user_id):
+    """Lock the account's row until the end of the transaction and return the account; AccountErased when it is erased (or
+    gone). Every write of something personal calls this FIRST in its transaction, so an erasure that runs at the same moment
+    either waits and then erases what was written, or is done and nothing is written after it.
+
+    The one lock order, here and in `delete_account`: the account row, then its other rows (orders, exam attempts,
+    recordings, progress, sessions). The other way round two transactions can wait for each other for ever."""
+    user = get_user_model()._base_manager.select_for_update(no_key=True).filter(pk=user_id).first()
+    if user is None or user.erased_at is not None:
+        raise AccountErased
+    return user
 
 
 def _entries(what):
@@ -116,8 +140,10 @@ def _scrub_user(user, number, now):
 
 # ── parents ──────────────────────────────────────────────────────────────────
 def _parent_ids(user):
-    from students.models import ParentStudentLink
-    return set(ParentStudentLink.objects.filter(student__user=user).values_list('parent_id', flat=True))
+    """Accounts linked to this student now, and those a staff edit of the parents' phones unlinked (FormerParentLink)."""
+    from students.models import FormerParentLink, ParentStudentLink
+    return {pk for model in (ParentStudentLink, FormerParentLink)
+            for pk in model.objects.filter(student__user=user).values_list('parent_id', flat=True)}
 
 
 def _erase_parents(ids, *, by, request):
@@ -161,20 +187,45 @@ def _exam_answers(attempt):
     return changed
 
 
-EVENT_TEXTS = ('path', 'title', 'device', 'tag')   # a page, an exam's title, 'phone' or 'desktop', an HTML tag
+# What the events may keep: ids and numbers by name, and two words from a fixed list. Everything else (typed, selected, shown,
+# or a key nobody knows) goes, also when it is made of digits: that is what a phone or an identity number looks like.
+EVENT_NUMBERS = frozenset((
+    'course_id', 'lecture_id', 'assessment_id', 'duration', 'totalDuration', 'video_duration', 'position', 'currentTime',
+    'from', 'to', 'idle_duration', 'threshold', 'y', 'height'))
+EVENT_WORDS = {'device': ('phone', 'tablet', 'laptop'), 'reason': ('leave',)}
+# An id, a second or a pixel: at most 7 digits. The shortest phone number has 8 (a landline without its area code).
+SMALL = 10 ** 7
+SMALL_TEXT = re.compile(r'0|[1-9][0-9]{0,6}')
+# The student app's pages (frontend/src/router/index.tsx). Any other path may hold anything, so it is emptied.
+PAGES = re.compile(
+    r'/|/(?:login|register|pending-approval|terms|return-policy|privacy|dashboard|results|cart|checkout|orders|my-usage'
+    r'|account|parent-dashboard|courses)'
+    r'|/courses/[1-9][0-9]{0,6}(?:/(?:modules|lectures|documents|assessments)/[1-9][0-9]{0,6})?')
+
+
+def _page(path):
+    path = re.split(r'[?#]', path)[0]
+    path = path.rstrip('/') or path[:1]
+    return path if PAGES.fullmatch(path) else ''
+
+
+def _small_number(value):
+    if isinstance(value, str):
+        return bool(SMALL_TEXT.fullmatch(value))
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < SMALL
 
 
 def _behaviour_event(event):
-    """Numbers and ids stay (the reports sum them). Of the texts only those that name a page or an exam: copied or clicked
-    text, the referrer and the browser's name go."""
+    """Ids, seconds and positions stay (the reports sum them), and the page when it is one of the app's."""
     def keep(key, value):
-        if isinstance(value, str):
-            return key in EVENT_TEXTS or value.isdecimal()
-        return value is None or isinstance(value, (bool, int, float))
+        if key in EVENT_WORDS:
+            return value in EVENT_WORDS[key]
+        return key in EVENT_NUMBERS and _small_number(value)
 
-    page = event.page.split('?')[0].split('#')[0]
     data = event.metadata if isinstance(event.metadata, dict) else {}
-    metadata = {k: v.split('?')[0] if k == 'path' and isinstance(v, str) else v for k, v in data.items() if keep(k, v)}
+    page, metadata = _page(event.page), {k: v for k, v in data.items() if keep(k, v)}
+    if isinstance(data.get('path'), str) and _page(data['path']):
+        metadata['path'] = _page(data['path'])
     changed = (page, metadata) != (event.page, event.metadata)
     event.page, event.metadata = page, metadata
     return changed
