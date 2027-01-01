@@ -16,11 +16,37 @@ In one database transaction, all or nothing:
 4. an audit row is written (`accounts.AccountErasure`, and `event=account_erased` in the security log): who, when, the number.
    Never what was erased;
 5. a parent account goes too when this was its last child here: it was made from the phone on the child's profile. A parent
-   with another child stays, and so does a staff account.
+   with another child stays, and so does a staff account. See "Parents" below.
 
 Stored files (identity documents, payment proof, recordings) are deleted after the commit. Their names wait in the audit row
 until they are gone; `python manage.py finish_erasures` tries again what the storage failed to delete, and so does every later
-erasure. A second delete of the same account changes nothing. The same phone numbers can register again at once, as a new person.
+erasure. Nothing tries on its own in between: a failure is logged as an error, so run the command after one. A payment proof or
+recording that was replaced earlier is deleted when it is replaced, not by the erasure.
+A second delete of the same account changes nothing. The same phone numbers can register again at once, as a new person.
+
+### Writes at the same moment
+
+One lock order everywhere: **the account row first, then its other rows** (orders, exam attempts, recordings, progress,
+sessions). The erasure does so, and every write of something personal calls `accounts.erasure.hold_account()` first in its
+transaction: payment proof, checkout, tracking, recordings, exam and video answers, staff edits of the profile, notes, exam
+comments, lock exceptions, notifications, passwords, approve / reject / suspend, and the Django admin forms of an account, a
+profile, an order and a session. Decisions on an order use `Order.lock_with_account()`, the same order. So a write that came
+first is erased with the rest, and one that comes second gets `409 account_erased` and writes nothing, no file either.
+An order approved a moment before the deletion stays a sale; one that still waited cannot become a sale, not by the order page,
+the admin action or the admin form.
+
+A new write of a personal field: start its transaction with `hold_account(user_id)`, before any other lock, and add a case to
+`backend/accounts/tests_erasure_overlap.py`.
+
+### Parents
+
+A parent's account is found by its link to the child, never by comparing phone numbers or names. When staff change the father's
+or the mother's phone, the old parent account is unlinked and otherwise left as it is (it always was: the parent may have other
+children). `students.FormerParentLink` records that unlinking, so erasing the student also erases that account when no child is
+left on it.
+
+**Limit:** parent accounts unlinked before this table existed have no such record. Nothing says for certain whose they were, so
+they are not erased with the student. Staff can delete such an account themselves in Django admin (accounts, type parent).
 
 ### Why an anonymous row and not empty foreign keys
 
@@ -39,7 +65,7 @@ student profiles need nothing, because the profile row is gone.
 | Way | What it did | Now |
 |---|---|---|
 | Django admin, account: one, or the bulk action | cascade: orders, exams, progress, behaviour and AI rows went too | `delete_account`; a bulk selection is one transaction |
-| Django admin, student profile (each track): one, or bulk | deleted the profile only; the account with its phone number stayed | `delete_account` of the student. The profile of a staff account still goes alone |
+| Django admin, student profile (each track): one, or bulk | deleted the profile only; the account with its phone number stayed | `delete_account` of the student. Needs the permission of the account page too (`accounts.delete_user`), which the Administrator role does not have. The profile of a staff account still goes alone |
 | Staff app, Staff page (`DELETE /api/dashboard/staff/<id>/`) | cascade, which took the student rows of a student who had become staff | who may delete whom is unchanged. A staff account with no rows of its own is removed as before; one with rows is erased in place |
 | `seed_demo` (`--remove`, `--reset`, its prune) and `purge_uat_demo` | delete the registered demo accounts with their rows | unchanged, on purpose |
 
@@ -58,6 +84,8 @@ it stays and the link is emptied.
 | `students.AdultLearner.user` | erased | the same |
 | `students.ParentStudentLink.parent` | erased | says who is whose parent |
 | `students.ParentStudentLink.student` | erased | the same, seen from the child |
+| `students.FormerParentLink.parent` | erased | whose parent an unlinked parent account was (see "Parents") |
+| `students.FormerParentLink.student` | erased | the same, seen from the child |
 | `students.StudentNote.student` | erased | free text of staff about the person |
 | `notifications.Notification.user` | erased | messages to the person; no figure is made of them |
 | `courses.AssessmentAttempt.user` | kept | score, marks, duration, chosen answers and verdicts stay; typed answers and the teacher's comment go (`text_erased` says that an answer was written) |
@@ -80,7 +108,7 @@ it stays and the link is emptied.
 | `payments.Cart.user` | kept | courses only |
 | `payments.CartItem.cart` | kept | courses only |
 | `tracking.BehaviorSession.user` | kept | times, pages and idle seconds stay; IP address and browser go |
-| `tracking.BehaviorEvent.user` | kept | kind, time, page, ids and numbers stay; copied or clicked text, referrer, browser and the query string go |
+| `tracking.BehaviorEvent.user` | kept | kind and time stay, of the details only a fixed list: ids, seconds and positions (at most 7 digits), the kind of device, and the page when it is one of the student app's. Everything else goes, also texts made of digits only |
 | `tracking.BehaviorEvent.session` | kept | the same |
 | `speaking.SpeakingAttempt.user` | kept | AI ledger: seconds, job id, scores and points stay; transcript, evaluation, the words and the local audio file go. A recording still waiting is closed (`account_erased`) and never sent |
 | `speaking.SpeakingAttempt.exam_attempt` | kept | the same |
@@ -142,5 +170,11 @@ Usage, sales, behaviour and AI ledger rows are never `erased`.
 ## Figures
 
 Every report keeps its numbers. Only counts of the accounts there are now go down by one: `total_students` and
-`pending_students` in the staff app, `students_total` in the daily report. Work nobody can do any more (exams waiting for a mark,
-"online now", students at risk) no longer lists the account.
+`pending_students` in the staff app, `students_total` in the daily report.
+
+The lists that add up to a total keep the line, as `حساب محذوف` and without a link to a profile: orders, rule violations
+(integrity), watch time and idle time (`user_erased` in the API).
+
+Other lists are about people to act on, and leave the account out: students, enrollments, students at risk, "online now", the
+session and event log, and exam review, also its marked exams (the answers are gone, so there is nothing to open). Their figures
+are in the overview, course and exam reports, which count every attempt, session and event as before.
