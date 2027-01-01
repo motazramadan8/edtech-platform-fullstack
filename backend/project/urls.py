@@ -4,6 +4,7 @@ from django.urls import path, include, re_path
 
 from core import views as core_views
 from interactive import urls as interactive_urls
+from learning_report import views as learning_views
 from observability import views as observability_views
 from speaking import urls as speaking_urls
 
@@ -41,6 +42,7 @@ urlpatterns = [
     path('internal/sales-totals/', observability_views.internal_sales_totals, name='internal-sales-totals'),
     path('internal/sales-events/ack/', observability_views.internal_sales_events_ack,
          name='internal-sales-events-ack'),
+    path('internal/learning/', learning_views.internal_learning, name='internal-learning'),
 ]
 
 if settings.DEBUG and settings.MEDIA_BACKEND == 'local':

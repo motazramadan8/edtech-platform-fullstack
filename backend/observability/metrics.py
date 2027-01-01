@@ -40,7 +40,7 @@ EXCEPTION_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_.]{0,80}$')
 UNMATCHED = '/<unmatched>'
 OTHER = '/<other>'
 SKIP_URL_NAMES = frozenset({'internal-stats', 'internal-sales-events', 'internal-sales-events-ack',
-                           'internal-sales-totals'})  # the agent's own calls
+                           'internal-sales-totals', 'internal-learning'})  # the agent's own calls
 PREFIX = 'obs:req:'
 TASKFAIL_PREFIX = 'obs:taskfail:'
 
