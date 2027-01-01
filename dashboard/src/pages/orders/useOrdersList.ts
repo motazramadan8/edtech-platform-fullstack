@@ -4,7 +4,7 @@
  */
 import { useState } from "react";
 import { useGetOrdersQuery, useGetOrdersSummaryQuery } from "@/services/ordersApi";
-import type { OrderStatus } from "@/types";
+import type { Order, OrderStatus } from "@/types";
 import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/dates";
@@ -17,6 +17,9 @@ export const FILTERS: { value: Filter; label: string }[] = [
   { value: "PAID", label: t("orders.approved") },
   { value: "CANCELLED", label: t("orders.cancelled") },
 ];
+
+/** The buyer's name, or that the account was deleted, in the UI language (the server's label is Arabic only). */
+export const buyerName = (order: Order): string => (order.user_erased ? t("ordersV2.deletedAccount") : order.user_name || "—");
 
 /** An order's status in the UI language, from its status code (the server's status_display is one fixed language). */
 export function orderStatusLabel(order: { status: string; status_display?: string }): string {

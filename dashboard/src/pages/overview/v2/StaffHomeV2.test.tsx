@@ -155,6 +155,13 @@ describe("staff home v2: blocks for an owner (every key sent)", () => {
     expect(within(na).getByText("11 items waiting for someone on the team")).toBeInTheDocument();
   });
 
+  it("an order of a deleted account stays in the feed, named in the UI language and without a profile link", () => {
+    renderHome({ data: { ...FULL, feed: [{ type: "order_paid", at: NOW, user_id: 77, user_erased: true, name: "حساب محذوف", amount: 250, reference: "FIX" }] } });
+    const feed = block("feed")!;
+    expect(hrefs(feed).filter((h) => h?.includes("/profile"))).toEqual([]);
+    expect(within(feed).getByText("Deleted account")).toBeInTheDocument();
+  });
+
   it("draws the 14-day trend with the reports link, and the feed with profile links", () => {
     renderHome();
     const tr = block("trend")!;

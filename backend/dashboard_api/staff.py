@@ -25,6 +25,7 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.erasure import delete_account, hold_account, not_erased
 from accounts.roles import ROLES
 from accounts.security_log import log_event
 from core.permissions import NO_ROLE_DENIAL, has_dashboard_access
@@ -187,6 +188,7 @@ class StaffUserSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        hold_account(instance.pk)   # the whole row is saved below: never over an erasure
         password = validated_data.pop('password', None)
         groups = validated_data.pop('groups', None)
         perms = validated_data.pop('permissions', None)
@@ -278,7 +280,7 @@ class StaffUserViewSet(viewsets.ModelViewSet):
     pagination_class = OptionalPagination  # ?page=N pages; without it the full list
 
     def get_queryset(self):
-        qs = (User.objects.filter(is_staff=True)
+        qs = (User.objects.filter(not_erased(), is_staff=True)
               .prefetch_related('groups', 'user_permissions__content_type').order_by('-date_joined', '-id'))
         term = self.request.query_params.get('search', '').strip()
         if term and self.action == 'list':
@@ -311,8 +313,9 @@ class StaffUserViewSet(viewsets.ModelViewSet):
         if instance.is_superuser and not User.objects.filter(
                 is_superuser=True, is_active=True, is_staff=True).exclude(pk=instance.pk).exists():
             raise ValidationError({'detail': 'لا يمكن حذف آخر مدير نظام نشط.'})
-        log_event('staff_deleted', self.request, user=instance, by=actor.pk)
-        instance.delete()
+        with transaction.atomic():
+            log_event('staff_deleted', self.request, user=instance, by=actor.pk)
+            delete_account(instance, by=actor, request=self.request, source='staff_app')
 
     @action(detail=True, methods=['post'])
     def logout(self, request, pk=None):

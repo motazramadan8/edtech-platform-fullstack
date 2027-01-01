@@ -1479,7 +1479,7 @@
     "superuser": "Superuser",
     "superuserAllPermissions": "Superuser — all permissions",
     "superusers": "superusers",
-    "theAccountIsRemovedPermanently": "The account is removed permanently. Content they created stays (author shown as empty). Prefer “Disable” to keep history.",
+    "theAccountIsRemovedPermanently": "This is final and cannot be undone. The person is erased: name, phone number, password and permissions. The content they made stays (without an author), and any orders, watch time or grades of their own stay as figures without a name. To only stop them from signing in, choose “Disable”.",
     "theseStaffUsersLoseThe": "These staff users lose the role's permissions immediately:",
     "theyWillBeSignedOut": "They will be signed out of every device and must use the new password.",
     "theyWillNeedToLog": "They will need to log in again.",
@@ -2050,6 +2050,9 @@
     "close": "Close"
   },
   "ordersV2": {
+    "deletedAccount": "Deleted account",
+    "proofErased": "The file was erased with the student's account.",
+    "accountErased": "The student's account was deleted, so this order cannot be approved. You can only cancel it.",
     "proofNoImage": "No image to show",
     "proofNoImageHint": "The uploaded file is missing or could not be loaded.",
     "order": "Order",

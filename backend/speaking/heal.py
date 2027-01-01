@@ -10,6 +10,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.erasure import AccountErased, hold_account, not_erased
+
 from . import client as reviewer
 from . import services
 from .models import CRITERIA, STATUS_READY, SpeakingAttempt, SpeakingConfig
@@ -102,6 +104,7 @@ def _heal(pk, raw, config, apply):
     try:
         with transaction.atomic():
             row = SpeakingAttempt.objects.get(pk=pk)
+            hold_account(row.user_id)   # the account first, then the exam attempt (the order of speaking.services._store)
             attempt, rec = _exam(row)   # the attempt first, then the recording: the order staff grading locks them in
             sa = SpeakingAttempt.objects.select_for_update().get(pk=pk)
             if not looks_unread(sa):
@@ -118,6 +121,8 @@ def _heal(pk, raw, config, apply):
                 raise _DryRun
     except _DryRun:
         pass
+    except AccountErased:   # since the list was made: the service's words must not come back
+        return None
     return f'points {services.total_points(sa.result["points"])}, {note}'
 
 
@@ -125,7 +130,7 @@ def heal_zero_results(*, apply=False, client=None, log=lambda line: None):
     """Returns {found, healed, zero, unread, unreachable}. `log` gets one line per recording (ids and marks only)."""
     client = client or reviewer.get_client()
     counts = dict.fromkeys(('found', 'healed', 'zero', 'unread', 'unreachable'), 0)
-    rows = SpeakingAttempt.objects.filter(status=STATUS_READY).exclude(remote_id='').order_by('id')
+    rows = SpeakingAttempt.objects.filter(not_erased('user__'), status=STATUS_READY).exclude(remote_id='').order_by('id')
     ids = [sa.pk for sa in rows.only('id', 'status', 'remote_id', 'result').iterator() if looks_unread(sa)]
     counts['found'] = len(ids)
     for pk in ids:

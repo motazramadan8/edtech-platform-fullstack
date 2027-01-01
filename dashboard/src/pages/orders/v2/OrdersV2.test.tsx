@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
+import { t } from "@/i18n";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import type { Order } from "@/types";
 
@@ -302,5 +303,34 @@ describe("orders v2: server pagination (demo feedback G)", () => {
       </StaffUiContext.Provider>,
     );
     expect(h.listCalls.at(-1)).toEqual({ queue: "to_review", page: 2 });
+  });
+});
+
+describe("orders: a deleted student account and a refused decision", () => {
+  const erased = { user_erased: true, user_name: "حساب محذوف", user_phone: "erased-1234567890", proof_url: null };
+
+  it.each(["v1", "v2"] as const)("%s: a waiting order of a deleted account can only be cancelled, and says why", (version) => {
+    renderOrders({ version, orders: [order(1, erased)] });
+    if (version === "v2") {
+      open("FIX-1");
+      expect(screen.getByText(t("ordersV2.proofErased"))).toBeTruthy();
+    }
+    expect(screen.getAllByText("Deleted account").length).toBeGreaterThan(0); // not the server's Arabic label
+    expect(screen.queryByText("حساب محذوف")).toBeNull();
+    expect(screen.getByText(t("ordersV2.accountErased"))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t("orders.approveGrantLicense") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("orders.rejectProof") })).toBeNull();
+    expect(screen.getByRole("button", { name: t("orders.cancel") })).toBeTruthy();
+  });
+
+  it.each(["v1", "v2"] as const)("%s: the server's refusal of an approval is shown", async (version) => {
+    h.approve.mockResolvedValueOnce({ error: { status: 409, data: { detail: "x", code: "account_erased" } } });
+    renderOrders({ version, orders: [order(1)] });
+    if (version === "v2") open("FIX-1");
+    fireEvent.click(screen.getByRole("button", { name: t("orders.approveGrantLicense") }));
+    expect(await screen.findByText(t("ordersV2.accountErased"))).toBeTruthy();
+    h.approve.mockResolvedValueOnce({ error: { status: 409, data: { detail: "cancelled meanwhile", code: "order_cancelled" } } });
+    fireEvent.click(screen.getByRole("button", { name: t("orders.approveGrantLicense") }));
+    expect(await screen.findByText("cancelled meanwhile")).toBeTruthy();
   });
 });

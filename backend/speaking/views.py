@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.access import IsApprovedStudentOrStaff, student_profile
+from accounts.erasure import not_erased
 from core.feature_entitlements import requires_feature
 from core.permissions import NO_ROLE_DENIAL, has_dashboard_access, is_content_staff
 from courses import locks, tree
@@ -261,7 +262,7 @@ class StudentsView(_NeedsClient):
         from accounts.models import User
         from dashboard_api.academic_views import _display_name
         search = (request.query_params.get('search') or '').strip()
-        users = User.objects.filter(user_type='STUDENT', is_staff=False)
+        users = User.objects.filter(not_erased(), user_type='STUDENT', is_staff=False)
         if search:
             users = users.filter(Q(phone_number__icontains=search) | Q(full_name__icontains=search)
                                  | Q(student_profile__first_name__icontains=search)
@@ -300,7 +301,7 @@ class StudentLimitView(_NeedsClient):
         if client is None:
             return _unconfigured()
         from accounts.models import User
-        user = get_object_or_404(User, pk=user_id, user_type='STUDENT', is_staff=False)
+        user = get_object_or_404(User, not_erased(), pk=user_id, user_type='STUDENT', is_staff=False)
         minutes = _int_or_none(request.data.get('minutes'))
         if minutes is None or not 1 <= minutes <= 100_000:
             return Response({'minutes': 'يجب أن تكون عددًا من 1 إلى 100000.'}, status=400)
@@ -414,7 +415,8 @@ class AudioView(APIView):
 
     def get(self, request, token):
         pk, staff_id = services.read_audio_token(token)
-        sa = SpeakingAttempt.objects.filter(pk=pk).first() if pk else None
+        # the service still keeps the recording of an erased account (it has no delete call): it is never played again
+        sa = SpeakingAttempt.objects.filter(not_erased('user__'), pk=pk).first() if pk else None
         if sa is None or not sa.remote_id:
             raise NotFound()
         # The token alone is the capability (an <audio> tag sends no bearer header, so request.user is anonymous):

@@ -178,6 +178,7 @@ const EXEMPT: Record<string, string> = {
   "pages/auth/LoginPage.tsx": "sign in stays open while paused (backend ALWAYS)",
   "pages/courses/v2/useCourseDraft.ts": "a hook: its save buttons are in CourseBuilderV2 and CourseSettings",
   "pages/library/useLibraryActions.tsx": "a hook: its buttons are in LibraryPage and LibraryV2",
+  "pages/orders/useOrderDecision.ts": "a hook: its buttons are in OrdersPage and OrdersV2",
   "pages/settings/useLookupTable.ts": "a hook: its buttons are in SettingsPage and SettingsV2",
   "pages/staff/useStaffPage.tsx": "a hook: its buttons are in StaffPage, StaffV2 and StaffDialogs",
   "pages/studio/useStudioSession.ts": "a hook: its buttons are in LectureStudioPage and LectureStudioV2",

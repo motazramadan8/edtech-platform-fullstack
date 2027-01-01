@@ -6,6 +6,7 @@ filtered by ?course / ?module / ?assessment) are kept for compatibility; their w
 synchronised into ContentPlacement / AssessmentQuestion so both views stay consistent.
 New UI uses the /library/*, /placements/ and /courses/{id}/tree/ endpoints.
 """
+from accounts.erasure import not_erased
 from courses.history import has_student_history
 from courses.question_types import speaking_enabled
 from django.contrib.auth import get_user_model
@@ -31,7 +32,7 @@ from courses.models import (
     QuestionChoice, QuestionTopic,
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
-from payments.models import Enrollment, Order, OrderCourseClosed, OrderNotPending
+from payments.models import Enrollment, Order, OrderAccountErased, OrderCourseClosed, OrderNotPending
 from payments.queries import QUEUES, awaiting_activation, to_review
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import GeneralSecondaryStudent
@@ -520,7 +521,7 @@ class BehaviorSessionViewSet(StaffModelViewSet):
 
     def get_queryset(self):
         from tracking.naming import annotate_user_name, search_users
-        qs = annotate_user_name(BehaviorSession.objects.select_related('user'))
+        qs = annotate_user_name(BehaviorSession.objects.filter(not_erased('user__')).select_related('user'))
         p = self.request.query_params
         if p.get('user', '').isdigit():
             qs = qs.filter(user_id=int(p['user']))
@@ -539,7 +540,7 @@ class BehaviorEventViewSet(StaffModelViewSet):
         from datetime import timedelta
 
         from tracking.naming import GROUPS, NOISE, annotate_user_name, search_users
-        qs = annotate_user_name(BehaviorEvent.objects.select_related('user'))
+        qs = annotate_user_name(BehaviorEvent.objects.filter(not_erased('user__')).select_related('user'))
         p = self.request.query_params
         if p.get('user', '').isdigit():
             qs = qs.filter(user_id=int(p['user']))
@@ -558,6 +559,9 @@ class BehaviorEventViewSet(StaffModelViewSet):
 
 
 # ─── Orders / licenses ──────────────────────────────────────────────────────
+ORDER_OF_ERASED = {'detail': 'حساب الطالب محذوف، فلا يمكن تفعيل الطلب. يمكنك إلغاؤه فقط.', 'code': 'account_erased'}
+
+
 class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashOrderSerializer
     http_method_names = ['get', 'head', 'options', 'post']
@@ -600,6 +604,8 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         except OrderNotPending:
             return Response({'detail': 'هذا الطلب ملغي، لا يمكن تفعيله. اطلب من الطالب طلباً جديداً.',
                              'code': 'order_cancelled'}, status=status.HTTP_409_CONFLICT)
+        except OrderAccountErased:
+            return Response(ORDER_OF_ERASED, status=status.HTTP_409_CONFLICT)
         except OrderCourseClosed as closed:
             return Response({'detail': 'انتهى موعد الاشتراك في: ' + '، '.join(closed.titles)
                                        + '. حدّد تاريخ انتهاء جديداً للكورس أو تعامل مع الطلب يدوياً.',
@@ -611,13 +617,17 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         return Response(self.get_serializer(order).data)
 
     @action(detail=True, methods=['post'])
+    @transaction.atomic
     def reject_proof(self, request, pk=None):
         """The uploaded proof is not valid (wrong amount, unreadable…): the order stays pending and the
         student sees the reason and can upload a new proof."""
         order = self.get_object()
+        order.lock_with_account()
         if order.status != ORDER_STATUS_PENDING or order.proof_status != Order.PROOF_SUBMITTED:
             return Response({'detail': 'لا يوجد إثبات دفع بانتظار المراجعة لهذا الطلب.'},
                             status=status.HTTP_400_BAD_REQUEST)
+        if order.user.erased_at is not None:   # nobody is left to read the reason
+            return Response(ORDER_OF_ERASED, status=status.HTTP_409_CONFLICT)
         reason = request.data.get('reason', '') if isinstance(request.data, dict) else ''
         reason = reason.strip()[:1000] if isinstance(reason, str) else ''
         if not reason:
@@ -631,7 +641,7 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     def cancel(self, request, pk=None):
         order = self.get_object()
         with transaction.atomic():   # on the locked row: an order approved a moment ago is not cancelled over it
-            order.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
+            order.lock_with_account()
             if order.status == ORDER_STATUS_PAID:
                 return Response({'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'}, status=status.HTTP_400_BAD_REQUEST)
             order.status = ORDER_STATUS_CANCELLED
@@ -644,7 +654,7 @@ class DashboardEnrollmentViewSet(NoPagination, StaffModelViewSet):
     http_method_names = ['get', 'head', 'options', 'post', 'delete']
 
     def get_queryset(self):
-        qs = Enrollment.objects.select_related(
+        qs = Enrollment.objects.filter(not_erased('user__')).select_related(
             'user', 'course', 'user__student_profile', 'user__ig_student_profile', 'user__adult_learner_profile',
         ).order_by('-created_at')
         p = self.request.query_params
@@ -756,11 +766,11 @@ class IdleReportView(APIView):
     perm_model = BehaviorSession
 
     def get(self, request):
-        data = (BehaviorSession.objects.values('user__id', 'user__phone_number')
+        data = (BehaviorSession.objects.values('user__id', 'user__phone_number', 'user__erased_at')
                 .annotate(total_idle=Sum('total_idle_seconds'), sessions=Count('id')).order_by('-total_idle', 'user__id'))
         rows = lambda page: [  # noqa: E731
             {'user': r['user__id'], 'phone': r['user__phone_number'], 'total_idle': r['total_idle'] or 0,
-             'sessions': r['sessions']} for r in page]
+             'sessions': r['sessions'], 'user_erased': r['user__erased_at'] is not None} for r in page]
         return _report_response(request, self, data, rows, legacy_cap=50)
 
 
@@ -787,8 +797,9 @@ class WatchTimeReportView(APIView):
         from django.db.models.functions import Cast
         rows = (BehaviorEvent.objects.filter(event_type__in=('video_pause', 'video_complete'))
                 .annotate(dur=Cast(KeyTextTransform('duration', 'metadata'), IntegerField()))
-                .values('user__id', 'user__phone_number').annotate(total_watch=Sum('dur'))
+                .values('user__id', 'user__phone_number', 'user__erased_at').annotate(total_watch=Sum('dur'))
                 .order_by('-total_watch', 'user__id'))
         shape = lambda page: [{'user': r['user__id'], 'phone': r['user__phone_number'],  # noqa: E731
-                               'total_watch': r['total_watch'] or 0} for r in page]
+                               'total_watch': r['total_watch'] or 0,
+                               'user_erased': r['user__erased_at'] is not None} for r in page]
         return _report_response(request, self, rows, shape, legacy_cap=50)

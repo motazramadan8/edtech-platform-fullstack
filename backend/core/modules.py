@@ -54,7 +54,7 @@ MODULES: dict[str, Module] = {
     ),
     'parent_portal': Module(
         routes=('parent-dashboard',),
-        models=('students.ParentStudentLink',),
+        models=('students.ParentStudentLink', 'students.FormerParentLink'),
         note='server flag `parent_dashboard` stays a sub-switch',
     ),
     'student_tracking': Module(

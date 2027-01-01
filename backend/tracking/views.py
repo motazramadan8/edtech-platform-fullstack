@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
+from accounts.erasure import hold_account, not_erased
 from accounts.throttling import TrackingThrottle
 from core.feature_flags import requires_flag
 from core.permissions import StaffPermission
@@ -43,17 +44,17 @@ class TrackEventView(APIView):
         serializer = BehaviorEventBatchSerializer(data={'events': events_raw})
         serializer.is_valid(raise_exception=True)
 
-        session, created = BehaviorSession.objects.get_or_create(
-            session_id=session_id,
-            defaults={'user': request.user, 'user_agent': request.META.get('HTTP_USER_AGENT', '')[:500],
-                      'ip_address': request.META.get('REMOTE_ADDR')},
-        )
-        if session.user_id != request.user.pk:
-            # A client cannot write into another user's session.
-            return Response({'detail': 'invalid session'}, status=status.HTTP_400_BAD_REQUEST)
-
         events = serializer.validated_data['events']
         with transaction.atomic():
+            hold_account(request.user.pk)   # erased meanwhile: no session (its IP address, its browser) and no event
+            session, created = BehaviorSession.objects.get_or_create(
+                session_id=session_id,
+                defaults={'user': request.user, 'user_agent': request.META.get('HTTP_USER_AGENT', '')[:500],
+                          'ip_address': request.META.get('REMOTE_ADDR')},
+            )
+            if session.user_id != request.user.pk:
+                # A client cannot write into another user's session.
+                return Response({'detail': 'invalid session'}, status=status.HTTP_400_BAD_REQUEST)
             # The app keeps what it is not sure arrived and sends it again: an event counts once, by its id. The lock
             # makes two requests with the same events wait for each other, so the session's counters stay right too.
             session = BehaviorSession.objects.select_for_update().get(pk=session.pk)
@@ -89,7 +90,7 @@ class BehaviorSessionViewSet(ReadOnlyModelViewSet):
     serializer_class = BehaviorSessionSerializer
 
     def get_queryset(self):
-        qs = BehaviorSession.objects.select_related('user')
+        qs = BehaviorSession.objects.filter(not_erased('user__')).select_related('user')
         user = self.request.query_params.get('user')
         return qs.filter(user_id=user) if user else qs
 
@@ -99,7 +100,7 @@ class BehaviorEventViewSet(ReadOnlyModelViewSet):
     serializer_class = BehaviorEventSerializer
 
     def get_queryset(self):
-        qs = BehaviorEvent.objects.all()
+        qs = BehaviorEvent.objects.filter(not_erased('user__'))
         p = self.request.query_params
         if p.get('user'):
             qs = qs.filter(user_id=p['user'])

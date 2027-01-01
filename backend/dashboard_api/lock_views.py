@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User
+from accounts.erasure import hold_account, not_erased
 from core.feature_flags import requires_flag
 from core.permissions import StaffPermission
 from courses import locks, tree
@@ -170,12 +171,12 @@ class LockOverridesView(APIView):
 
     def get(self, request, pk):
         rule = get_object_or_404(ContentLockRule, pk=pk)
-        rows = rule.overrides.select_related('user', 'created_by')
+        rows = rule.overrides.filter(not_erased('user__')).select_related('user', 'created_by')
         return Response([_override_payload(o) for o in rows])
 
     def post(self, request, pk):
         rule = get_object_or_404(ContentLockRule, pk=pk)
-        student = User.objects.filter(pk=request.data.get('user'), user_type='STUDENT').first()
+        student = User.objects.filter(not_erased(), pk=request.data.get('user'), user_type='STUDENT').first()
         reason = str(request.data.get('reason') or '').strip()
         if student is None:
             return _err('اختر طالباً.')
@@ -186,8 +187,10 @@ class LockOverridesView(APIView):
             expires = parse_datetime(str(expires))
             if expires is None or expires <= timezone.now():
                 return _err('وقت انتهاء الاستثناء يجب أن يكون في المستقبل.')
-        o = ContentLockOverride.objects.create(rule=rule, user=student, reason=reason, expires_at=expires or None,
-                                               created_by=request.user)
+        with transaction.atomic():
+            hold_account(student.pk)
+            o = ContentLockOverride.objects.create(rule=rule, user=student, reason=reason, expires_at=expires or None,
+                                                   created_by=request.user)
         return Response(_override_payload(o), status=status.HTTP_201_CREATED)
 
 

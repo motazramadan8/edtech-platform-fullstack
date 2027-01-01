@@ -142,7 +142,7 @@ function FeedList({ items, profileLinks }: { items: OverviewData["feed"]; profil
       {rows.map((f, i) => {
         const meta = FEED[f.type] ?? { icon: Activity, color: "#8FA8CC" };
         const Icon = meta.icon;
-        const who = f.name ?? `#${f.user_id}`;
+        const who = f.user_erased ? t("ordersV2.deletedAccount") : f.name ?? `#${f.user_id}`;
         return (
           <li key={`${f.type}-${f.at}-${i}`} style={{ display: "grid", gridTemplateColumns: "28px minmax(0,1fr) auto", gap: 10, alignItems: "start", padding: "10px 18px" }}>
             <span style={{ width: 28, height: 28, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", background: `${meta.color}1A`, color: meta.color }}>
@@ -150,7 +150,7 @@ function FeedList({ items, profileLinks }: { items: OverviewData["feed"]; profil
             </span>
             <div style={{ minWidth: 0, fontSize: 12, lineHeight: 1.55 }}>
               <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                {profileLinks
+                {profileLinks && !f.user_erased
                   ? <Link to={`/students/${f.user_id}/profile`} style={{ color: "var(--text-100)", fontWeight: 600, textDecoration: "none" }}><bdi>{who}</bdi></Link>
                   : <strong style={{ color: "var(--text-100)" }}><bdi>{who}</bdi></strong>}
                 {f.repeat > 1 && <span className="badge badge-red" style={{ fontSize: 9, padding: "1px 6px" }}>×{f.repeat}</span>}

@@ -5,6 +5,7 @@ from datetime import timezone as dt_timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -25,6 +26,11 @@ class OrderCourseClosed(Exception):
 
 class OrderNotPending(Exception):
     """The order does not wait for a decision any more (it was cancelled): staff cannot approve it."""
+
+
+class OrderAccountErased(Exception):
+    """The student's account was deleted (accounts/erasure.py): nobody can use the course, so the order is no sale. It can
+    only be cancelled."""
 
 
 class Enrollment(models.Model):
@@ -195,13 +201,24 @@ class Order(models.Model):
         access that is already over (the teacher sets a new date, or the order is handled by hand)."""
         return [i.course.title for i in self.items.select_related('course') if i.course and i.course.access_closed()]
 
+    def lock_with_account(self):
+        """Inside a transaction: the student's account row, then this order's, then both as they are now. The one lock order of
+        every decision on an order (accounts.erasure.hold_account): an erasure holds the account and wants its orders, so an
+        approval that held the order and wanted the account would wait for it for ever. The erased check comes after."""
+        account = get_user_model()._base_manager.select_for_update(no_key=True).get(pk=self.user_id)
+        self.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
+        self.user = account
+
     @transaction.atomic
     def approve(self):
         """Staff approve a request: only one that still waits, decided on the locked row (another staff member may have
-        cancelled it since the page was opened). A paid order stays as it is. Raises OrderNotPending."""
-        self.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
+        cancelled it since the page was opened). A paid order stays as it is. Raises OrderNotPending, and
+        OrderAccountErased when the student was deleted."""
+        self.lock_with_account()
         if self.status not in (ORDER_STATUS_PENDING, ORDER_STATUS_PAID):
             raise OrderNotPending(self.status)
+        if self.status == ORDER_STATUS_PENDING and self.user.erased_at is not None:
+            raise OrderAccountErased
         self.mark_paid()
 
     @transaction.atomic
