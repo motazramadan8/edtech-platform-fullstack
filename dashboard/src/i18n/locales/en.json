@@ -2468,5 +2468,43 @@
     "tooLarge": "The photo is larger than {{mb}} MB. Choose a smaller one.",
     "saveFailed": "The question was saved, but its photo was not.",
     "loadFailed": "The picture couldn't be loaded."
+  },
+  "devices": {
+    "settingsTitle": "Student devices",
+    "settingsHint": "How many devices each student can use the platform from. Parents and staff are never counted. You can set another number for one student on the student's page.",
+    "number": "Devices per student",
+    "numberHint": "We suggest 2 or more: another browser, private browsing or cleared browser data counts as a new device. Students who are signed in now stay signed in.",
+    "noLimit": "No limit",
+    "count_one": "{{count}} device",
+    "count_other": "{{count}} devices",
+    "overLimit": "When a student opens one device too many",
+    "refuse": "Refuse the new device",
+    "replace": "Let it in and sign out the oldest device",
+    "overLimitHint": {
+      "REFUSE": "The student sees a message to ask you to remove an old device.",
+      "REPLACE": "The device used longest ago is signed out at once. A device with a running exam is never signed out."
+    },
+    "save": "Save",
+    "saved": "Saved.",
+    "saveFailed": "Could not save. Try again.",
+    "loadFailed": "Could not load the setting.",
+    "title": "Devices",
+    "device": "Device",
+    "firstSeen": "First seen",
+    "lastSeen": "Last seen",
+    "kind": {
+      "phone": "Phone",
+      "tablet": "Tablet",
+      "laptop": "Computer",
+      "unknown": "Unknown device"
+    },
+    "none": "No devices yet: a device is listed when the student logs in.",
+    "automatic_one": "{{count}} automatic sign-out in the last 30 days",
+    "automatic_other": "{{count}} automatic sign-outs in the last 30 days",
+    "ownNumber": "Devices for this student",
+    "asAcademy": "Same as the academy ({{number}})",
+    "remove": "Remove",
+    "removeTitle": "Remove this device?",
+    "removeMessage": "The student is signed out of it at once and can use another device. Watch history, results and orders stay as they are."
   }
 }

@@ -42,6 +42,7 @@ vi.mock("@/services/settingsApi", async (orig) => {
     },
   };
 });
+vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: [], isLoading: false }) }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
 const ALL_TABS = ["Question topics", "Note categories", "Nationalities", "Governorates", "Education Systems", "Contact Slots", "English Levels"];

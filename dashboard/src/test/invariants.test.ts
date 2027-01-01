@@ -123,11 +123,14 @@ describe("feature, flag and area checks, per file", () => {
       "pages/reports/v2/ReportTabsV2.tsx useFeatureState exams ×2",
       "pages/reports/v2/ReportTabsV2.tsx useModuleState student_tracking ×3",
       // the pronunciation guide of a Speaking question (off by default)
+      // device_limit (off by default): the settings tab and the devices card on the student's page
+      "pages/settings/v2/SettingsV2.tsx useFeature device_limit",
       "pages/speaking/usePronunciationGuide.ts useFlag pronunciation_reference",
       "pages/speaking/useSpeakingEnabled.ts useFeature ai_speaking",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
       "pages/students/StudentProfilePage.tsx useFeatureState exams",
       "pages/students/StudentProfilePage.tsx useModuleState student_tracking",
+      "pages/students/v2/StudentDevices.tsx useFeature device_limit",
       "pages/students/v2/StudentProfileV2.tsx useFeature interactive_questions",
       "pages/students/v2/StudentProfileV2.tsx useFeatureState exams",
       "pages/students/v2/StudentProfileV2.tsx useModuleState student_tracking",
@@ -196,10 +199,23 @@ describe("feature, flag and area checks, per file", () => {
     expect(stripComments(read("pages/overview/OverviewPage.tsx"))).not.toMatch(/HeaderSearch|useDashboardSearchQuery/);
   });
 
+  // device_limit (docs/DEVICE_LIMIT.md) exists in the redesigned staff app only: its card is left out of the comparison
+  // below and held to its own list here.
+  const DEVICES_CARD = "pages/students/v2/StudentDevices.tsx";
+  it("the devices card of the v2 profile: its one feature check and three calls; the server decides who sees and changes", () => {
+    const code = stripComments(read(DEVICES_CARD));
+    expect([...code.matchAll(CHECK)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["useFeature device_limit"]);
+    expect([...new Set([...code.matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b/g)].map((m) => m[0]))].sort()).toEqual([
+      "useGetStudentDevicesQuery", "useRemoveStudentDeviceMutation", "useSetStudentDeviceLimitMutation"]);
+    expect(code).not.toMatch(/\bcanArea\(|\bcan\(/);
+    const users = Object.entries(SOURCES).filter(([f, c]) => f !== DEVICES_CARD && /\bStudentDevices\b.*from "\.\/StudentDevices"/.test(stripComments(c))).map(([f]) => f);
+    expect(users).toEqual(["pages/students/v2/StudentProfileV2.tsx"]);
+  });
+
   it("the redesigned Students screens read the same checks, areas, permissions and API hooks as the current ones", () => {
     const code = (files: string[]) => files.map((f) => stripComments(read(f))).join("\n");
     const v1 = code(["pages/students/StudentsPage.tsx", "pages/students/StudentProfilePage.tsx", "pages/students/StudentActions.tsx", "pages/students/InteractiveResultsTab.tsx"]);
-    const v2 = Object.entries(SOURCES).filter(([f]) => f.startsWith("pages/students/v2/")).map(([, c]) => stripComments(c)).join("\n");
+    const v2 = Object.entries(SOURCES).filter(([f]) => f.startsWith("pages/students/v2/") && f !== DEVICES_CARD).map(([, c]) => stripComments(c)).join("\n");
     const sets = {
       checks: (c: string) => [...c.matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)),
       areas: (c: string) => [...c.matchAll(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g)].map((m) => m[1]),
@@ -330,7 +346,9 @@ describe("feature, flag and area checks, per file", () => {
       "courses.questiontopic", "settings_app.notecategory", "settings_app.nationality", "settings_app.governorate",
       "settings_app.educationsystem", "settings_app.contacttimeslot", "settings_app.englishlevel"]);
     expect(v1).toContain("<SettingsV2 tabs={TABS} />");
-    expect(v2).not.toMatch(/perm:|\bcan\(\s*["'`]/);
+    expect(v2).not.toMatch(/perm:/);
+    // the one check of its own: the Student devices tab (device_limit, redesigned app only), on the settings tables' permissions
+    expect(v2.match(/\bcan\(\s*["'`][^)]*\)/g)).toEqual(["can(`settings_app.${verb}_${table}`)"]);
     expect(shared).toContain("return `${app}.${action}_${model}`;");
     for (const check of [
       'filter((tab) => can(permOf(tab, "view")))',

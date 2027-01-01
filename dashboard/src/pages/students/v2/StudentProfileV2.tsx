@@ -31,6 +31,7 @@ import { InteractiveResults } from "./InteractiveResults";
 import { initial, STATUS } from "./labels";
 import { ParentAccounts } from "./ParentAccounts";
 import { ProfileActions, RevokeCourseButton } from "./ProfileActions";
+import { StudentDevices } from "./StudentDevices";
 import { WriteAction } from "@/components/WriteAction";
 
 type Tab = "overview" | "exams" | "interactive" | "activity" | "notes";
@@ -201,6 +202,8 @@ function OverviewTab({ p, exams }: { p: StudentProfile; exams: boolean }) {
             </div>
           )}
         </Section>
+
+        <StudentDevices userId={p.user_id} />
       </div>
 
       <div className="flex flex-col gap-4">
