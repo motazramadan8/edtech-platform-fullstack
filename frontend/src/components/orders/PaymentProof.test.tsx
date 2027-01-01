@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Order } from '@/types/api'
 import { PaymentProofV2 } from '@/pages/dashboard/v2/shop/PaymentProofV2'
@@ -10,11 +10,13 @@ vi.mock('@/services/paymentsApi', async (orig) => ({
 afterEach(cleanup)
 
 it.each([['current', PaymentProof], ['redesigned', PaymentProofV2]])(
-  'the %s screen shows each payment number in the order it was written, Arabic digits with spaces too', (_name, Proof) => {
-    const order = { id: 1, proof_status: 'NONE', payment_details: { instapay: 'fixture@instapay', wallet: '٠١٠٠ ١٢٣ ٤٥٦٧', instructions: '' } }
-    render(<Proof order={order as unknown as Order} />)
-    for (const value of ['٠١٠٠ ١٢٣ ٤٥٦٧', 'fixture@instapay']) {
-      const el = screen.getByText(value)
-      expect([el.tagName, el.getAttribute('dir'), el.textContent]).toEqual(['BDO', 'ltr', value])
+  'the %s screen keeps each payment number in order, Arabic digits with spaces too, and never turns a name round', (_name, Proof) => {
+    const order = {
+      id: 1, proof_status: 'REJECTED', proof_rejection_reason: 'حوّل على ٠١١١ ٢٢٢ ٣٣٣٣',
+      payment_details: { instapay: 'fixture@instapay', wallet: '٠١٠٠ ١٢٣ ٤٥٦٧ (أحمد محمد)', instructions: '' },
     }
+    const { container } = render(<Proof order={order as unknown as Order} />)
+    expect([...container.querySelectorAll('bdo[dir="ltr"]')].map((b) => b.textContent).sort()).toEqual(['٠١٠٠ ١٢٣ ٤٥٦٧', '٠١١١ ٢٢٢ ٣٣٣٣'])
+    for (const value of ['fixture@instapay', '٠١٠٠ ١٢٣ ٤٥٦٧ (أحمد محمد)'])
+      expect([...container.querySelectorAll('p[dir="ltr"]')].map((p) => p.textContent)).toContain(value)
   })

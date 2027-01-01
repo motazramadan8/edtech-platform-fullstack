@@ -18,7 +18,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
     <div className="flex items-center justify-between gap-2 rounded-2xl bg-ui-sunken px-4 py-2.5">
       <div className="min-w-0">
         <p className="m-0 text-xs text-ui-ink-muted">{label}</p>
-        <p className="m-0 truncate text-[15px] font-bold text-ui-ink" dir="ltr"><bdo dir="ltr">{value}</bdo></p>
+        <p className="m-0 truncate text-[15px] font-bold text-ui-ink" dir="ltr"><NumbersInOrder>{value}</NumbersInOrder></p>
       </div>
       <button type="button" className="flex min-h-11 flex-none cursor-pointer items-center gap-1 px-2 text-sm font-semibold text-ui-primary-ink"
         onClick={async () => { try { await navigator.clipboard.writeText(value); setCopied(true) } catch { /* blocked */ } }}>
@@ -87,7 +87,7 @@ export function PaymentProofV2({ order }: { order: Order }) {
           <AlertTriangle aria-hidden="true" className="mt-0.5 h-5 w-5 flex-none text-ui-bad" />
           <div>
             <p className="m-0 font-bold text-ui-ink">{t('payment.rejected')}</p>
-            {order.proof_rejection_reason && <p className="m-0 mt-0.5 text-[13px] text-ui-ink-soft" dir="auto">{order.proof_rejection_reason}</p>}
+            {order.proof_rejection_reason && <p className="m-0 mt-0.5 text-[13px] text-ui-ink-soft" dir="auto"><NumbersInOrder>{order.proof_rejection_reason}</NumbersInOrder></p>}
           </div>
         </div>
       )}

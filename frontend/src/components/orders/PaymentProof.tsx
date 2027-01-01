@@ -18,7 +18,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
     <div className="flex items-center justify-between gap-2 rounded-lg bg-accent/50 px-3 py-2">
       <div className="min-w-0">
         <p className="text-[10px] text-muted-foreground">{label}</p>
-        <p className="text-sm font-bold text-foreground truncate" dir="ltr"><bdo dir="ltr">{value}</bdo></p>
+        <p className="text-sm font-bold text-foreground truncate" dir="ltr"><NumbersInOrder>{value}</NumbersInOrder></p>
       </div>
       <button type="button" className="text-xs text-gold flex items-center gap-1 flex-shrink-0 cursor-pointer"
         onClick={async () => { try { await navigator.clipboard.writeText(value); setCopied(true) } catch { /* blocked */ } }}>
@@ -83,7 +83,7 @@ export function PaymentProof({ order }: { order: Order }) {
           <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />
           <div>
             <p className="font-bold text-foreground">{t('payment.rejected')}</p>
-            {order.proof_rejection_reason && <p className="text-xs text-foreground/80 mt-0.5" dir="auto">{order.proof_rejection_reason}</p>}
+            {order.proof_rejection_reason && <p className="text-xs text-foreground/80 mt-0.5" dir="auto"><NumbersInOrder>{order.proof_rejection_reason}</NumbersInOrder></p>}
           </div>
         </div>
       )}
