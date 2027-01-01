@@ -42,7 +42,7 @@ export function LoginV2() {
     userType, setUserType,
     phone, setPhone,
     password, setPassword,
-    isLoading, fieldError, lockedFor,
+    isLoading, fieldError, lockedFor, signedOut,
     handleSubmit,
   } = useLoginForm()
   const parentPortal = useFlag('parent_dashboard')
@@ -65,6 +65,8 @@ export function LoginV2() {
             <span className="text-xs opacity-80">{t('auth.login.parentHint')}</span>
           </NoticeV2>
         )}
+
+        {signedOut && <NoticeV2 tone="warn" role="status" className="mb-5">{t(`auth.device.${signedOut}`)}</NoticeV2>}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <FieldV2 label={t('auth.phone')} htmlFor="login-phone">

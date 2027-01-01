@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({
 }))
 const login = vi.hoisted(() => ({
   userType: 'student' as 'student' | 'parent', setUserType: vi.fn(), phone: '', setPhone: vi.fn(), password: '',
-  setPassword: vi.fn(), isLoading: false, fieldError: '', lockedFor: 0, handleSubmit: vi.fn((e: Event) => e.preventDefault()),
+  setPassword: vi.fn(), isLoading: false, fieldError: '', lockedFor: 0, signedOut: null as 'replaced' | 'removed' | null, handleSubmit: vi.fn((e: Event) => e.preventDefault()),
 }))
 const register = vi.hoisted(() => ({
   step: 1, form: { educationType: '' }, error: '', fieldErrors: {}, direction: 1, isGeneral: false, isIntl: false,
@@ -53,13 +53,23 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   state.version = 'v1'
   state.flags = {}
-  Object.assign(login, { userType: 'student', phone: '', password: '', isLoading: false, fieldError: '', lockedFor: 0 })
+  Object.assign(login, { userType: 'student', phone: '', password: '', isLoading: false, fieldError: '', lockedFor: 0, signedOut: null })
   Object.assign(register, { step: 1, isGeneral: false, error: '' })
   pending.status = null
   localStorage.clear()
   vi.clearAllMocks()
 })
 afterEach(cleanup)
+
+it.each(['v1', 'v2'] as const)('sign-in (%s) says that this device was signed out, and only then', (version) => {
+  state.version = version
+  const { unmount } = at(<Login />)
+  expect(screen.queryByRole('status')).toBeNull()
+  unmount()
+  login.signedOut = 'replaced'
+  at(<Login />)
+  expect(screen.getByRole('status')).toHaveTextContent('This device was signed out because the account was opened on a new device.')
+})
 
 describe('the switch for public screens', () => {
   it('keeps the current screen until a version settles, then holds the settled value through a reload', () => {
