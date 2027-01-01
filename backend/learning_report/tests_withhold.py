@@ -8,7 +8,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from learning_report import withhold as wh
+from learning_report import figures, withhold as wh
 from learning_report.withhold import HIDDEN, SMALL, Group, of_students
 from reporting_agent import learning_schema as panel
 
@@ -192,3 +192,100 @@ class ExamTests(SimpleTestCase):
                 if type(word) is int:
                     self.assertEqual(word, group(kinds).value)
                     self.assertFalse(group(kinds).small)
+
+
+class StateTests(SimpleTestCase):
+    """What a state says, through the functions that make it, with a limit of 4 in place of 10 to try every case."""
+
+    def setUp(self):
+        for name, value in (('MINIMUM', 4), ('TINY', 6)):
+            patch = mock.patch.object(wh, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def solved(self, behind):
+        """`behind`: what was sent -> the real groups. Those of 1 to 3 that only one number fits."""
+        return [(sent, i, reals[0]) for sent, reals in behind.items() for i, n in enumerate(reals[0])
+                if 0 < n < wh.MINIMUM and len({real[i] for real in reals}) < 2]
+
+    def test_the_students_of_a_month_in_all_its_divisions(self):
+        """By month of joining (one of a size that is sent, one too small for it), those who joined in the month itself, with
+        and without a recording: all are parts of `active_30d`."""
+        most = 13   # with more students than this the other answers are not tried, so there nothing is asked
+        for joined, older in ((5, True), (6, True), (9, True), (11, True), (6, False), (11, False)):
+            behind = defaultdict(list)
+            for few in range(1, 4) if older else (0,):
+                for one, two, new in product(range(joined + 1), range(few + 1), range(most + 5)):
+                    column = [figures._active_of(of_students(joined), one)]
+                    if older:
+                        column.append(figures._active_of(of_students(few), two))
+                    total = one + two + new
+                    everyone = set(range(total))
+                    for part in range(total + 1):
+                        block, floor = figures.activity(everyone, set(), set(), column)
+                        sides = figures._sides(part, total - part, floor)
+                        real = one, joined - one, two, new, part, total - part
+                        behind[(*column, block['active_30d'], *sides)].append(real)
+            found = [(sent, i, real) for sent, i, real in self.solved(behind) if real[4] + real[5] <= most]
+            self.assertEqual(found, [], joined)
+
+    def test_the_active_ones_who_paid(self):
+        """A part of two: of the active students, whose number may be withheld, and of those who paid."""
+        for joined in (5, 8):
+            behind = defaultdict(list)
+            for one, new, others in product(range(joined + 1), range(12), range(10)):
+                column = [figures._active_of(of_students(joined), one)]
+                for part in range(one + new + 1):
+                    paid = set(range(part)) | set(range(1000, 1000 + others))
+                    block, _floor = figures.activity(set(range(one + new)), paid, set(), column)
+                    behind[(*column, *(block[name] for name in ('active_30d', 'paid_30d', 'active_and_paid_30d')))].append(
+                        (one, joined - one, new, part, one + new - part, others))
+            found = [(sent, i, real) for sent, i, real in self.solved(behind) if real[2] <= 7 and real[5] <= 5]
+            self.assertEqual(found, [], joined)
+
+    def test_three_months_of_a_lecture(self):
+        """Opened and completed run on. A reader who has all three months finds no small number of who came between them."""
+        most, behind = 12, defaultdict(list)
+        ways = [way for way in product(range(most + 4), repeat=3) if list(way) == sorted(way)]
+        for opened, completed in product(ways, ways):
+            if any(c > o for o, c in zip(opened, completed)):
+                continue
+            sent = []
+            for o, c in zip(opened, completed):
+                row = figures._lecture(1, {'opened': o, 'completed': c, 'reached': o}, o)
+                row = figures._moved(row, row, sent)
+                sent.append(figures._running(row, row))
+            behind[tuple((r['opened'], r['completed']) for r in sent)].append(
+                (*(b - a for way in (opened, completed) for a, b in zip(way, way[1:])), opened[2]))
+        found = [(sent, i, real) for sent, i, real in self.solved(behind) if i < 4 and real[4] <= most]
+        self.assertEqual(found, [])
+
+    def test_the_months_of_a_lecture_beside_the_first_one(self):
+        """`reached` is a part of two numbers that run on: of the lecture's own, and of the first lecture's."""
+        for months, most, top in ((2, 9, 12), (3, 5, 7)):
+            behind = defaultdict(list)
+            with mock.patch.multiple(wh, MINIMUM=3, TINY=4):
+                ways = [way for way in product(range(top + 1), repeat=months) if list(way) == sorted(way)]
+                for opened, first in product(ways, ways):
+                    for reached in ways:
+                        if any(r > min(o, f) for r, o, f in zip(reached, opened, first)):
+                            continue
+                        sent, sent_first = [], []
+                        for o, f, r in zip(opened, first, reached):
+                            start = figures._lecture(1, {'opened': f, 'completed': 0, 'reached': f}, f)
+                            row = figures._lecture(2, {'opened': o, 'completed': 0, 'reached': r}, f)
+                            start = figures._moved(start, start, sent_first)
+                            row = figures._moved(row, start, sent)
+                            sent.append(figures._running(row, start))
+                            sent_first.append(figures._running(start, start))
+                        behind[tuple((a['opened'], a['reached'], b['opened']) for a, b in zip(sent, sent_first))].append(
+                            (*(b - a for way in (opened, first, reached) for a, b in zip(way, way[1:])), max(opened[-1], first[-1])))
+                found = [(sent, i, real) for sent, i, real in self.solved(behind) if i < len(real) - 1 and real[-1] <= most]
+            self.assertEqual(found[:6], [], (months, len(found)))
+
+    def test_a_running_number_moves_by_nothing_or_by_enough(self):
+        self.assertTrue(wh.still_open({'a': 20, 'b': HIDDEN}, [{'a': 20, 'b': 19}, {'a': SMALL}, {}]))
+        self.assertFalse(wh.still_open({'a': 23}, [{'a': 20}]))
+        self.assertFalse(wh.still_open({'a': 20}, [{'a': 23}]))
+        self.assertFalse(wh.still_open({'a': 30}, [{'a': 28}, {'a': HIDDEN}]))
+        self.assertTrue(wh.still_open({'a': 24}, [{'a': 20}]))

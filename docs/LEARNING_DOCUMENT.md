@@ -39,10 +39,11 @@ account that `seed_demo` made.
 | `counts.exams` | of each exam with attempts that day: attempts, retakes, passed, failed, the sum of the scores. An exam goes when a teacher has marked all of it |
 | `counts.questions` | of each question: marked answers, marks earned, marks possible |
 | `rest` | on a month's last day: the exams and questions whose days were too small to send, added up over those days |
-| `state.activity` | the last 30 days: active, with paid access, who paid, and both |
-| `state.courses` | of each lecture: opened, completed, and how many of those who opened it had opened the first one |
+| `state` | only with the last day of a month, over that calendar month; `null` on every other day |
+| `state.activity` | of the month: active, who paid, and both; with paid access at its end |
+| `state.courses` | of each lecture: opened and completed until the end of the month, and how many of those who opened it had opened the first one |
 | `state.cohorts` | of each month of joining (24 at most): joined, and active in each month since |
-| `state.speaking` | the active students with and without AI Speaking recordings, and the exam scores of those with; `null` where it is off |
+| `state.speaking` | the active students with and without AI Speaking recordings, by score and by number of recordings; `null` where it is off. Their exam scores are always `"hidden"` |
 
 ### What was sent is never changed
 
@@ -62,9 +63,23 @@ What it means:
 - A month's `rest` is counted when every day of the month that can still be sent has been counted, and never again. A day
   whose count fails therefore holds back the last day of its month, for 30 nights at most.
 - After a 409 (a restored database has counted the day another time) nothing more is sent of that day.
-- The state goes with the first revision, or never. It is counted on the night the day closes, so the state of a missed night is
-  `null`. There is none on the 30th of April, June, September and November: `active_30d` would be the total of that month's
-  numbers by month of joining and give away a withheld one.
+
+### One state a month
+
+**The rule:** a state is counted once for each calendar month, over that month, and sent with its last day. No two states
+share a day, and there is no second window beside the month. Two states that overlap would give the days between by
+their difference: 25 students and 30 a night later are the 5 whom that day's document withholds.
+
+- In the schema's names `active_30d` and `paid_30d` are therefore the **calendar month**, 28 to 31 days, and not the last 30 days.
+  A page has to say so.
+- `active_30d` is the total of the month's column in the months of joining. It is sent only when that whole column is, and when
+  those the column does not show are 0 or 10 and more; otherwise it is `"hidden"`, and the other parts of it say no more than
+  the column does.
+- A month of joining and its earlier columns are said again as they were sent, and never counted again. Only the new month is.
+- What runs on from month to month (opened, completed, reached, with paid access) is `"hidden"` while it, or what it leaves of
+  its whole, has changed by 1 to 9 since a month that showed it. At 20, 23 and 30 the page sees 20, hidden, 30.
+- The state goes with the first revision of its day, or never. It is counted on the night the month ends or, when that
+  fails, on one of the next 3; until then the last day waits. After that the month has none.
 
 After missed nights the counts of up to 31 days are sent.
 
@@ -89,15 +104,18 @@ Stricter than the panel asks, as its rule alone could be solved in rare cases:
 - a question is left out when it is not in every attempt of the exam that day (`truncated` then has `questions`);
 - a month's rest takes an exam and its questions over the same days, and leaves it out when it would tell its days (9 first
   attempts on each, or 1 attempt on each);
-- the exam attempts of the students without a recording are never given: with those of the others they are the attempts of the
-  30 days, and a page that has the days could take away what it sees.
+- the exam attempts and scores in `state.speaking` are never given: every attempt at an exam with a spoken question is by a
+  student with a recording, so the days of that exam taken from the number would leave a withheld day.
 
 ### What can still be worked out
 
-- **The state of one day against the next.** How many opened a lecture, joined, or are active is a running number: 41 and then 42 is
-  one student. The contract asks for the state of every night; only fewer states, or rounded numbers, would end it.
 - **Beside the daily report**, which gives exact totals of the day without a limit (`exam_attempts_day`, `registrations_day`): when
-  one exam of the day is `"<10"`, the total less the others is its attempts.
+  one exam of the day is `"<10"`, the total less the others is its attempts. Its `active_30d` is exact every night, and on the
+  30th of a month of 30 days it is that month's total, which this document may withhold.
+- **An hour beside the month.** The students of `counts.hours` are some of the month's active ones: 25 in one hour and 30 in the
+  month say that 5 were active in the month but not in that hour. Nothing else is said of them.
+- After a database is restored from a backup that is older than the last state, the next state is held against the one before
+  it, as the server no longer has the last one.
 - That an exam still waited for a mark when its day was first sent, and the night on which its last answer was marked.
 
 Every document is checked again in the agent with a copy of the panel's own rules before it is signed. One that breaks them
@@ -131,4 +149,5 @@ The log has codes, days and revisions only, never the document, the key or the t
 | `learning_set_up code=…` | 400, 411, 415, `wrong_server`, `wrong_client`, `bad_signature`, `bad_envelope`, `bad_encoding` | the next night; fix the set-up |
 | `learning_not_delivered why=backend_unreadable` | the backend did not answer; its log has `learning_count_failed` with the error's class | as for a busy panel; the other days go first |
 
-In the backend's log `learning_state_failed` means that the state could not be counted: the counts go without it.
+In the backend's log `learning_state_failed` means that the state of a month could not be counted: its last day waits, 3 nights
+at most.

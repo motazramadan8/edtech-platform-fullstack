@@ -9,8 +9,10 @@ revision only adds exams whose last answers a teacher has marked since. Counting
 would give away what one student changed. So every revision of a day is a part of one and the same document, and what holds
 for one document (withhold.py) holds for all of them together.
 
-A missed night is made good by the next one, for 30 nights. Only the state of a missed day is gone: it is true for its own
-night alone.
+The state is counted once for each calendar month, over that month, and goes with its last day. What runs on from one month to the
+next is withheld while it has changed by fewer than 10 (figures.month_state).
+
+A missed night is made good by the next one, for 30 nights; the state of a month for 3.
 """
 import json
 import logging
@@ -33,6 +35,7 @@ TZ_NAME = 'Africa/Cairo'
 AGAIN_DAYS = 30              # a closed day is gone through on each of the 30 nights after its own
 FIRST_DAY = date(2024, 1, 1)   # the panel takes no day before it
 STATEMENT_TIMEOUT_MS = 20_000
+STATE_NIGHTS = 4             # a month's state is counted on its own night, or on the 3 after it
 FINAL = frozenset({'conflict', 'day_too_old', 'too_many_revisions'})   # nothing more is sent of this day
 
 
@@ -85,21 +88,27 @@ def _row(day, closed):
     return row
 
 
-def _count_state(row):
-    """Counts the state of the day that has just closed and keeps it. A count that fails is tried again with the day's own
-    document, and then the day goes without: the counts of the days do not wait for it."""
+def _count_state(row, closed):
+    """Counts the state of a month, with its last day, and keeps it. True when the day may go: with its state, or without one
+    as it has none. A count that fails, or a server that was away, is made good for STATE_NIGHTS nights; until then the day
+    waits, as its state goes with the first revision or never."""
     from courses.question_types import speaking_enabled
-    if row.state is not None or row.content is not None or not figures.has_state(row.day):   # with the first revision or never
-        return
+    if row.state is not None or row.content is not None or not figures.has_state(row.day):
+        return True
+    if (closed - row.day).days >= STATE_NIGHTS:
+        return True
+    earlier = LearningDay.objects.filter(day__lt=row.day, state__isnull=False).order_by('day').values_list('day', 'state')
     try:
         speaking = speaking_enabled()
         with _snapshot():
-            state, truncated = figures.day_state(row.day, speaking)
+            state, truncated = figures.month_state(row.day, speaking, [(day, held['state']) for day, held in earlier])
     except Exception as exc:  # noqa: BLE001 - the text of a database error may hold a value: only its class is logged
         logger.error('event=learning_state_failed day=%s error=%s', row.day, type(exc).__name__)
-        return
+        return False
     LearningDay.objects.filter(pk=row.pk, state__isnull=True, content__isnull=True).update(
         state={'state': state, 'truncated': sorted(truncated)})
+    row.refresh_from_db()
+    return True
 
 
 def _days(closed):
@@ -111,12 +120,12 @@ def _days(closed):
 
 
 def start():
-    """The days to go through tonight, oldest first (the last day of a month needs the ones before it). The state of the day
-    that has just closed is counted and kept here, before anything is sent: no other night can count it."""
+    """The days to go through tonight, oldest first (the last day of a month needs the ones before it). The state of a
+    month that has just ended is counted and kept here, before anything is sent: as near to its end as can be."""
     closed = today() - timedelta(days=1)
     days = _days(closed)
     if days:
-        _count_state(_row(closed, closed))
+        _count_state(_row(closed, closed), closed)
     return days
 
 
@@ -169,8 +178,8 @@ def prepare(day):
     row = _row(day, closed)
     if row.refused_code in FINAL:
         return None
-    if day == closed:
-        _count_state(row)
+    if not _count_state(row, closed):
+        return None
     if not row.done:
         before = _before(day, closed) if _last_of_month(day) else None
         if before is None and _last_of_month(day):
@@ -189,7 +198,7 @@ def prepare(day):
 
 
 def _document(row):
-    content, state = row.content, row.state or {'state': None, 'truncated': []}
+    content, state = row.content, (None if row.state_kept else row.state) or {'state': None, 'truncated': []}
     truncated = {*content['cut'], *state['truncated'], *(('exams', 'questions') if content['waiting'] else ())} - {'rest'}
     return {'schema': SCHEMA, 'client': settings.CLIENT['SLUG'], 'day': row.day.isoformat(), 'revision': row.revision,
             'generated_at': timezone.now().astimezone(dt_timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'tz': TZ_NAME,
@@ -207,11 +216,11 @@ def settle(day, revision, outcome, *, code=''):
         if row is None:
             raise BadRequest
         if outcome == 'kept':
-            row.kept, row.kept_at, row.refused_code, row.state = True, timezone.now(), '', None
+            row.kept, row.kept_at, row.refused_code, row.state_kept = True, timezone.now(), '', True
         elif outcome == 'state_twice':
-            row.state = None
+            row.state_kept = True
         elif outcome == 'conflict':
-            row.refused_code, row.state = 'conflict', None
+            row.refused_code, row.state_kept = 'conflict', True
         elif outcome == 'refused':
             row.refused_code = code
         else:

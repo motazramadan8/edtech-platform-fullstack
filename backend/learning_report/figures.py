@@ -1,6 +1,7 @@
 """The figures of the daily learning document (docs/LEARNING_DOCUMENT.md): one closed Cairo day, read only.
 
-Two kinds: the counts of the day (`day_counts`) and the state at the end of the day (`day_state`, counted once, on its own night). Every number goes
+Two kinds: the counts of the day (`day_counts`) and the state at the end of a month (`month_state`,
+counted once, with the month's last day). Every number goes
 through withhold.py before it is put in the answer. A "student" is the one of the daily report
 (observability/stats.py `_students`): never staff, never an account made by `seed_demo`.
 
@@ -25,7 +26,6 @@ from observability.stats import _share, _students, recordings
 from tracking.models import BehaviorEvent, BehaviorSession
 
 TZ = ZoneInfo('Africa/Cairo')   # fixed, as in the sales totals: never the server's TIME_ZONE setting
-WINDOW_DAYS = 30                # of the state: the day and the 29 before it
 MAX_COURSES, MAX_LECTURES, MAX_EXAMS, MAX_QUESTIONS, MAX_COHORTS = 50, 100, 200, 500, 24
 CHUNK = 200
 MONTHS = 12
@@ -283,15 +283,18 @@ def day_counts(day, tracker, last=False):
     return {'hours': hours(day) if tracker else None, 'devices': devices(day) if tracker else None}, day_exams(day, last)
 
 
-# ── the state at the end of the day ──────────────────────────────────────────
+# ── the state at the end of the month ──────────────────────────────────────────
 def _users(rows):
     return set(rows.order_by().values_list('user_id', flat=True).distinct())
 
 
 def active(start, end):
-    """Opened the platform or a lecture, or handed in an exam: as `active_30d` of the daily report."""
+    """Opened the platform or a lecture, or handed in an exam: as `active_30d` of the daily report. A day of study is that
+    too, and counts for the months of joining, so it counts here."""
     student = _students('user__')
-    return (_users(BehaviorSession.objects.filter(student, started_at__gte=start, started_at__lt=end))
+    days = {'date__gte': start.astimezone(TZ).date(), 'date__lt': end.astimezone(TZ).date()}
+    return (_users(StudyDay.objects.filter(student, seconds__gt=0, **days))
+            | _users(BehaviorSession.objects.filter(student, started_at__gte=start, started_at__lt=end))
             | _users(AssessmentAttempt.objects.filter(student, submitted_at__gte=start, submitted_at__lt=end))
             | _users(LectureOpening.objects.filter(student, opened_at__gte=start, opened_at__lt=end))
             | _users(LectureProgress.objects.filter(student).filter(   # openings from before each one was kept
@@ -313,13 +316,28 @@ def paying(start, end):
     return _users(paid.filter(paid_at__gte=start)), _users(running)
 
 
-def activity(active_users, paid, access):
-    def both(one, other):
-        part = of_students(len(one & other))
-        return wh.beside(part, *((of_students(len(s)), of_students(len(s) - part.value)) for s in (one, other)))
-    return {'active_30d': wh.alone(of_students(len(active_users))), 'with_paid_access': wh.alone(of_students(len(access))),
-            'active_with_paid_access': both(active_users, access), 'paid_30d': wh.alone(of_students(len(paid))),
-            'active_and_paid_30d': both(active_users, paid)}
+def activity(active_users, paid, access, column, earlier=()):
+    """(the block, `floor`). `column`: the students active in the month by month of joining, as sent; `active_30d` is their
+    total, so it is sent only beside all of them. Where it is withheld, a part of it may say no more about it than the column
+    does: `floor` is the sum that the column shows, and None where the total is sent. `earlier`: the `activity` of the earlier
+    states (the students with access run on)."""
+    total = of_students(len(active_users))
+    floor = None if total.small or wh.total_open(total.value, column) else sum(n for n in column if type(n) is int)
+
+    def both(other):
+        part = of_students(len(active_users & other))
+        wholes = [(of_students(len(other)), of_students(len(other) - part.value))]
+        if floor is None:
+            wholes.append((total, of_students(total.value - part.value)))
+        return _under(wh.beside(part, *wholes), floor)
+    running = {'with_paid_access': wh.alone(of_students(len(access)))}
+    return {'active_30d': wh.alone(total) if floor is None else HIDDEN, 'active_with_paid_access': both(access),
+            'paid_30d': wh.alone(of_students(len(paid))), 'active_and_paid_30d': both(paid),
+            **(running if wh.still_open(running, earlier) else {'with_paid_access': HIDDEN})}, floor
+
+
+def _under(part, floor):
+    return HIDDEN if floor is not None and type(part) is int and part > floor else part
 
 
 def _lecture_order(nodes, seen):
@@ -330,13 +348,19 @@ def _lecture_order(nodes, seen):
     return seen
 
 
-def courses(end):
-    """(rows, the names of the lists that are not whole): the courses most students opened something of, by today's order."""
+def courses(end, earlier=()):
+    """(rows, the names of the lists that are not whole): the courses most students opened something of, by today's order.
+    `earlier`: the `courses` of the earlier states. These numbers run on: see `_moved`."""
     from courses import tree
     opened = LectureProgress.objects.filter(_students('user__'), first_opened_at__lt=end).order_by()
     biggest = list(opened.filter(course__is_active=True).values_list('course_id').annotate(n=Count('user', distinct=True))
                    .order_by('-n', 'course_id').values_list('course_id', flat=True)[:MAX_COURSES + 1])
     truncated = {'courses'} if len(biggest) > MAX_COURSES else set()
+    sent = defaultdict(list)   # (course, lecture) -> its numbers in each earlier state
+    for state in earlier:
+        for row in state:
+            for lecture in row['lectures']:
+                sent[row['id'], lecture['id']].append(_running(lecture, row['lectures'][0]))
     rows = []
     for course in sorted(biggest[:MAX_COURSES]):
         order = _lecture_order(tree.load_tree(course=course, include_assessments=False), [])
@@ -352,9 +376,38 @@ def courses(end):
                            reached=Count('id', filter=started))}
         nobody = {'opened': 0, 'completed': 0, 'reached': 0}
         first = found.get(order[0], nobody)['opened']
-        rows.append({'id': course, 'title': None,
-                     'lectures': [_lecture(pk, found.get(pk, nobody), first) for pk in order]})
+        made = [_lecture(pk, found.get(pk, nobody), first) for pk in order]
+        start = _moved(made[0], made[0], sent[course, order[0]])
+        rows.append({'id': course, 'title': None, 'lectures': [
+            start, *(_moved(row, start, sent[course, row['id']]) for row in made[1:])]})
     return rows, truncated
+
+
+def _moved(row, first, earlier):   # `first`: the course's first lecture, as it is sent
+    """A lecture's numbers as they can be sent after those of `earlier` months: what has changed by 1 to 9 since one of them is
+    withheld. That is a part when it is the part or what the part leaves, as `beside` would do, and all when it is the whole.
+    A withheld part always says `HIDDEN`: with `SMALL` for some of them, the others would say "not few" and a later month tell
+    the number."""
+    now = _running(row, first)
+
+    def still(*names):
+        return wh.still_open({name: now[name] for name in names}, earlier)
+    if not still('opened'):
+        return {'id': row['id'], **dict.fromkeys(('opened', 'completed', 'reached'), HIDDEN)}
+    given = type(row['reached']) is int and first['opened'] not in (HIDDEN,)   # never a word about a withheld first lecture
+    reached = row['reached'] if given and still('reached', 'skipped', 'not_reached') else HIDDEN
+    if row['opened'] in (SMALL,):
+        return {**row, 'reached': reached}
+    return {**row, 'completed': row['completed'] if type(row['completed']) is int and still('completed', 'begun') else HIDDEN,
+            'reached': reached}
+
+
+def _running(row, first):
+    """What a reader has of a lecture: its numbers, and what is between them."""
+    def less(whole, part):
+        return whole - part if type(whole) is int and type(part) is int else None
+    return {**{name: row[name] for name in ('opened', 'completed', 'reached')}, 'begun': less(row['opened'], row['completed']),
+            'skipped': less(row['opened'], row['reached']), 'not_reached': less(first['opened'], row['reached'])}
 
 
 def _lecture(pk, row, first):
@@ -369,8 +422,10 @@ def _number(month):
     return month.year * MONTHS + month.month - 1
 
 
-def cohorts(day):
-    """By Cairo month of joining, the newest 24: the students, and how many were active in each calendar month since."""
+def cohorts(day, active_users, earlier=None):
+    """By Cairo month of joining, the newest 24: the students, and how many were active in each calendar month since.
+    `active_users`: those of the month of `day`. `earlier`: (the month, the `cohorts`) of the newest earlier state: what it said
+    is said again and not counted again, so only the months after it are new."""
     _start, end = bounds(day)
     now = _number(day)
     oldest = now - MAX_COHORTS + 1
@@ -392,59 +447,70 @@ def cohorts(day):
         add(model.objects.all(), moment, **{f'{moment}__gte': since, f'{moment}__lt': end})
     add(StudyDay.objects.filter(seconds__gt=0), 'date', date__gte=since.astimezone(TZ).date(), date__lte=day)
 
+    for user in joined:   # the month that ends: the very students of `active_30d`
+        (months[user].add if user in active_users else months[user].discard)(now)
+
     size, seen = Counter(joined.values()), defaultdict(Counter)
     for user, active_in in months.items():
         seen[joined[user]].update(active_in)
+    known, held = earlier or (oldest - 1, [])
+    held = {row['month']: row for row in held}
     rows = []
-    for month in sorted(size):
-        whole = of_students(size[month])
-        rows.append({'month': f'{month // MONTHS:04d}-{month % MONTHS + 1:02d}', 'joined': wh.alone(whole), 'active': [
-            wh.beside(of_students(seen[month][later]), (whole, of_students(whole.value - seen[month][later])))
-            for later in range(month + 1, now + 1)]})
+    for month in range(oldest, now + 1):
+        name = f'{month // MONTHS:04d}-{month % MONTHS + 1:02d}'
+        row = held.get(name)
+        if row is None:
+            if month <= known or not size[month]:   # an earlier state said that nobody joined then
+                continue
+            row = {'month': name, 'joined': wh.alone(of_students(size[month])), 'active': []}
+        whole = of_students(row['joined'] if type(row['joined']) is int else max(1, min(size[month], wh.MINIMUM - 1)))
+        new = range(month + 1 + len(row['active']), now + 1)
+        rows.append({**row, 'active': row['active'] + [_active_of(whole, seen[month][later]) for later in new]})
     return rows
+
+
+def _active_of(whole, number):
+    """`whole` may have been counted earlier: an account that changed since can make the part the bigger one."""
+    if number > whole.value:
+        return HIDDEN if not whole.small else SMALL
+    return wh.beside(of_students(number), (whole, of_students(whole.value - number)))
 
 
 SCORE_BANDS = ((20, '0_20'), (40, '21_40'), (60, '41_60'), (80, '61_80'), (100, '81_100'))
 RECORDING_BANDS = ((1, '1'), (5, '2_5'), (20, '6_20'), (10 ** 9, 'over_20'))
 
-GROUP = ('students', 'exam_attempts', 'score_sum')
+
+def _sides(recorded, others, floor):
+    """The students with and without a recording. Where their total is withheld (`floor`: see `activity`) nothing here depends
+    on it: the first is sent for its own size and the second never."""
+    sizes = [of_students(recorded), of_students(others)]
+    if floor is not None:
+        return [HIDDEN if sizes[0].small else _under(recorded, floor), HIDDEN]
+    return wh.split(sizes) if recorded + others >= wh.MINIMUM else [wh.alone(size) for size in sizes]
 
 
-def speaking(start, end, active_users):
-    """AI Speaking of the last 30 days: the students with a recording, beside the active ones without."""
+def speaking(start, end, active_users, floor=None):
+    """AI Speaking of the month: the students with a recording, beside the active ones without: together they are
+    `active_30d`. `floor`: see `activity`.
+
+    Their exam attempts are never given. They are made of the attempts of the days: every attempt at an exam with a spoken
+    question is by a student with a recording, so what the days do not show of them would be a withheld day."""
     from speaking.models import STATUS_READY, SpeakingConfig
     weights = {c.question_id: c.criteria_points for c in SpeakingConfig.objects.all()}
     taken, scores = Counter(), defaultdict(list)
     for user, question, status, got in recordings().filter(created_at__gte=start, created_at__lt=end).values_list(
             'user_id', 'question_id', 'status', 'result__scores'):
+        if user not in active_users:   # the two sides are `active_30d`, no one else
+            continue
         taken[user] += 1
         share = _share(got, weights.get(question)) if status == STATUS_READY else None
         if share is not None:
             scores[user].append(share)
-    graded = defaultdict(list)
-    for user, *result in AssessmentAttempt.objects.filter(
-            _students('user__'), submitted_at__gte=start, submitted_at__lt=end).order_by().values_list(
-            'user_id', 'review_status', 'score_pct', 'final_pct'):
-        pct = grade(*result)
-        if pct is not None:
-            graded[user].append(pct)
-    taken = Counter({user: n for user, n in taken.items() if user in active_users})   # the two are `active_30d`, no one else
-    sides = set(taken), active_users - set(taken)
-    sizes = [of_students(len(side)) for side in sides]
-    words = wh.split(sizes) if len(active_users) >= wh.MINIMUM else [wh.alone(size) for size in sizes]
+    words = _sides(len(taken), len(active_users) - len(taken), floor)
 
-    # The attempts of both are those of the 30 days, and a page that has the days could take the ones it sees from them: what
-    # is left would be a withheld day. So the second number is never given, nor the first when it would be all of them.
-    made = [[user for user in side for _pct in graded.get(user, ())] for side in sides]
-    points = [(user, pct) for user in sides[0] for pct in graded.get(user, ())]
-    ends = len({u for u, pct in points if pct > 0}), len({u for u, pct in points if pct < wh.FULL})
-    enough = all(len(set(side)) >= wh.MINIMUM for side in made) and not any(of_students(n).small for n in ends)
-    result = {'with_recording': dict.fromkeys(GROUP, words[0]), 'without_recording': dict.fromkeys(GROUP, words[1])}
-    if type(words[0]) is int:
-        result['with_recording'] |= (
-            {'exam_attempts': len(points), 'score_sum': sum(pct for _user, pct in points)} if enough else {'exam_attempts': HIDDEN, 'score_sum': HIDDEN})
-    if words[1] not in (SMALL,):
-        result['without_recording'] |= {'exam_attempts': HIDDEN, 'score_sum': HIDDEN}
+    def block(word):
+        rest = word if word in (0, SMALL) else HIDDEN
+        return {'students': word, 'exam_attempts': rest, 'score_sum': rest}
 
     def bands(names, found):
         """`found`: a band's name for each student with a recording."""
@@ -458,7 +524,7 @@ def speaking(start, end, active_users):
             return 'not_scored'
         average = (Decimal(str(sum(scores[user]) / len(scores[user]))) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)
         return _band(SCORE_BANDS, average)
-    return {**result,
+    return {'with_recording': block(words[0]), 'without_recording': block(words[1]),
             'by_score': bands([name for _top, name in SCORE_BANDS] + ['not_scored'], [score_band(user) for user in taken]),
             'by_recordings': bands([name for _top, name in RECORDING_BANDS],
                                    [_band(RECORDING_BANDS, n) for n in taken.values()])}
@@ -469,16 +535,21 @@ def _band(bands, value):
 
 
 def has_state(day):
-    """Not the 30th of a month of 30 days: `active_30d` would be the students of that month, and so the total of the month's
-    numbers by month of joining, which would give away a withheld one among them. The day before and the day after have one."""
-    return (day - timedelta(days=WINDOW_DAYS - 1)).day != 1 or (day + timedelta(days=1)).day != 1
+    """A state is counted over one calendar month and sent with its last day: one time for each month, so that no two of them
+    share a day. Two that did would give away the days between by their difference."""
+    return (day + timedelta(days=1)).day == 1
 
 
-def day_state(day, speaking_on):
-    """(the `state` block, the names of the lists that are not whole)"""
+def month_state(day, speaking_on, earlier=()):
+    """(the `state` block of the month that ends with `day`, the names of the lists that are not whole). `earlier`: [(last day,
+    state)] of the months before it that have one, oldest first. In the schema's names `30d` is that month."""
     end = bounds(day)[1]
-    start = bounds(day - timedelta(days=WINDOW_DAYS - 1))[0]
+    start = bounds(day.replace(day=1))[0]
     active_users = active(start, end)
-    rows, truncated = courses(end)
-    return {'activity': activity(active_users, *paying(start, end)), 'courses': rows, 'cohorts': cohorts(day),
-            'speaking': speaking(start, end, active_users) if speaking_on else None}, truncated
+    states = [state for _day, state in earlier]
+    rows, truncated = courses(end, [state['courses'] for state in states])
+    joined = cohorts(day, active_users, (_number(earlier[-1][0]), states[-1]['cohorts']) if earlier else None)
+    numbers, floor = activity(active_users, *paying(start, end), [row['active'][-1] for row in joined if row['active']],
+                                [state['activity'] for state in states])
+    return {'activity': numbers, 'courses': rows, 'cohorts': joined,
+            'speaking': speaking(start, end, active_users, floor) if speaking_on else None}, truncated

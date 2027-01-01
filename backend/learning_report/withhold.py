@@ -126,3 +126,16 @@ def marks_open(out, sides):
     each of its questions, the students who earned something and those who lost something, in any order. When each is 0 or 10
     and more, nobody waits for a mark and nothing of `out` is withheld, no number here is about a few."""
     return out.ungraded == 0 and all(type(n) is int for n in out) and not any(0 < n < MINIMUM for n in sides)
+
+
+def total_open(total, parts):
+    """Whether the whole of a column may be sent: only beside all of its parts. `parts`: as sent. What the parts leave (people
+    that the column does not show) is a group of its own."""
+    return all(type(part) is int for part in parts) and not 0 < total - sum(parts) < MINIMUM
+
+
+def still_open(now, earlier):
+    """Whether numbers that run on from month to month may be sent again: what came or went since each earlier time is 0 or
+    10 and more. `now`, `earlier`: {name: number as sent}; where either is withheld there is nothing to take away."""
+    return not any(0 < abs(now[name] - then[name]) < MINIMUM for then in earlier for name in now
+                   if type(now[name]) is int and type(then.get(name)) is int)

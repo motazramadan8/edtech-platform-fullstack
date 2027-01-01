@@ -16,8 +16,9 @@ class LearningDay(models.Model):
     revision = models.PositiveIntegerField(default=0)   # of `content`; 0: not counted yet
     kept = models.BooleanField(default=False)           # the panel has that revision
     kept_at = models.DateTimeField(null=True, blank=True)
-    # {'state': ..., 'truncated': [...]}, counted once, on the day's own night, and kept until the panel has it
+    # Of a month's last day: {'state': ..., 'truncated': [...]}, counted once. It stays: the next months are held against it.
     state = models.JSONField(null=True, blank=True)
+    state_kept = models.BooleanField(default=False)     # the panel has it: later revisions go without
     refused_code = models.CharField(max_length=40, blank=True, default='')   # that revision was refused: not sent again
     counted_at = models.DateTimeField(null=True, blank=True)
 

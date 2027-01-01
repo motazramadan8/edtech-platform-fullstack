@@ -247,8 +247,8 @@ READS_SUB_SWITCH: dict[str, str] = {
 OPS_READS: dict[str, tuple[tuple[str, ...], str]] = {
     'observability.stats.business_stats': (('exams', 'online_sales', 'student_tracking'), 'ops metrics for the operator only'),
     'learning_report.figures.day_counts': (('exams', 'student_tracking'), 'the operator\'s daily learning document, counts only'),
-    'learning_report.figures.day_state': (('ai_speaking', 'exams', 'online_sales', 'student_tracking'),
-                                          'the operator\'s daily learning document, counts only'),
+    'learning_report.figures.month_state': (('ai_speaking', 'exams', 'online_sales', 'student_tracking'),
+                                            'the operator\'s daily learning document, counts only'),
     'students.management.commands.backfill_approval': (('online_sales',), 'one-off data backfill'),
 }
 

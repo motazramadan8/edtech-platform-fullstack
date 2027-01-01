@@ -115,8 +115,8 @@ class DayFigures(TestCase):
         self.assertEqual(found.exams[0].row['attempts'], 28)
         self.assertEqual(counts['devices']['phone'], 28)
         self.assertEqual(counts['hours'][12], 28)
-        self.assertEqual(figures.day_state(DAY, False)[0]['activity']['active_30d'], 28)
-        self.assertEqual(figures.cohorts(DAY)[0]['joined'], 28)
+        self.assertEqual(figures.month_state(DAY, False)[0]['activity']['active_30d'], 28)
+        self.assertEqual(figures.cohorts(DAY, set())[0]['joined'], 28)
 
     def test_an_exam_without_a_pass_mark(self):
         self.exam.pass_mark_pct = None
@@ -261,7 +261,7 @@ class StateFigures(TestCase):
     def setUp(self):
         self.users = students(40)
         self.end = figures.bounds(DAY)[1]
-        self.start = figures.bounds(DAY - timedelta(days=29))[0]
+        self.start = figures.bounds(DAY.replace(day=1))[0]
 
     def buy(self, user, course, total=100, when=at(DAY)):
         order = Order.objects.create(user=user, status='PAID', payment_method='INSTAPAY', total_amount=total, paid_at=when)
@@ -272,13 +272,13 @@ class StateFigures(TestCase):
     def test_activity(self):
         course = Factory.course(price='100')
         for user in self.users[:30]:
-            session(user, at(DAY - timedelta(days=29), 0))
-        session(self.users[35], at(DAY - timedelta(days=30), 23))   # a day too early
+            session(user, at(DAY.replace(day=1), 0))
+        session(self.users[35], at(date(2026, 10, 31), 23))   # a day too early
         for user in self.users[10:35]:
             self.buy(user, course)
         self.buy(self.users[36], course, total=0)
         self.buy(self.users[37], course, when=at(DAY - timedelta(days=60)))
-        state, _ = figures.day_state(DAY, False)
+        state, _ = figures.month_state(DAY, False)
         self.assertEqual(state['activity'], {'active_30d': 30, 'with_paid_access': 26, 'active_with_paid_access': HIDDEN,
                                              'paid_30d': 25, 'active_and_paid_30d': HIDDEN})   # 5 paid without being active
 
@@ -311,7 +311,7 @@ class StateFigures(TestCase):
         rows, truncated = figures.courses(self.end)
         self.assertEqual(rows, [{'id': course.pk, 'title': None, 'lectures': [
             {'id': one.pk, 'opened': 40, 'completed': 20, 'reached': 40}, {'id': two.pk, 'opened': 25, 'completed': 0, 'reached': 25},
-            {'id': three.pk, 'opened': SMALL, 'completed': SMALL, 'reached': SMALL},
+            {'id': three.pk, 'opened': SMALL, 'completed': SMALL, 'reached': HIDDEN},
             {'id': nobody.pk, 'opened': 0, 'completed': 0, 'reached': 0}]}])
         self.assertEqual(truncated, set())
         with mock.patch.object(figures, 'MAX_LECTURES', 2):
@@ -328,7 +328,7 @@ class StateFigures(TestCase):
         for user in old:
             StudyDay.objects.create(user=user, date=DAY, seconds=60)
         StudyDay.objects.create(user=self.users[0], date=DAY, seconds=0)
-        self.assertEqual(figures.cohorts(DAY), [
+        self.assertEqual(figures.cohorts(DAY, figures.active(self.start, self.end)), [
             {'month': '2026-08', 'joined': 12, 'active': [HIDDEN, 0, 12]}, {'month': '2026-09', 'joined': 40, 'active': [0, 0]},
             {'month': '2026-11', 'joined': SMALL, 'active': []}])
 
@@ -350,25 +350,105 @@ class StateFigures(TestCase):
             if n < 12:
                 self.recording(user, 2, 0.95)
         self.recording(self.users[30], 1, 1, status='failed', result={}, error='audio_rejected_short')
-        got = figures.speaking(self.start, self.end, set(u.pk for u in self.users))
+        everybody = {u.pk for u in self.users}
+        got = figures.speaking(self.start, self.end, everybody)
         self.assertEqual(got, {
-            'with_recording': {'students': 25, 'exam_attempts': 24, 'score_sum': 24 * 5000},
+            'with_recording': {'students': 25, 'exam_attempts': HIDDEN, 'score_sum': HIDDEN},
             'without_recording': {'students': 15, 'exam_attempts': HIDDEN, 'score_sum': HIDDEN},
             'by_score': {'0_20': 10, '21_40': 0, '41_60': 0, '61_80': 0, '81_100': 15, 'not_scored': 0},
             'by_recordings': {'1': 13, '2_5': 12, '6_20': 0, 'over_20': 0}})
         # a recording without any activity is in neither: the two sides are `active_30d`
-        fewer = figures.speaking(self.start, self.end, set(u.pk for u in self.users[2:]))
+        fewer = figures.speaking(self.start, self.end, everybody - {u.pk for u in self.users[:2]})
         self.assertEqual((fewer['with_recording']['students'], fewer['without_recording']['students']), (23, 15))
-        # nobody else did an exam: the number would be that of all days together, and give away a withheld one
-        AssessmentAttempt.objects.filter(user__in=self.users[25:]).delete()
-        got = figures.speaking(self.start, self.end, set(u.pk for u in self.users))
-        self.assertEqual(got['with_recording'], {'students': 25, 'exam_attempts': HIDDEN, 'score_sum': HIDDEN})
+        # where the total is withheld, the two do not give it
+        for floor, want in ((25, 25), (24, HIDDEN)):   # nor that there are more than the months of joining show
+            got = figures.speaking(self.start, self.end, everybody, floor)
+            self.assertEqual((got['with_recording']['students'], got['without_recording']['students']), (want, HIDDEN))
         # few with one: nothing of them is said, and the others are hidden
         from speaking.models import SpeakingAttempt
         SpeakingAttempt.objects.filter(user__in=self.users[4:]).delete()
-        got = figures.speaking(self.start, self.end, set(u.pk for u in self.users))
+        got = figures.speaking(self.start, self.end, everybody)
         self.assertEqual(set(got['with_recording'].values()) | set(got['by_score'].values()), {SMALL})
         self.assertEqual(got['without_recording']['students'], HIDDEN)
+
+    def month_end(self, day, speaking=True):
+        """The state that is sent with the last day of a month."""
+        with night(day), mock.patch('courses.question_types.speaking_enabled', return_value=speaking):
+            services.start()
+            for d in services.start():
+                document = services.prepare(d)
+                if document is not None:
+                    checked(document)
+                    self.assertEqual(document['state'] is not None, d == day)
+                    services.settle(d, document['revision'], 'kept')
+        return document['state']
+
+    def test_no_two_states_give_a_day_by_their_difference(self):
+        """QA's case: 25 students with a recording and 15 without did an exam on the 16th, 5 of the 25 again on the 17th. The
+        states of two nights gave 25 and 123,000, then 30 and 154,500."""
+        self.exam, self.question = Factory.assessment(), Factory.question('SHORT_ANSWER')
+        for user in self.users[:25]:
+            self.recording(user, 1, 1)
+        for user in self.users:
+            attempt(user, self.exam, at(date(2026, 11, 16)), pct=49.2)
+        for user in self.users[:5]:
+            attempt(user, self.exam, at(DAY), pct=63.0)
+        with mock.patch('courses.question_types.speaking_enabled', return_value=True):
+            for day in (date(2026, 11, 16), DAY):
+                with night(day):
+                    services.start()
+                    self.assertIsNone(checked(services.prepare(day))['state'])
+        state = self.month_end(date(2026, 11, 30))
+        self.assertEqual(state['speaking']['with_recording'], {'students': 25, 'exam_attempts': HIDDEN, 'score_sum': HIDDEN})
+
+    def test_the_active_students_are_those_of_the_month(self):
+        """QA's case: 12 of 23 active on the 29th, one of the others only on 31 October: 13 in 30 days beside 12 of the month."""
+        User.objects.filter(pk__in=[u.pk for u in self.users[23:]]).update(is_staff=True)
+        for user in self.users[:12]:
+            session(user, at(date(2026, 11, 29)))
+        session(self.users[12], at(date(2026, 10, 31)))
+        with night(date(2026, 11, 29)):
+            services.start()
+            self.assertIsNone(services.prepare(date(2026, 11, 29))['state'])
+        state = self.month_end(date(2026, 11, 30))
+        self.assertEqual((state['activity']['active_30d'], state['cohorts'][0]['active']), (12, [SMALL, 12]))
+
+    def test_the_total_is_not_sent_beside_a_withheld_month_of_joining(self):
+        few = students(12, joined=at(date(2026, 10, 2)))
+        for user in [*self.users[:20], *few[:3]]:
+            session(user, at(date(2026, 11, 5)))
+        state = self.month_end(date(2026, 11, 30))
+        self.assertEqual([row['active'][-1] for row in state['cohorts']], [20, HIDDEN])
+        self.assertEqual(state['activity']['active_30d'], HIDDEN)
+        self.assertEqual(state['speaking']['without_recording']['students'], HIDDEN)
+
+    def test_a_month_says_again_what_the_one_before_said(self):
+        """Accounts and old activity change; the months that were sent stay, and only the new one is counted."""
+        for user in self.users[:20]:
+            session(user, at(date(2026, 10, 5)))
+            session(user, at(date(2026, 11, 5)))
+        first = self.month_end(date(2026, 11, 30))
+        self.users[0].delete()
+        User.objects.filter(pk=self.users[1].pk).update(is_staff=True)
+        students(3, joined=at(date(2026, 10, 7)))   # made students only now
+        for user in self.users[2:25]:
+            session(user, at(date(2026, 12, 5)))
+        second = self.month_end(date(2026, 12, 31))
+        self.assertEqual(second['cohorts'], [{**first['cohorts'][0], 'active': [*first['cohorts'][0]['active'], 23]}])
+
+    def test_a_running_number_is_withheld_until_ten_have_come(self):
+        course, lecture, free = Factory.course(price='100'), Factory.lecture(), Factory.lecture()
+        for n, item in enumerate((lecture, free)):
+            ContentPlacement.objects.create(course=course, lecture=item, order=n)
+        sent = []
+        for end, some in ((date(2026, 10, 31), self.users[:20]), (date(2026, 11, 30), self.users[20:23]),
+                          (date(2026, 12, 31), self.users[23:30])):
+            for user in some:
+                progress(user, course, lecture, at(end))
+                self.buy(user, course, when=at(end))
+            state = self.month_end(end, speaking=False)
+            sent.append((state['courses'][0]['lectures'][0]['opened'], state['activity']['with_paid_access']))
+        self.assertEqual(sent, [(20, 20), (HIDDEN, HIDDEN), (30, 30)])
 
 
 class RandomSites(TestCase):
@@ -434,6 +514,59 @@ class RandomSites(TestCase):
                 LearningDay.objects.all().delete()
                 User.objects.filter(pk__in=[u.pk for u in users]).update(is_staff=True)   # the next site starts empty
 
+    def test_the_states_of_four_months(self):
+        """One state after the other: what runs on never moves by 1 to 9, and what was said of a month stays."""
+        ends = [date(2026, 9, 30), date(2026, 10, 31), date(2026, 11, 30), date(2026, 12, 31)]
+        shown = moved = 0
+        for seed in range(8):
+            chance = random.Random(seed)
+            LearningDay.objects.all().delete()
+            User.objects.update(is_staff=True)
+            course, lectures, users, states = Factory.course(price='50'), [Factory.lecture() for _ in range(3)], [], []
+            for n, lecture in enumerate(lectures):
+                ContentPlacement.objects.create(course=course, lecture=lecture, order=n)
+            for end in ends:
+                users += students(chance.choice((0, 3, 14, 30)) if states else 30, joined=at(end.replace(day=2)))
+                for user in users:
+                    if chance.random() < .6:
+                        session(user, at(end.replace(day=chance.randint(3, 28))))
+                    for lecture in lectures:
+                        row = LectureProgress.objects.filter(user=user, lecture=lecture)
+                        if not row.exists() and chance.random() < chance.choice((.1, .5)):
+                            progress(user, course, lecture, at(end, 9))
+                        elif chance.random() < .2:
+                            row.filter(completed_at=None).update(completed_at=at(end, 10))
+                    if chance.random() < .2 and not user.orders.exists():
+                        StateFigures.buy(self, user, course, when=at(end, 1))
+                if states and chance.random() < .5:   # an account goes
+                    User.objects.filter(pk=users.pop(0).pk).update(is_staff=True)
+                with night(end), mock.patch('courses.question_types.speaking_enabled', return_value=False):
+                    for day in services.start():
+                        document = services.prepare(day)
+                        if document is not None:
+                            self.assertEqual(self.small_numbers(checked(document)), [])
+                            services.settle(day, document['revision'], 'kept')
+                states.append(document['state'])
+            for i, now in enumerate(states):
+                for then in states[:i]:
+                    with self.subTest(seed=seed, month=i):
+                        old = {row['month']: row for row in then['cohorts']}
+                        for row in now['cohorts']:
+                            if row['month'] in old:
+                                before = old[row['month']]
+                                self.assertEqual((row['joined'], row['active'][:len(before['active'])]),
+                                                 (before['joined'], before['active']))
+                        pairs = [(now['activity']['with_paid_access'], then['activity']['with_paid_access'])]
+                        for new, was in zip(now['courses'], then['courses']):
+                            for one, two in zip(new['lectures'], was['lectures']):
+                                a, b = figures._running(one, new['lectures'][0]), figures._running(two, was['lectures'][0])
+                                pairs += [(a[name], b[name]) for name in a]
+                        for one, two in pairs:
+                            if type(one) is int and type(two) is int:
+                                shown, moved = shown + 1, moved + (one != two)
+                                self.assertFalse(0 < abs(one - two) < 10, (one, two))
+        self.assertGreater(min(shown, moved), 20)   # the test does see numbers
+
 
 class Revisions(TestCase):
     def setUp(self):
@@ -463,7 +596,6 @@ class Revisions(TestCase):
             services.start()
             first = self.prepare()
             self.assertEqual((first['revision'], first['day'], first['tz']), (1, '2026-11-17', 'Africa/Cairo'))
-            self.assertIsNotNone(first['state'])
             again = self.prepare()   # no answer came: the same number with the same content
             self.assertEqual({**again, 'generated_at': 0}, {**first, 'generated_at': 0})
         AssessmentAttempt.objects.filter(pk=everybody[0].pk).update(final_pct=91.25, review_status='REVIEWED')
@@ -548,57 +680,6 @@ class Revisions(TestCase):
                 type(exams[0]).objects.filter(pk=chance.choice(exams).pk).update(pass_mark_pct=chance.choice((None, 30, 60)))
             self.assertTrue(said)
 
-    def test_the_state_goes_with_the_first_revision_or_never(self):
-        """QA's case: the state fails, the day goes without it, and a retry made another document with the same number."""
-        with night(DAY):
-            with mock.patch.object(figures, 'day_state', side_effect=RuntimeError), self.assertLogs('learning_report.services', 'ERROR'):
-                services.start()
-                first = self.prepare()
-            services.start()
-            again = self.prepare()
-        self.assertEqual((first['revision'], first['state']), (1, None))
-        self.assertEqual({**again, 'generated_at': 0}, {**first, 'generated_at': 0})
-
-    def test_a_state_that_fails_once_is_counted_with_the_day(self):
-        with night(DAY):
-            with mock.patch.object(figures, 'day_state', side_effect=RuntimeError), self.assertLogs('learning_report.services', 'ERROR'):
-                services.start()
-            self.assertIsNotNone(self.prepare()['state'])
-
-    def test_the_state_waits_for_its_answer(self):
-        with night(DAY):
-            services.start()
-            state = self.prepare()['state']
-        with night(DAY + timedelta(days=1)):   # the panel was away the whole night
-            services.start()
-            self.assertEqual(self.prepare()['state'], state)
-
-    def test_the_last_day_keeps_the_state_of_its_own_night_while_it_waits(self):
-        end = date(2026, 12, 31)
-        students(12, joined=at(end - timedelta(days=1)))
-        with night(end):
-            services.start()
-            self.assertIsNone(services.prepare(end))   # the day before is not counted yet
-        with night(end + timedelta(days=1)):
-            for day in services.start():
-                document = services.prepare(day)
-                if day == end:
-                    self.assertIsNotNone(checked(document)['state'])
-
-    def test_no_state_on_a_day_whose_30_days_are_one_month(self):
-        """`active_30d` would be the total of the month's column in the months of joining."""
-        days = [date(2027, 1, 1) + timedelta(days=n) for n in range(365)]
-        self.assertEqual([(d.month, d.day) for d in days if not figures.has_state(d)], [(4, 30), (6, 30), (9, 30), (11, 30)])
-        with night(date(2026, 11, 30)):
-            services.start()
-            self.assertIsNone(LearningDay.objects.get().state)
-
-    def test_a_missed_night_has_counts_and_no_state(self):
-        with night(DAY + timedelta(days=5)):
-            services.start()
-            document = self.prepare()
-        self.assertEqual((document['revision'], document['state']), (1, None))
-
     def test_after_a_conflict_the_day_is_closed(self):
         """A restored database counts the day another time: sent above the other one, the two would tell what changed."""
         with night(DAY):
@@ -607,14 +688,6 @@ class Revisions(TestCase):
             services.settle(DAY, 1, 'conflict')
             attempt(self.users[0], self.exam, at(DAY))
             self.assertIsNone(services.prepare(DAY))
-
-    def test_a_second_state_is_left_out(self):
-        with night(DAY):
-            services.start()
-            first = self.prepare()
-            services.settle(DAY, 1, 'state_twice')
-            document = self.prepare()
-        self.assertEqual({**document, 'generated_at': 0}, {**first, 'generated_at': 0, 'state': None})
 
     def test_refused_content_is_not_sent_again_until_something_is_added(self):
         row = [attempt(user, self.exam, at(DAY), status='PENDING') for user in self.users][0]
@@ -638,13 +711,6 @@ class Revisions(TestCase):
             for day in (DAY + timedelta(days=1), DAY - timedelta(days=31), date(2023, 12, 31)):
                 with self.assertRaises(services.BadRequest):
                     services.prepare(day)
-
-    def test_a_state_that_cannot_be_counted_does_not_stop_the_counts(self):
-        with night(DAY), mock.patch.object(figures, 'day_state', side_effect=RuntimeError('010000')), \
-                self.assertLogs('learning_report.services', 'ERROR') as logs:
-            self.assertEqual(len(services.start()), 3)
-            self.assertIsNone(self.prepare()['state'])
-        self.assertNotIn('010000', str(logs.output))
 
     def test_the_tracker_of_a_day_is_remembered(self):
         with night(DAY), mock.patch('core.feature_entitlements.module_on', return_value=True):
@@ -715,12 +781,69 @@ class Revisions(TestCase):
         for user in self.users:
             progress(user, course, lecture, at(DAY))
             attempt(user, self.exam, at(DAY), answers=[{**answer(4), 'text': 'free-text-to-find'}])
-        with night(DAY):
-            services.start()
-            text = json.dumps(self.prepare())
-        self.assertIn(f'"id": {course.pk}', text)
+        documents = []
+        with night(date(2026, 11, 30)):   # the days and the state of the month
+            for day in services.start():
+                documents.append(self.prepare(day))
+        self.assertEqual([row['id'] for row in documents[-1]['state']['courses']], [course.pk])
+        text = json.dumps(documents)
         for word in ('to-find', self.exam.title, *(u.phone_number for u in self.users)):
             self.assertNotIn(word, text)
+
+
+class StateOfAMonth(TestCase):
+    """When the state is counted and with what it goes."""
+    END = date(2026, 12, 31)
+
+    def setUp(self):
+        self.users = students(12, joined=at(self.END))   # so the last day of the month is the only one to send
+
+    def prepare(self):
+        document = services.prepare(self.END)
+        return document and checked(document)
+
+    def broken(self):
+        return mock.patch.object(figures, 'month_state', side_effect=RuntimeError('010000'))
+
+    def test_only_the_last_day_of_a_month_has_one(self):
+        days = [date(2028, 1, 1) + timedelta(days=n) for n in range(366)]
+        self.assertEqual([d.day for d in days if figures.has_state(d)], [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
+
+    def test_it_waits_for_its_answer_and_goes_once(self):
+        with night(self.END):
+            services.start()
+            first = self.prepare()
+            self.assertEqual(first['state']['activity']['active_30d'], 0)
+        session(self.users[0], at(self.END))
+        with night(self.END + timedelta(days=1)):   # the panel was away the whole night
+            services.start()
+            again = self.prepare()
+            self.assertEqual({**again, 'generated_at': 0}, {**first, 'generated_at': 0})
+            services.settle(self.END, 1, 'kept')
+            self.assertIsNone(self.prepare())
+        self.assertIsNotNone(LearningDay.objects.get(day=self.END).state)   # the next month is held against it
+
+    def test_it_goes_with_the_first_revision_or_never(self):
+        """A count that fails holds the day back, so no two documents have one number."""
+        with night(self.END), self.broken(), self.assertLogs('learning_report.services', 'ERROR') as logs:
+            self.assertEqual(services.start(), [self.END])
+            self.assertIsNone(self.prepare())
+        self.assertNotIn('010000', str(logs.output))
+        with night(self.END + timedelta(days=3)):
+            self.assertIsNotNone(self.prepare()['state'])
+
+    def test_after_three_nights_the_day_goes_without(self):
+        with night(self.END + timedelta(days=4)):
+            first = self.prepare()
+            self.assertEqual((first['revision'], first['state']), (1, None))
+            self.assertIsNone(self.prepare()['state'])
+
+    def test_a_second_state_is_left_out(self):
+        with night(self.END):
+            first = self.prepare()
+            services.settle(self.END, 1, 'state_twice')
+            document = self.prepare()
+        self.assertEqual({**document, 'generated_at': 0}, {**first, 'generated_at': 0, 'state': None})
 
 
 @override_settings(INTERNAL_STATS_SECRET=SECRET)
@@ -795,10 +918,10 @@ class Endpoint(TestCase):
             written = Factory.assessment()
             for user in users:
                 attempt(user, written, at(DAY), status='PENDING')
-            self.assertEqual(run(DAY), [('2026-11-16', 1, False), ('2026-11-17', 1, True)])
+            self.assertEqual(run(DAY), [('2026-11-16', 1, False), ('2026-11-17', 1, False)])
             AssessmentAttempt.objects.update(review_status='AUTO')   # marked the next day, and that night is missed
             self.assertEqual(run(DAY + timedelta(days=2)),
-                             [('2026-11-17', 2, False), ('2026-11-18', 1, False), ('2026-11-19', 1, True)])
+                             [('2026-11-17', 2, False), ('2026-11-18', 1, False), ('2026-11-19', 1, False)])
 
 
 class CanonicalTests(TestCase):
