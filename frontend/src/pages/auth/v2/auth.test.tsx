@@ -26,6 +26,7 @@ const pending = vi.hoisted(() => ({ checking: false, status: null as string | nu
 
 vi.mock('@/lib/uiVersion', () => ({ useUiVersion: () => state.version }))
 vi.mock('@/lib/flags', () => ({ useFlag: (name: string) => state.flags[name] ?? false }))
+vi.mock('@/services/configApi', () => ({ useClientConfigQuery: () => ({ data: undefined }) }))
 vi.mock('@/hooks/useLoginForm', () => ({ useLoginForm: () => login }))
 vi.mock('@/hooks/useRegisterForm', () => ({ useRegisterForm: () => register }))
 vi.mock('@/hooks/usePendingApproval', () => ({ usePendingApproval: () => pending }))

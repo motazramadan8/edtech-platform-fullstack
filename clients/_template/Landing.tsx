@@ -3,11 +3,12 @@ import { Link, Navigate } from "react-router-dom";
 import { LegalLinks } from "@/components/common/LegalLinks";
 import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
 import { SocialLinks } from "@/components/common/SocialLinks";
-import { SITE_CONFIG } from "@/constants/siteConfig";
+import { useContact } from "@/lib/contact";
 import { BRAND } from "@client/brand";
 import { displayName } from "../brand.types";
 
 export default function Landing() {
+  const { whatsappUrl } = useContact();
   if (localStorage.getItem("refreshToken") && localStorage.getItem("pendingApproval") !== "true") {
     return <Navigate to="/dashboard" replace />;
   }
@@ -23,7 +24,7 @@ export default function Landing() {
         <Link to="/login" className="px-6 py-3 rounded-xl border border-border font-bold">تسجيل الدخول</Link>
       </div>
       <footer className="text-xs text-muted-foreground mt-10">
-        {SITE_CONFIG.whatsappUrl && <a className="block" href={SITE_CONFIG.whatsappUrl}>واتساب</a>}
+        {whatsappUrl && <a className="block" href={whatsappUrl}>واتساب</a>}
         <SocialLinks />
         <LegalLinks className="my-2" />
         <div>© {BRAND.copy.rightsYear} {BRAND.legalName}</div>

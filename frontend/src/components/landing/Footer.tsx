@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
-import { SITE_CONFIG } from "@/constants/siteConfig";
+import { useContact } from "@/lib/contact";
 import { useTranslation } from "react-i18next";
 import { BRAND } from "@client/brand";
 
@@ -52,6 +52,7 @@ const links = [
 
 export default function Footer() {
   const { t } = useTranslation();
+  const contact = useContact();
   return (
     <footer className="relative py-14 px-4 overflow-hidden" style={{ background: "var(--lp-bg-footer)", transition: 'background 0.4s ease' }}>
       {/* Gold top rule */}
@@ -114,25 +115,25 @@ export default function Footer() {
           {/* Contact */}
           <div className="flex flex-col gap-3">
             <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>{t('landing.footer.contact')}</div>
-            <a
-              href={`tel:${SITE_CONFIG.phone.replace(/\s/g, "")}`}
+            {contact.phone && <a
+              href={`tel:${contact.phone.replace(/\s/g, "")}`}
               dir="ltr"
               className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer text-start"
               style={{ color: 'var(--lp-text-body)' }}
             >
-              {SITE_CONFIG.phone}
-            </a>
-            <a
-              href={`mailto:${SITE_CONFIG.email}`}
+              {contact.phone}
+            </a>}
+            {contact.email && <a
+              href={`mailto:${contact.email}`}
               dir="ltr"
               className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer text-start"
               style={{ color: 'var(--lp-text-body)' }}
             >
-              {SITE_CONFIG.email}
-            </a>
-            <span className="text-sm" style={{ color: 'var(--lp-text-body)' }}>
-              {SITE_CONFIG.address}
-            </span>
+              {contact.email}
+            </a>}
+            {contact.address && <span className="text-sm" style={{ color: 'var(--lp-text-body)' }}>
+              {contact.address}
+            </span>}
           </div>
 
           {/* Social */}

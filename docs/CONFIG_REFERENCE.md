@@ -153,8 +153,8 @@ Public, bundled into JS. Field → actually consumed?
 | ~~`slug`~~ | removed in G3: the folder name is the slug (`VITE_CLIENT` / `CLIENT_SLUG`) | V |
 | `name.primary/accent` | `frontend/src/constants/siteConfig.ts:13`, auth logo, sidebars, template landing | V |
 | `legalName`, `legalNameEn` | `siteConfig.ts:10-12` → legal pages, footer of template | V |
-| `contact.phone/email/address/addressEn` | `siteConfig.ts:14-18` | V |
-| `contact.whatsapp`, `social.*`, `supportUrl` | `siteConfig.ts` → legal pages contact list (`pages/legal/LegalSection.tsx`), student sidebar support link (supportUrl, else WhatsApp), `components/common/SocialLinks.tsx`, template and Mahmoud footers; render nothing when unset. HTTPS / phone format checked at build time by the plugin. Captain's landing `Footer.tsx` keeps its own placeholder `href: "#"` links | V |
+| `contact.phone/email/address/addressEn` | `frontend/src/lib/contact.ts`; `settings.contact` of the server wins | V |
+| `contact.whatsapp`, `social.*`, `supportUrl` | `lib/contact.ts`, `siteConfig.ts` → legal pages contact list (`pages/legal/LegalSection.tsx`), student sidebar support link (supportUrl, else WhatsApp), `components/common/SocialLinks.tsx`, template and Mahmoud footers; render nothing when unset. HTTPS / phone format checked at build time by the plugin. Captain's landing `Footer.tsx` keeps its own placeholder `href: "#"` links | V |
 | `meta.title/description/adminTitle/lang` | `clients/vite-brand-plugin.ts:15-25` (index.html) | V |
 | `meta.dir` | template landing only; app uses i18n direction | V / I |
 | `assets.*` | favicon via plugin; `logoDark` in the student sidebar, `iconmark` in auth and the template landing (`assets.logo` removed in G3: unused) | V |
