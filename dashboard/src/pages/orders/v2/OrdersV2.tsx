@@ -284,7 +284,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
         )}
       </dl>
 
-      {canDecide && !order.user_erased && order.status === "PENDING" && order.proof_status === "SUBMITTED" && !rejecting && (
+      {!order.user_erased && canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED" && !rejecting && (
         <WriteAction><Btn tone="danger" size="sm" className="w-fit" onClick={() => { setRejecting(true); setError(null); }}>
           <ShieldX size={14} /> {t("orders.rejectProof")}
         </Btn></WriteAction>

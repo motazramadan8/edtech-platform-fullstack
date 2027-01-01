@@ -110,7 +110,7 @@ function OrderRow({ order }: { order: Order }) {
       {/* Actions */}
       {order.status === "PENDING" && canDecide && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14, paddingTop: 12, borderTop: "1px solid #1A2E48" }}>
-          {order.user_erased ? <p style={{ width: "100%", margin: 0, fontSize: 12, color: "#C9D6EA" }}>{t("ordersV2.accountErased")}</p> : (
+          {order.user_erased ? <p style={{ width: "100%", margin: 0, fontSize: 12 }}>{t("ordersV2.accountErased")}</p> : (
             <WriteAction><button
               className="btn-primary"
               disabled={approving || cancelling}
