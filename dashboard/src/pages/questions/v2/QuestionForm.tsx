@@ -46,6 +46,8 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
   const [speaking, setSpeaking] = useState(() => speakingDraft(question));
   const [error, setError] = useState<string | null>(null);
   const [image, setImage] = useState<ImageChange>(NO_IMAGE_CHANGE);
+  const [alt, setAlt] = useState(question?.image_alt ?? "");
+  const [savedAlt, setSavedAlt] = useState(alt);
   const [imageError, setImageError] = useState<string | null>(null);
   // a new question that was saved while something after it failed: Save again changes it, never adds a second one
   const [savedId, setSavedId] = useState(question?.id);
@@ -90,8 +92,12 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
         body.expected_time_seconds = null;
         body.speaking = speakingBody(speaking);
       }
+      const nextAlt = alt.trim();
+      const altChanged = !image.removed && nextAlt !== savedAlt;   // removing the photo clears it on the server
+      if (altChanged) body.image_alt = nextAlt;
       let saved = await save({ id: savedId, body }).unwrap();
       setSavedId(saved.id);
+      if (altChanged) setSavedAlt(nextAlt);
       // the photo goes in its own multipart request: a failure keeps the editor open and Save again changes this question
       if (image.file || image.removed) {
         try { saved = await save({ id: saved.id, body: imageBody(image.file) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
@@ -151,7 +157,8 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
           <Input value={newTopic} onChange={(e) => setNewTopic(e.target.value)} />
         </Field>
       </div>
-      <QuestionImageField questionId={question?.id} url={question?.image_url} change={image} onChange={setImage} error={imageError} />
+      <QuestionImageField questionId={question?.id} url={question?.image_url} change={image} onChange={setImage}
+        alt={alt} onAlt={setAlt} error={imageError} />
       {type === "MULTI_SELECT" && (
         <Field label={t("questionBank.maxSelectionsOptional")}>
           <Input type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} />

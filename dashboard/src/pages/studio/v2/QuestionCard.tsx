@@ -26,7 +26,7 @@ export function QuestionCard({ checkpoint: cp, renewPhoto }: {
         </span>
         <b dir="auto" className="text-[15px]">{cp.question.text}</b>
         {cp.question.image_url && (
-          <QuestionPhoto key={cp.question.id} src={cp.question.image_url} alt="" className="max-h-28 w-full rounded-lg object-contain" renew={renewPhoto} />
+          <QuestionPhoto key={cp.question.id} src={cp.question.image_url} alt={cp.question.image_alt || t("questionImage.altFallback")} className="max-h-28 w-full rounded-lg object-contain" renew={renewPhoto} />
         )}
         {choices.length > 0 && (
           <div dir="auto" className="grid grid-cols-2 gap-2 text-sm">

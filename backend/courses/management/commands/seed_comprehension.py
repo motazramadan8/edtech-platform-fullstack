@@ -585,6 +585,7 @@ class Command(BaseCommand):
                 )
                 # Attach image if this question has one
                 if q_data.get('img_bytes'):
+                    question.image_alt = f'The reading passage "{p_data["title"]}" as a picture'
                     question.image.save(
                         q_data['img_name'],
                         ContentFile(q_data['img_bytes']),

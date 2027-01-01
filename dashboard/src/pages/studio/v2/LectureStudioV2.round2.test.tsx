@@ -209,6 +209,32 @@ describe("editing the selected question in the side panel", () => {
     await waitFor(() => expect(h.refetchCheckpoints).toHaveBeenCalled());
   });
 
+  it("keeps a typed question text and photo description when the questions are read again with a new photo address", async () => {
+    const withPhoto = (token: number) => {
+      const one = cp(1, 30, "Fixture question one");
+      return [{ ...one, question: { ...one.question, image_url: `https://fixture.test/q.png?token=${token}`, image_alt: "Saved description" } }];
+    };
+    h.data.useGetStudioCheckpointsQuery = withPhoto(1);
+    h.refetchCheckpoints.mockImplementation(() => {
+      h.data.useGetStudioCheckpointsQuery = withPhoto(2);
+      return { unwrap: async () => withPhoto(2) };
+    });
+    open();
+    fireEvent.click(within(outline()).getByText("Fixture question one"));
+    act(() => h.onTime?.({ current: 30, duration: 600, playing: false }));
+    const text = within(inspector()).getByRole("textbox", { name: "Question text" });
+    const description = within(inspector()).getByRole("textbox", { name: /Photo description/ });
+    fireEvent.change(text, { target: { value: "Typed, not saved" } });
+    fireEvent.change(description, { target: { value: "Also typed" } });
+    // the card's photo link has ended: the studio reads the lecture's questions again
+    await act(async () => { fireEvent.error(within(card() as HTMLElement).getByRole("img")); });
+    expect(h.refetchCheckpoints).toHaveBeenCalled();
+    act(() => h.onTime?.({ current: 30.5, duration: 600, playing: false }));
+    expect(within(inspector()).getByRole("img", { name: "Question photo preview" })).toHaveAttribute("src", "https://fixture.test/q.png?token=2");
+    expect(within(inspector()).getByRole("textbox", { name: "Question text" })).toHaveValue("Typed, not saved");
+    expect(within(inspector()).getByRole("textbox", { name: /Photo description/ })).toHaveValue("Also typed");
+  });
+
   it("undo puts the question back; a refused save shows the server's message and reloads nothing", async () => {
     h.saveQuestion.mockImplementation(() => ({ unwrap: async () => { throw { status: 403, data: { detail: "Fixture refused" } }; } }));
     open();

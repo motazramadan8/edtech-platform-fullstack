@@ -63,7 +63,7 @@ export interface StudioCheckpoint {
   feedback_correct: string;
   feedback_wrong: string;
   attempts: number;
-  question: { id: number; question_type: string; text: string; max_selections: number | null; image_url?: string | null; choices: StudioChoice[] };
+  question: { id: number; question_type: string; text: string; max_selections: number | null; image_url?: string | null; image_alt?: string; choices: StudioChoice[] };
 }
 
 export interface CheckpointBody {

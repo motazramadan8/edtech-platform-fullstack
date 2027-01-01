@@ -598,7 +598,7 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
         <div className="flex-1 min-w-0">
           <span className="text-xs text-[#E8EEF8] leading-relaxed">{question.text}</span>
           {question.image && (
-            <QuestionPhoto src={question.image} alt="" className="mt-1.5 max-h-14 rounded-lg border border-[#1C2E4A] object-contain" renew={renewPhoto} />
+            <QuestionPhoto src={question.image} alt={question.image_alt || t("questionImage.alt")} className="mt-1.5 max-h-14 rounded-lg border border-[#1C2E4A] object-contain" renew={renewPhoto} />
           )}
         </div>
         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0"

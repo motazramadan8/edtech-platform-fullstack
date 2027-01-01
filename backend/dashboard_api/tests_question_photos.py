@@ -1,7 +1,13 @@
 """The question photo contract the staff editors rely on: a multipart PATCH of `image` alone sets it, an empty value
 removes it, a file that is not a picture is refused with a message under `image`, and an edit that does not send an
 image leaves it as it is. The staff studio payload carries the photo, and the learner payload shows it."""
+from unittest import mock
+
+from django.contrib import admin
+
 from core.testing import BaseAPITest, Factory, image_upload, pdf_upload
+from courses.models import AssessmentQuestion, Question
+from courses.serializers import serialize_student_question
 from interactive.models import LectureCheckpoint
 from interactive.services import student_question_payload
 from interactive.studio_views import staff_checkpoint_payload
@@ -71,3 +77,69 @@ class QuestionPhotoTests(BaseAPITest):
             listed = self.client.get(url)
         for data in (made.data, edited.data, listed.data[0]):
             self.assertTrue(data['question']['image_url'].startswith('http://testserver/api/media/f/'), data)
+
+
+class QuestionImageAltTests(BaseAPITest):
+    """The picture's description: written with the question's JSON, carried wherever the picture is, gone with it."""
+
+    def setUp(self):
+        super().setUp()
+        self.q = Factory.question('MCQ', correct=(0,), n_choices=3)
+        self.auth(Factory.staff(superuser=True))
+        self.url = f'{BANK}{self.q.id}/'
+
+    def _with_picture(self, alt='A red bus'):
+        self.assertEqual(self.client.patch(self.url, {'image_alt': alt}, format='json').status_code, 200)
+        res = self.client.patch(self.url, {'image': image_upload()}, format='multipart')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.q.refresh_from_db()
+        return res
+
+    def test_written_trimmed_and_kept_when_the_picture_follows(self):
+        self.assertEqual(self.client.get(self.url).data['image_alt'], '')
+        res = self._with_picture('  A red bus  ')
+        self.assertEqual(res.data['image_alt'], 'A red bus')
+        res = self.client.patch(self.url, {'text': 'Reworded'}, format='json')
+        self.assertEqual(res.data['image_alt'], 'A red bus')
+
+    def test_limit_is_200_after_trimming(self):
+        self.assertEqual(self.client.patch(self.url, {'image_alt': f' {"x" * 200} '}, format='json').status_code, 200)
+        for url in (self.url, f'/api/dashboard/questions/{self.q.id}/'):
+            res = self.client.patch(url, {'image_alt': 'y' * 201}, format='json')
+            self.assertEqual(res.status_code, 400)
+            self.assertIn('image_alt', res.data)
+        self.q.refresh_from_db()
+        self.assertEqual(self.q.image_alt, 'x' * 200)
+
+    def test_removing_the_picture_clears_it(self):
+        self._with_picture()
+        # even when the same request still carries the old text
+        res = self.client.patch(self.url, {'image': '', 'image_alt': 'A red bus'}, format='multipart')
+        self.assertEqual((res.status_code, res.data['image_alt']), (200, ''))
+        self._with_picture()
+        res = self.client.patch(f'/api/dashboard/questions/{self.q.id}/', {'image': None}, format='json')
+        self.assertEqual((res.status_code, res.data['image_alt']), (200, ''), res.content)
+        self.q.refresh_from_db()
+        self.assertEqual(self.q.image_alt, '')
+
+    def test_admin_form_clears_it_with_the_picture(self):
+        self._with_picture()
+        form_class = admin.site._registry[Question].get_form(mock.Mock(user=Factory.staff(superuser=True)))
+        data = {'question_type': 'MCQ', 'text': 'Q', 'difficulty': 'MEDIUM', 'default_marks': '1', 'is_active': 'on',
+                'created_at_0': '2026-01-01', 'created_at_1': '10:00', 'image_alt': 'A red bus'}
+        for extra, expected in (({}, 'A red bus'), ({'image-clear': 'on'}, '')):
+            form = form_class(data | extra, {}, instance=Question.objects.get(pk=self.q.pk))
+            self.assertTrue(form.is_valid(), form.errors)
+            self.assertEqual(form.cleaned_data['image_alt'], expected)
+
+    def test_studio_and_learner_payloads_carry_it_learners_only_with_a_picture(self):
+        cp = LectureCheckpoint.objects.create(lecture=Factory.lecture(duration_seconds=600), at_seconds=10, question=self.q)
+        link = Factory.assessment([(self.q, 1)]).assessment_questions.get()
+        Question.objects.filter(pk=self.q.pk).update(image_alt='A red bus')   # saved, its picture is not there yet
+        for alt in ('', 'A red bus'):
+            cp = LectureCheckpoint.objects.get(pk=cp.pk)
+            link = AssessmentQuestion.objects.get(pk=link.pk)
+            self.assertEqual(staff_checkpoint_payload(cp)['question']['image_alt'], 'A red bus')
+            self.assertEqual(student_question_payload(cp.question, None)['image_alt'], alt)
+            self.assertEqual(serialize_student_question(link, None)['image_alt'], alt)
+            self._with_picture()

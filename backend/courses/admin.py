@@ -121,6 +121,8 @@ class QuestionAdminForm(forms.ModelForm):
         # self.instance still holds the saved values here (the form copies cleaned_data onto it only after clean)
         if shape_changes(self.instance, shape) and question_has_attempts(self.instance.pk):
             raise ValidationError(str(SHAPE_LOCKED_MESSAGE))
+        if cleaned.get('image') is False:   # "clear" ticked: the description goes with the picture
+            cleaned['image_alt'] = ''
         return cleaned
 
 

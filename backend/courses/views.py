@@ -429,6 +429,7 @@ def _with_photo_links(review, assessment, request):
             question = questions.get(row['question_id'])
             if question is not None and question.image:
                 row['image'] = signed_url(question.image, request)
+                row['image_alt'] = question.image_alt
     return review
 
 

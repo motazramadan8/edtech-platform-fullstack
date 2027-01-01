@@ -147,7 +147,7 @@ class DashQuestionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ['id', 'assessment', 'question_type', 'text', 'image', 'order', 'max_selections',
+        fields = ['id', 'assessment', 'question_type', 'text', 'image', 'image_alt', 'order', 'max_selections',
                   'default_marks', 'choices']
 
     def to_internal_value(self, data):
@@ -159,6 +159,8 @@ class DashQuestionSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         if attrs.get('question_type') == 'SPEAKING':   # needs its config: made in the question bank only
             raise serializers.ValidationError({'question_type': 'أسئلة النطق تُنشأ من بنك الأسئلة.'})
+        if 'image' in attrs and not attrs['image']:
+            attrs['image_alt'] = ''   # the description goes with the picture
         if self.instance is not None:
             ensure_shape_unchanged(self.instance, attrs)   # answered questions keep type + limit (400)
         return attrs

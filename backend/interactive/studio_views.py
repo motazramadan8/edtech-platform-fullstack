@@ -259,6 +259,7 @@ def staff_checkpoint_payload(cp, attempts=0, *, request=None):
             'question': {'id': q.id, 'question_type': normalize_question_type(q.question_type), 'text': q.text,
                          # Absolute: the dashboard is another origin and uses it as an <img src>.
                          'image_url': signed_url(q.image, request),
+                         'image_alt': q.image_alt,
                          'max_selections': q.max_selections,
                          'choices': [{'id': c.id, 'text': c.text, 'order': c.order, 'is_correct': c.is_correct}
                                      for c in q.choices.all()]}}

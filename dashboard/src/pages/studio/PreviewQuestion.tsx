@@ -34,7 +34,7 @@ export function PreviewQuestion({ checkpoint, onDone, renewPhoto }: {
     <div role="dialog" aria-modal="true" aria-label={t("studio.previewQuestion")} className="ce-card-raised" style={{ width: "100%", maxWidth: 520, padding: 18 }} dir="auto">
       <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.8, textTransform: "uppercase", color: "var(--gold-500)", marginBottom: 4 }}>{t("studio.previewQuestion")}</p>
       <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>{q.text}</h3>
-      {q.image_url && <QuestionPhoto src={q.image_url} alt="" className="mb-3 max-h-40 w-full rounded-xl object-contain" renew={renewPhoto} />}
+      {q.image_url && <QuestionPhoto src={q.image_url} alt={q.image_alt || t("questionImage.altFallback")} className="mb-3 max-h-40 w-full rounded-xl object-contain" renew={renewPhoto} />}
       {short ? (
         <textarea className="ce-input" rows={3} value={text} disabled={!!verdict} onChange={(e) => setText(e.target.value)} aria-label={t("studio.answer")} />
       ) : (

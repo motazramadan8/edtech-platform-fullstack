@@ -364,7 +364,7 @@ function QuestionCard({
         <div className="mb-4 rounded-xl overflow-hidden border border-border bg-accent/30">
           <QuestionPhoto
             src={mediaUrl(question.image)!}
-            alt={t('quiz.questionImage')}
+            alt={question.image_alt || t('quiz.questionImage')}
             className="w-full object-contain max-h-96"
             renew={renewPhoto && (() => renewPhoto(question.id))}
           />

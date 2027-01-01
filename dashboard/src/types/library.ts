@@ -88,6 +88,8 @@ export interface BankQuestion {
   question_type: QuestionType;
   text: string;
   image_url: string | null;
+  /** the photo's description for students who cannot see it */
+  image_alt?: string;
   topic: number | null;
   topic_name: string | null;
   difficulty: "EASY" | "MEDIUM" | "HARD";

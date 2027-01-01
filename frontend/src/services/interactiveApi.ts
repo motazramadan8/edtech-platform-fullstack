@@ -6,6 +6,8 @@ export interface CheckpointQuestion {
   question_type: 'MCQ' | 'MULTI_SELECT' | 'TRUE_FALSE' | 'SHORT_ANSWER'
   text: string
   image: string | null
+  /** the picture's description, "" when staff wrote none */
+  image_alt?: string
   max_selections: number | null
   choices: { id: number; text: string; order: number }[]
 }
