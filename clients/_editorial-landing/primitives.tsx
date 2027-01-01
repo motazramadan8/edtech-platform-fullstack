@@ -12,7 +12,7 @@ interface Ctx {
   colours: FullColours;
   effects: boolean;
   /** The fixed words every landing template shares (log in, legal links, button names). */
-  ui: UiText & { signUp: string };
+  ui: UiText & { signUp: string; whatsapp: string };
   rtl: boolean;
   /** The brand's name as the page reads it: the legal name in Arabic, the Latin name otherwise. */
   label: string;
@@ -30,7 +30,7 @@ export function makeCtx(content: EditorialContent, brand: BrandConfig, effects: 
     effects,
     rtl,
     colours: withShades(content.colours),
-    ui: { ...uiText(content.lang), signUp: rtl ? "إنشاء حساب" : "Sign up" },
+    ui: { ...uiText(content.lang), signUp: rtl ? "إنشاء حساب" : "Sign up", whatsapp: rtl ? "واتساب" : "WhatsApp" },
     label: rtl ? brand.legalName : displayName(brand),
     nameLines: rtl ? [brand.legalName] : [brand.name.primary, brand.name.accent].filter(Boolean),
   };

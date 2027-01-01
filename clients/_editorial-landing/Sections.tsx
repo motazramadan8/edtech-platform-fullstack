@@ -7,7 +7,7 @@ const tiltCard = "ed-tilt relative";
 
 /* ─────────────────────────── What changes here ─────────────────────────── */
 export function WhatChanges() {
-  const { content: { learn, pillars, art } } = useEditorial();
+  const { content: { learn, pillars, art }, rtl } = useEditorial();
   if (!learn) return null;
   return (
     <section id="learn" aria-labelledby="ed-changes-title" className="relative overflow-hidden bg-[var(--ed-surface)] py-24 lg:py-32">
@@ -36,7 +36,7 @@ export function WhatChanges() {
                 </span>
                 <h3 className="ed-serif mt-6 text-[1.7rem] leading-tight">{p.title}</h3>
                 <p className="mt-3 leading-relaxed text-[var(--ed-body)]">{p.body}</p>
-                <span className="mt-6 block h-px w-full origin-left scale-x-0 bg-[var(--ed-brand)] transition-[scale] duration-500 [.ed-tilt:hover_&]:scale-x-100" aria-hidden="true" />
+                <span className={`mt-6 block h-px w-full ${rtl ? "origin-right" : "origin-left"} scale-x-0 bg-[var(--ed-brand)] transition-[scale] duration-500 [.ed-tilt:hover_&]:scale-x-100`} aria-hidden="true" />
               </article>
             </li>
           ))}
@@ -98,14 +98,15 @@ export function NextChapter() {
 
 /* ─────────────────────────── Testimonials ─────────────────────────── */
 export function Testimonials() {
-  const { content: { testimonials, hero: { portrait } }, label, nameLines, rtl } = useEditorial();
+  const { content: { testimonials, chapter, hero: { portrait } }, label, nameLines, rtl } = useEditorial();
   // relative: contains the absolutely positioned sr-only heading, which otherwise escaped 1px past the
   // page edge (RTL document, LTR landing). overflow-x-clip guards the section without creating a scroll
   // container, so sticky/scroll effects keep working.
   if (!testimonials) return null;
   const { featured, rating, items } = testimonials;
+  // the chapter above has the same background and its own space below; without it this section brings its own
   return (
-    <section id="testimonials" aria-labelledby="ed-testimonials-title" className="relative overflow-x-clip bg-[var(--ed-surface-alt)] pb-28">
+    <section id="testimonials" aria-labelledby="ed-testimonials-title" className={`relative overflow-x-clip bg-[var(--ed-surface-alt)] pb-28${chapter ? "" : " pt-24 lg:pt-28"}`}>
       <h2 id="ed-testimonials-title" className="sr-only">{testimonials.title}</h2>
       <div className={wrap}>
         <div className="grid gap-5 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,2fr)]">
@@ -122,7 +123,7 @@ export function Testimonials() {
               height={portrait.height}
               className="absolute inset-x-0 bottom-0 h-[92%] w-full object-cover object-[50%_0%]"
             />
-            <figcaption className="absolute bottom-0 left-0 rounded-tr-2xl bg-[var(--ed-accent)] px-5 py-2.5 text-[0.75rem] font-bold uppercase leading-tight tracking-wide text-[var(--ed-ink)]">
+            <figcaption className={`absolute bottom-0 ${rtl ? "right-0 rounded-tl-2xl" : "left-0 rounded-tr-2xl"} bg-[var(--ed-accent)] px-5 py-2.5 text-[0.75rem] font-bold uppercase leading-tight tracking-wide text-[var(--ed-ink)]`}>
               <Lines of={nameLines} />
             </figcaption>
           </figure>

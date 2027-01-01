@@ -111,3 +111,9 @@
 
 /* Arabic letters join: spacing them out would break the words apart. */
 .ed-landing[lang="ar"] * { letter-spacing: 0 !important; }
+/* Dots and tails reach further above and below the line than Latin letters: the line masks of the intro would cut them off. */
+.ed-landing[lang="ar"] .ed-serif:is(h1, h2, h3) { line-height: 1.5; }
+.ed-landing[lang="ar"] .ed-pixel-headline { line-height: 1.2; }
+.ed-landing[lang="ar"] .ed-pixel-headline[data-footer-word] { line-height: 1.7; }
+/* The arrow points the other way */
+.ed-landing[lang="ar"] .ed-cta:hover svg { transform: translateX(-3px); }

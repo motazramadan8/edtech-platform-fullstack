@@ -15,7 +15,7 @@ const BIG_NAME_LETTERS = 8;
 
 /** `contact`, `socialLinks` and `signature` come from the page around it: nothing here asks the server or the content file. */
 export function Footer({ contact, socialLinks, signature }: { contact: ShownContact; socialLinks?: ReactNode; signature?: ReactNode }) {
-  const { content: { cta, footer }, brand, colours, ui, label, nameLines } = useEditorial();
+  const { content: { cta, footer }, brand, colours, ui, label, nameLines, rtl } = useEditorial();
   const linkCls = "rounded-sm text-white/70 transition-colors hover:text-[var(--ed-accent)]";
   const bigName = footer.bigName ?? nameLines[nameLines.length - 1];
   const letters = Array.from(bigName).length;
@@ -36,13 +36,13 @@ export function Footer({ contact, socialLinks, signature }: { contact: ShownCont
           <Link to="/privacy" className={linkCls}>{ui.privacy}</Link>
         </nav>
         <address className="space-y-1 text-sm not-italic text-white/70">
-          {contact.phone && <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">
+          {contact.phone && <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className={`block ${rtl ? "text-right " : ""}${linkCls}`} dir="ltr">
             {contact.phone}
           </a>}
           {contact.email && <a href={`mailto:${contact.email}`} className={`block ${linkCls}`}>
             {contact.email}
           </a>}
-          {contact.whatsappUrl && <a className={`block ${linkCls}`} href={contact.whatsappUrl}>WhatsApp</a>}
+          {contact.whatsappUrl && <a className={`block ${linkCls}`} href={contact.whatsappUrl}>{ui.whatsapp}</a>}
           {socialLinks}
         </address>
       </div>

@@ -11,7 +11,7 @@ import { PixelField } from "./fx/PixelField";
  * Wrappers are layered on purpose: scroll parallax, mouse parallax and the intro each own a different element.
  */
 export function Hero() {
-  const { content: { hero, pillars }, colours, effects } = useEditorial();
+  const { content: { hero, pillars }, colours, effects, rtl } = useEditorial();
   const { title, headline, portrait } = hero;
   const glow = (alpha: number) => rgba(colours.brandBright, alpha);
   return (
@@ -22,7 +22,7 @@ export function Hero() {
     >
       <div className="relative z-10 px-5 pt-32 sm:px-8 lg:static lg:p-0">
         {/* Intro copy */}
-        <div data-hero-intro className="lg:absolute lg:right-[4%] lg:top-[22%] lg:w-[min(33%,600px)]">
+        <div data-hero-intro className={`lg:absolute ${rtl ? "lg:right-[5%]" : "lg:right-[4%]"} lg:top-[22%] lg:w-[min(33%,600px)]`}>
           <div data-depth="-14">
             <h1
               id="ed-hero-title"
@@ -120,7 +120,7 @@ export function Hero() {
           {headline?.line2 && <span
             data-pixel-line
             aria-hidden="true"
-            className="ed-pixel-headline hidden whitespace-nowrap text-[clamp(3rem,5.5vw,6.6rem)] lg:block"
+            className={`ed-pixel-headline hidden whitespace-nowrap text-[clamp(3rem,5.5vw,6.6rem)] lg:block${rtl ? " lg:flex-1 lg:pl-[28%] lg:text-center" : ""}`}
           >
             {headline.line2}
           </span>}
