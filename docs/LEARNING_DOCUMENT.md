@@ -19,7 +19,7 @@ the next deploy). It also needs:
 - the reporting agent itself (`REPORTING_AGENT=on`), with an `EDTECH_REPORT_URL` that ends in `/hooks/report/`. The
   document goes to the same host under `/hooks/learning/`, so moving the panel moves it too: there is no second URL;
 - the server's report-signing key (the one of the sales events);
-- on the panel: its receiver switched on, and the client's own switch. Until then it answers 410 and nothing is kept.
+- on the panel: a daily report whose day totals are `null` accepted (below), the receiver switched on, and the client's own switch. Until then it answers 410 and nothing is kept.
 
 Off: remove the line (or leave it empty) and recreate the agent. Then the sender's code is not loaded: no thread, no request,
 no query, nothing written. Any other value is off too, with `event=learning_not_configured` once in the agent's log.
@@ -109,8 +109,10 @@ Stricter than the panel asks, as its rule alone could be solved in rare cases:
 
 ### What can still be worked out
 
-- **Beside the daily report**, which gives exact totals of the day without a limit (`exam_attempts_day`, `registrations_day`): when
-  one exam of the day is `"<10"`, the total less the others is its attempts. Its `active_30d` is exact every night, and on the
+- **Beside the daily report.** While this document is on, the report says `null` for `exam_attempts_day`,
+  `exam_submissions_day` and `registrations_day`, whatever their size: the day's total less the other exams would be the
+  attempts of a withheld one. **The panel has to accept that `null` first.** What the report still says exactly:
+  `students_total` every night, so its change over a day is about the registrations; the day's AI Speaking figures. Its `active_30d` is exact every night, and on the
   30th of a month of 30 days it is that month's total, which this document may withhold.
 - **An hour beside the month.** The students of `counts.hours` are some of the month's active ones: 25 in one hour and 30 in the
   month say that 5 were active in the month but not in that hour. Nothing else is said of them.

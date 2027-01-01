@@ -235,6 +235,21 @@ class BuildReportTests(unittest.TestCase):
         self.assertEqual({k: v for k, v in ag.conform(rs.REPORT.fields['business'], full, ('business',)).items() if k in detail}, detail)
         self.assertEqual(ag.conform(rs.REPORT.fields['business'], dict(full, courses=[]), ('business',))['courses'], [])
 
+    def test_the_days_totals_are_unknown_on_a_server_that_sends_the_learning_document(self):
+        """25 attempts less the 21 of the other exams would say 4, which that document withholds: no size is safe."""
+        totals = ('registrations_day', 'exam_attempts_day', 'exam_submissions_day')
+        for schema in rs.SPECS:
+            for number in (0, 4, 85):
+                with self.subTest(schema=schema, number=number):
+                    stats = dict(STATS, business=dict(STATS['business'], **dict.fromkeys(totals, number)))
+                    off, on = self.build(schema=schema, stats=stats), self.build(schema=schema, stats=stats, learning=True)
+                    shown = [k for k in totals if k in off['business']]
+                    self.assertEqual({off['business'][k] for k in shown}, {number})
+                    self.assertEqual({on['business'][k] for k in shown}, {None})
+                    self.assertEqual({k: v for k, v in on['business'].items() if k not in totals},
+                                     {k: v for k, v in off['business'].items() if k not in totals})
+                    rs.parse(ag.to_wire(on, now=T0, captured=T0, late=False))
+
     def test_a_refused_value_is_logged_once_by_its_key_only(self):
         ag._dropped.clear()
         spec = rs.REPORT.fields['business']
