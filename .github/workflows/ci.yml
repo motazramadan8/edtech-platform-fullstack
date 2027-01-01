@@ -72,7 +72,7 @@ jobs:
         run: scripts/server/tests/env-seal.sh
       - name: Payment and contact details (fake docker, the app's own checks; scripts/server/tests/client-config.sh)
         run: scripts/server/tests/client-config.sh
-      - name: People's SSH keys (a throwaway container; scripts/server/tests/server-access.sh)
+      - name: People's keys for the user deploy (a throwaway container; scripts/server/tests/server-access.sh)
         run: scripts/server/tests/server-access.sh
       - id: changed
         name: Did this pull request change the server side?
