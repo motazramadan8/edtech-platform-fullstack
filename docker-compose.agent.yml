@@ -14,7 +14,7 @@
 #   /checker           the root-run checker's directory, read-only (snapshot.json, A2; its state/ subdirectory is
 #                      root 0700 and stays unreadable). It lies on the host's root filesystem, so it also gives
 #                      the root filesystem's size and use.
-#   internal_stats     GET /internal/stats/ on the backend (A1), the only other container it can reach there
+#   internal_stats     GET /internal/stats/ (and, when switched on, POST /internal/learning/) on the backend (A1), the only other container it can reach there
 #   /run/edtech-report-signing  the report-signing key (read-only; group edtech-report-key, gid 10931)
 # What it can write: its own state volume (stream, sequence, spool of up to 60 reports).
 # Its only outbound calls are EDTECH_REPORT_URL and, when set, EDTECH_SALES_URL (the panel's hooks host, https, no redirects or proxies), through
@@ -32,6 +32,8 @@
 #                  /hooks/sales-totals/ (current month, and the previous one through day 7, every 6 h; no new setting).
 #   EDTECH_REPORT_SCHEMA=edtech-report/4   optional: the report's version; unset = edtech-report/2. Set it only once the
 #                  panel that accepts that version is deployed (an older panel refuses the whole report).
+#   EDTECH_LEARNING_SCHEMA=edtech-learning/1   optional: also send the daily learning document, to EDTECH_REPORT_URL with
+#                  /hooks/report/ replaced by /hooks/learning/ (docs/LEARNING_DOCUMENT.md); unset = off, nothing is counted.
 
 services:
   agent:
