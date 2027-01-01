@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRight, ClipboardCheck } from 'lucide-react'
 import { SITE_CONFIG } from '@/constants/siteConfig'
+import { useContact } from '@/lib/contact'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
 import { SupportedByKhatwa } from '@/components/common/SupportedByKhatwa'
@@ -31,7 +32,8 @@ interface Props {
 
 export function DashboardSidebar({ drawer = false, onClose }: Props = {}) {
   const { t } = useTranslation()
-  const supportUrl = SITE_CONFIG.supportUrl ?? SITE_CONFIG.whatsappUrl
+  const { whatsappUrl } = useContact()
+  const supportUrl = SITE_CONFIG.supportUrl ?? whatsappUrl
   const location = useLocation()
   const [collapsedState, setCollapsed] = useState(false)
   const collapsed = !drawer && collapsedState

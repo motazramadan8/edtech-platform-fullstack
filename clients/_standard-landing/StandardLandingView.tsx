@@ -6,6 +6,7 @@ import { Navbar } from "./Navbar";
 import { Hero } from "./Hero";
 import { Marquee } from "./Marquee";
 import { Finale, Sections } from "./Sections";
+import type { Contact } from "@/lib/contact";
 import { Footer } from "./Footer";
 import { Cursor, Loader, ProgressBar } from "./fx/Chrome";
 import type { LandingContent, Roles } from "./types";
@@ -29,7 +30,7 @@ function cssVars(roles: Roles, fonts: BrandConfig["fonts"]): CSSProperties {
 
 /** The standard landing markup, driven by brand data and the host's theme. */
 export function StandardLandingView({
-  brand, content, dark, onToggleTheme, rootRef, effects = false, withLoader = false, socialLinks,
+  brand, content, dark, onToggleTheme, rootRef, effects = false, withLoader = false, socialLinks, contact, signature,
 }: {
   brand: BrandConfig;
   content: LandingContent;
@@ -39,6 +40,9 @@ export function StandardLandingView({
   effects?: boolean;
   withLoader?: boolean;
   socialLinks?: ReactNode;
+  contact?: Contact;
+  /** the "Powered by Khatwa" line */
+  signature?: ReactNode;
 }) {
   const ctx = useMemo(() => makeCtx(content, brand, effects), [content, brand, effects]);
   const roles = (dark && content.palette.dark) || content.palette.light;
@@ -63,7 +67,7 @@ export function StandardLandingView({
             <Sections />
             <Finale />
           </main>
-          <Footer socialLinks={socialLinks} />
+          <Footer socialLinks={socialLinks} contact={contact} signature={signature} />
         </div>
       </MotionConfig>
     </LandingProvider>

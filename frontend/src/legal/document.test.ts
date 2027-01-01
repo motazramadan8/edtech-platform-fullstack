@@ -55,11 +55,12 @@ describe('client texts', () => {
   })
 
   it('values come from the brand file, in the UI language', () => {
-    const ar = legalVars('ar')
+    const contact = { phone: '0100', email: 'a@b.test' }
+    const ar = legalVars('ar', contact)
     expect(ar.brandName).toBe(`${BRAND.name.primary} ${BRAND.name.accent}`.trim())
     expect(ar.jurisdiction).toBe(BRAND.legal.jurisdiction)
-    expect(legalVars('en').jurisdiction).toBe(BRAND.legal.jurisdictionEn ?? BRAND.legal.jurisdiction)
-    expect(legalVars('en').legalName).toBe(BRAND.legalNameEn ?? BRAND.legalName)
+    expect(legalVars('en', contact).jurisdiction).toBe(BRAND.legal.jurisdictionEn ?? BRAND.legal.jurisdiction)
+    expect(legalVars('en', contact).legalName).toBe(BRAND.legalNameEn ?? BRAND.legalName)
   })
 
   it('the effective date reads as a month and year', () => {

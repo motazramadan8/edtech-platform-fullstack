@@ -63,7 +63,8 @@ export function PoweredByKhatwa(props: PoweredByKhatwaProps) {
   return <ServerGated variant={props.variant ?? KHATWA_SIGNATURE_VARIANT} />;
 }
 
-function Signature({ variant: shape }: { variant: KhatwaSignatureVariant }) {
+/** The line itself, without asking the server whether to show it (the panel wizard's preview). */
+export function Signature({ variant: shape }: { variant: KhatwaSignatureVariant }) {
   const ref = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {

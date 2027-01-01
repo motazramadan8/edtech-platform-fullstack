@@ -8,13 +8,15 @@ secrets in it. Shape (every key optional; see deploy/client-config.example.json)
       "flags":    {"<flag name>": true | false, ...},
       "settings": {"brand_name": "...", "legal_name": "...", "currency": "EGP", "phone_country": "EG",
                    "support_email": "...", "default_from_email": "...",
-                   "payment": {"instapay": "...", "wallet": "...", "instructions": "..."}}
+                   "payment": {"instapay": "...", "wallet": "...", "instructions": "..."},
+                   "contact": {"phone": "...", "email": "...", "address": "...", "address_en": "...", "whatsapp": "..."}}
     }
 
 Validation is strict: an unknown top-level key, flag or setting, or a value of the wrong type, is an error, so a
 typo can never silently fall back to a default. Pure Python: imported by settings.py before Django is set up.
 """
 import json
+import re
 from pathlib import Path
 
 from core.flags import REGISTRY, defaults
@@ -29,6 +31,12 @@ LEGACY_FLAG_ENV = {
 
 _STR_SETTINGS = ('brand_name', 'legal_name', 'currency', 'phone_country', 'support_email', 'default_from_email')
 _PAYMENT_KEYS = ('instapay', 'wallet', 'instructions')
+# What the student site shows as the client's contact details; public (GET /api/client-config/). A key that is given wins
+# over the value built into the site; an empty one hides that line.
+_PHONE = re.compile(r'\+?[0-9][0-9 ]{6,22}[0-9]')
+# wa.me opens the international number only (+20 ..., never 010 ... or 0020 ...)
+_CONTACT = {'phone': _PHONE, 'whatsapp': re.compile(r'\+[1-9][0-9 ]{6,21}[0-9]'), 'email': re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'),
+            'address': re.compile(r'[^\n\r<>]{1,200}'), 'address_en': re.compile(r'[^\n\r<>]{1,200}')}
 _TOP_LEVEL = ('flags', 'settings')
 
 
@@ -67,10 +75,11 @@ def validate(data) -> tuple[dict[str, bool], dict]:
     raw_settings = data.get('settings', {})
     if not isinstance(raw_settings, dict):
         raise ClientConfigError('"settings" must be an object')
-    unknown = sorted(set(raw_settings) - set(_STR_SETTINGS) - {'payment'})
+    unknown = sorted(set(raw_settings) - set(_STR_SETTINGS) - {'payment', 'contact'})
     if unknown:
         raise ClientConfigError(f'unknown setting(s): {", ".join(unknown)}')
-    settings = {k: _check_str(f'settings.{k}', v) for k, v in raw_settings.items() if k != 'payment'}
+    settings = {k: _check_str(f'settings.{k}', v) for k, v in raw_settings.items()
+                if k not in ('payment', 'contact')}
     if 'payment' in raw_settings:
         payment = raw_settings['payment']
         if not isinstance(payment, dict):
@@ -79,6 +88,17 @@ def validate(data) -> tuple[dict[str, bool], dict]:
         if unknown:
             raise ClientConfigError(f'unknown settings.payment key(s): {", ".join(unknown)}')
         settings['payment'] = {k: _check_str(f'settings.payment.{k}', v) for k, v in payment.items()}
+    if 'contact' in raw_settings:
+        contact = raw_settings['contact']
+        if not isinstance(contact, dict):
+            raise ClientConfigError('settings.contact must be an object')
+        unknown = sorted(set(contact) - set(_CONTACT))
+        if unknown:
+            raise ClientConfigError(f'unknown settings.contact key(s): {", ".join(unknown)}')
+        settings['contact'] = {k: _check_str(f'settings.contact.{k}', v).strip() for k, v in contact.items()}
+        for k, v in settings['contact'].items():
+            if v and not _CONTACT[k].fullmatch(v):
+                raise ClientConfigError(f'settings.contact.{k} is not a valid {k.replace("_", " ")}')
     return flags, settings
 
 
