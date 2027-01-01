@@ -15,8 +15,8 @@ set -uo pipefail
 shopt -s lastpipe
 S=/repo/scripts/server/server-access.sh; H=/home/deploy; F=$H/.ssh/authorized_keys; FAILS=0; C=demo
 is() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1 (got '$2', want '$3')"; FAILS=$((FAILS + 1)); fi; }
-(apt-get update && apt-get install -y --no-install-recommends openssh-client) > /tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
-for need in python3 flock runuser ssh-keygen timeout; do command -v $need > /dev/null || { echo "FAIL  $need is missing in this image"; exit 1; }; done
+(apt-get update && apt-get install -y --no-install-recommends openssh-client procps) > /tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
+for need in python3 flock runuser ssh-keygen timeout pkill; do command -v $need > /dev/null || { echo "FAIL  $need is missing in this image"; exit 1; }; done
 useradd -m -p '*' deploy; useradd -m other
 mkdir -p /etc/edtech /opt/app /usr/local/lib/edtech /var/lib/edtech-ops/.ssh /k; cp /repo/scripts/server/deploy.sh /usr/local/lib/edtech/
 printf 'APP_DIR=/opt/app\n' > /etc/edtech/deploy.conf; printf 'CLIENT_SLUG=demo\n' > /opt/app/.env
@@ -154,18 +154,25 @@ reset; ln -s /etc/victim $H/.ssh/.authorized_keys.edtech-access; add "$(pub a)" 
 is "a link where the new file is made: taken away, not followed" "$rc $(f status) $(cat /etc/victim) $(ls -A $H/.ssh)" "0 added keep authorized_keys"
 
 # ── cut off ──
-reset; (ulimit -f 0; add "$(pub a)" | timeout 40 bash $S add) > /tmp/out 2> /dev/null; rc=$?
-is "no byte can be written: the old file" "$(same)" "same"
+H=/full; F=$H/.ssh/authorized_keys; usermod -d /full deploy   # a file system of 256 KB (docker run --tmpfs)
+install -d -m 700 -o deploy -g deploy $H/.ssh; chown deploy:deploy $H; chmod 750 $H
+cp /tmp/before $F; chown deploy:deploy $F; chmod 600 $F; cp $F /tmp/before; cat /dev/zero > $H/fill 2> /dev/null
+add "$(pub a)" | run add; is "the disk is full: the old file, whole, and nothing left behind" "$(sum) $(ls -A $H/.ssh)" "5 failed write_failed 5 same authorized_keys"
+rm $H/fill; add "$(pub a)" | run add; is "the disk has room again: added" "$rc $(f status)" "0 added"
+H=/home/deploy; F=$H/.ssh/authorized_keys; usermod -d $H deploy
 exec 7> /run/edtech-access.lock; flock 7; reset; add "$(pub a)" | run add; is "another change is at work" "$(sum)" "3 busy busy 3 same"; exec 7>&-
-wrong=""; seen_old=0; seen_new=0
-for i in $(seq 0 40); do
-  reset; { add "$(pub a)" | setsid bash $S add > /dev/null 2>&1; } & p=$!
-  sleep "$(python3 -c "print($i*0.008)")"; pkill -KILL -f 'server-access.sh add'; pkill -KILL -u deploy; wait $p 2> /dev/null
+reset; t0=$(date +%s%N); add "$(pub a)" | run add; took=$((($(date +%s%N) - t0) / 1000000))
+wrong=""; seen_old=0; seen_new=0; killed=0
+for i in $(seq 0 79); do   # spread over the whole time that one call takes, the last ones after its end
+  reset; add "$(pub a)" > /tmp/req; bash $S add < /tmp/req > /tmp/cut 2> /dev/null & p=$!
+  sleep "$(python3 -c "print($i * $took / 70000)")"
+  pkill -KILL -u deploy; kill -KILL $p 2> /dev/null && killed=$((killed + 1)); pkill -KILL -u deploy; { wait $p; } 2> /dev/null
   if [ "$(same)" = same ]; then seen_old=$((seen_old + 1)); elif cmp -s $F /tmp/want; then seen_new=$((seen_new + 1)); else wrong+=" $i"; fi
   add "$(pub a)" | run add; [ "$rc" = 0 ] && cmp -s $F /tmp/want && [ "$(ls -A $H/.ssh)" = authorized_keys ] || wrong+=" again:$i:$rc"
 done 2> /dev/null
-is "killed at 41 moments: the old or the new file, and the next call finishes" "$wrong" ""
-echo "      (the old file $seen_old times, the new one $seen_new times)"
+is "killed at 80 moments of a call of $took ms: the old or the new file, and the next call finishes" "$wrong" ""
+is "... and the kills did hit: both files were seen" "$([ $killed -ge 30 ] && [ $seen_old -ge 10 ] && [ $seen_new -ge 1 ] && echo yes || echo "killed $killed old $seen_old new $seen_new")" "yes"
+echo "      (killed $killed; the old file $seen_old times, the new one $seen_new times)"
 reset; for i in $(seq 1 8); do { add "$(pub m$i)" k$i | bash $S add > /tmp/par.$i 2> /dev/null; } & done; wait
 is "eight at the same time: all of them are in" "$(grep -c edtech-access: $F) $(cat /tmp/par.* | grep -c '"status":"added"')" "8 8"
 echo "failures: $FAILS"
@@ -173,6 +180,6 @@ echo "failures: $FAILS"
 INNER
 IMAGE=python:3.13-slim   # docker/backend/Dockerfile.prod
 docker image inspect "$IMAGE" > /dev/null 2>&1 || "$ROOT/scripts/hub-pull.sh" "$IMAGE" || exit 1
-docker run --rm --init -v "$ROOT:/repo:ro" -v "$INNER_FILE:/inner.sh:ro" -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" bash /inner.sh; rc=$?
+docker run --rm --init --tmpfs /full:size=256k -v "$ROOT:/repo:ro" -v "$INNER_FILE:/inner.sh:ro" -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" bash /inner.sh; rc=$?
 rm -f "$INNER_FILE"
 exit $rc
