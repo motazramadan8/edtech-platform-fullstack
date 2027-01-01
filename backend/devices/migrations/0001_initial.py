@@ -70,6 +70,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='studentdevice',
-            constraint=models.UniqueConstraint(condition=models.Q(('removed_at__isnull', True)), fields=('user', 'device_id'), name='one_active_row_per_device'),
+            constraint=models.UniqueConstraint(condition=models.Q(('removed_at__isnull', True), models.Q(('device_id', ''), _negated=True)), fields=('user', 'device_id'), name='one_active_row_per_device'),
         ),
     ]

@@ -30,8 +30,9 @@ class StudentDevice(models.Model):
 
     class Meta:
         default_permissions = ()   # views use the student tracks' and the settings' existing permissions
-        constraints = [models.UniqueConstraint(fields=['user', 'device_id'], condition=models.Q(removed_at__isnull=True),
-                                               name='one_active_row_per_device')]
+        constraints = [models.UniqueConstraint(
+            fields=['user', 'device_id'], condition=models.Q(removed_at__isnull=True) & ~models.Q(device_id=''),
+            name='one_active_row_per_device')]
 
 
 class StudentDeviceLimit(models.Model):

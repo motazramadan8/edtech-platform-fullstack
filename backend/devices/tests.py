@@ -189,13 +189,22 @@ class RefuseTests(_Base):
         self.assertEqual(self.login(2).status_code, 200)
         self.assertEqual(StudentDevice.objects.get(device_id=browser(1)).removed_reason, 'IDLE')
 
-    def test_apps_that_send_no_usable_id_share_one_unknown_device(self):
+    def test_each_sign_in_without_a_usable_id_takes_a_slot_of_its_own(self):
+        """One shared "unknown" slot would let any number of browsers in by sending no id."""
         self.academy(1)
         self.assertEqual(self.login().status_code, 200)
         for bad in ('short', 'x' * 65, 'has space in the id', "' OR 1=1 -- aaaaaaa", 'ق' * 20, 'a' * 20 + '\n', 5, ['a'], {'a': 1}, None, ''):
-            self.assertEqual(self.login(device_id=bad, device_kind=bad).status_code, 200, bad)
+            self.assertEqual(self.login(device_id=bad, device_kind=bad).status_code, 403, bad)
         self.assertEqual(list(StudentDevice.objects.values_list('device_id', 'kind')), [('', '')])
-        self.assertEqual(self.login(1).status_code, 403)
+        self.academy(3)
+        tokens = [self.login().json(), self.login(device_id='short').json()]
+        self.assertEqual(self.active(), {''})
+        self.assertEqual(StudentDevice.objects.filter(removed_at__isnull=True).count(), 3)
+        self.assertEqual(self.login().status_code, 403)
+        services.sign_out(StudentDevice.objects.latest('pk'), StudentDevice.STAFF)   # one of them, not all
+        self.assertEqual([self.me(t['access']).status_code for t in tokens], [200, 401])
+        self.assertEqual(self.login(1).status_code, 200)   # its place is free
+        self.assertEqual(self.login(2).status_code, 403)
 
     def test_another_students_device_id_gives_nothing(self):
         self.academy(1)
@@ -301,6 +310,11 @@ class RefreshTests(_Base):
         answered = self.refresh(self.refresh(self.before_the_feature()['refresh']).json()['refresh'], device_id=browser(1))
         self.assertEqual(answered.status_code, 200)
         self.assertEqual(self.active(), {'', browser(1)})
+        second = self.refresh(self.refresh(self.before_the_feature()['refresh']).json()['refresh'])
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(StudentDevice.objects.filter(device_id='', removed_at__isnull=True).count(), 2)   # not shared
+        self.refresh(second.json()['refresh'])
+        self.assertEqual(StudentDevice.objects.count(), 3)   # a later refresh of the same session adds none
 
     def test_a_used_or_broken_token_is_refused_as_before(self):
         for first in (self.before_the_feature(), self.login(1).json()):

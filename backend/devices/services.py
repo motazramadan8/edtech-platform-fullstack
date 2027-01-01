@@ -85,7 +85,10 @@ def _free_idle(user, now):
 
 
 def _seen(user, device_id, kind, now):
-    """The student's active row of this browser, marked as seen now, or None."""
+    """The student's active row of this browser, marked as seen now, or None. Without an id nobody can tell one browser
+    from another, so it is always a new device: else any number of them would share one slot."""
+    if device_id == '':
+        return None
     device = StudentDevice.objects.filter(user=user, device_id=device_id, removed_at__isnull=True).first()
     if device is not None:
         device.last_seen, device.kind = now, kind or device.kind
