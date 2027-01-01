@@ -146,6 +146,21 @@ describe("QuestionForm photo", () => {
     expect([...(h.saves[1].body as FormData).keys()]).toEqual(["image"]);
   });
 
+  it("another photo does not keep the old one's description; choosing again before saving keeps what was typed", async () => {
+    const onClose = vi.fn();
+    draw({ ...bankQuestion(), image_alt: "The old answer" }, onClose);
+    expect(altBox()!).toHaveValue("The old answer");
+    fireEvent.change(input(), { target: { files: [png()] } });
+    expect(altBox()!).toHaveValue("");
+    fireEvent.change(altBox()!, { target: { value: "A red bus" } });
+    fireEvent.change(input(), { target: { files: [png()] } });
+    expect(altBox()!).toHaveValue("A red bus");
+    fireEvent.change(altBox()!, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(h.saves[0].body).toMatchObject({ image_alt: "" });
+  });
+
   it("a description emptied after a refused photo is sent again, not left as first saved", async () => {
     h.failImage = { status: 400, data: { image: ["Refused."] } };
     draw(bankQuestion({ image_url: null }));

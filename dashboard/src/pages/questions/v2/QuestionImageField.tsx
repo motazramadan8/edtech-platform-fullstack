@@ -61,6 +61,7 @@ export function QuestionImageField({ questionId, url, change, onChange, alt, onA
     if (f.size > IMAGE_MAX_MB * 1024 * 1024) { setRejected(t("questionImage.tooLarge", { mb: IMAGE_MAX_MB })); return; }
     setRejected(null);
     setPreview(f);
+    if (!file) onAlt("");   // the description was of the photo that is being replaced
     onChange({ file: f, removed: false });
   }
 
