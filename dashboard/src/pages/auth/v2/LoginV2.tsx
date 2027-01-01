@@ -19,8 +19,9 @@ import { useStaffLogin } from "../useStaffLogin";
 // 16px on a phone: iOS zooms into a field with smaller text
 const FIELD = "h-12 text-base sm:text-sm";
 
+/** Always on a white tile, in dark too: a dark mark would be lost on the dark card or on the client's own colour. */
 function Mark({ className }: { className: string }) {
-  return <img src={iconmark} alt="" data-brand-mark className={cn("shrink-0 bg-ui-card object-contain", className)} />;
+  return <img src={iconmark} alt="" data-brand-mark className={cn("shrink-0 bg-[var(--ui-neutral-0)] object-contain", className)} />;
 }
 
 function Toggles() {
