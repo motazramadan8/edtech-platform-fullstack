@@ -1044,9 +1044,12 @@ class Command(BaseCommand):
         if ig is not None:
             Enrollment.objects.get_or_create(user=ig, course=paid_a, defaults={'source': 'ADMIN'})
             self.enrolled[ig.pk].append((paid_a, ig.date_joined + timedelta(days=1)))
+        paid_now = False
         for user, *_rest in others[::5]:
             if user.pk not in camp_pending:
                 when = self.now - timedelta(days=self.rng.randint(3, 12))
+                if not paid_now:   # one is paid right now: "this month" on the home page is not empty on the 1st either
+                    when, paid_now = self.now - timedelta(hours=3), True
                 self._order(user, [camp], when)
                 self.enrolled[user.pk].append((camp, when + timedelta(hours=3)))
 
