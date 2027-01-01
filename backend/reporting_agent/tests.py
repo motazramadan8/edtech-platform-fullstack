@@ -18,6 +18,9 @@ VENDORED_SHA256 = {  # VENDORED.md: control-plane a04eb33
     'schema/report-v2.json': 'cabc4500d5eab0059af26ead85a1ccdd600a13004fa7ec405e0569028b003031',
     'schema/report-v3.json': 'ca95ffe61ad0cf61fa6714962d223e02cfa3c10d3d1186ec32b0a7b4558de5fb',
     'schema/report-v4.json': 'bf7539b2478e61c3d10730cc57d7990f0e9be3317e200ccce0143bad5ca782c0',
+    # control-plane a39927dc, with other import lines
+    'learning_base.py': 'bdb8a942cfbf8544f496a3be68ce4d33252e11feb812e20906c96bbe7a0fc77f',
+    'learning_schema.py': '2d325fc5a61586d351ff2d4a1547548ae5a6f9a25ade67c969375af4d752a5db',
 }
 SERVER = '00000000-0000-4000-8000-000000000001'
 TOKEN = 'abcdefghijkl.' + 'A' * 43
