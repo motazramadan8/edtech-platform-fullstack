@@ -4,10 +4,14 @@ The reporting agent (reporting_agent/learning.py) asks for the days of a night (
 (`prepare`), signs and sends it, and tells the panel's answer (`settle`). All of it runs only when the agent asks, and the
 agent asks only on a server that is told to (docs/LEARNING_DOCUMENT.md).
 
-Every night the last 31 closed days are counted again and only those that changed are sent, so a missed night is made good
-by the next one, for 30 nights. Only the state of a missed day is gone: it is true for its own night alone.
+A number that was sent is never changed. A day is counted once, kept here and sent from there, as often as it takes; a later
+revision only adds exams whose last answers a teacher has marked since. Counting a day again and sending what is different
+would give away what one student changed. So every revision of a day is a part of one and the same document, and what holds
+for one document (withhold.py) holds for all of them together.
+
+A missed night is made good by the next one, for 30 nights. Only the state of a missed day is gone: it is true for its own
+night alone.
 """
-import hashlib
 import json
 import logging
 from contextlib import contextmanager
@@ -26,11 +30,10 @@ from observability.stats import _students
 logger = logging.getLogger(__name__)
 SCHEMA = 'edtech-learning/1'
 TZ_NAME = 'Africa/Cairo'
-AGAIN_DAYS = 30              # a closed day is counted again on each of the 30 nights after its own
+AGAIN_DAYS = 30              # a closed day is gone through on each of the 30 nights after its own
 FIRST_DAY = date(2024, 1, 1)   # the panel takes no day before it
-MAX_REVISION = 10 ** 6
 STATEMENT_TIMEOUT_MS = 20_000
-FINAL = frozenset({'day_too_old', 'too_many_revisions'})   # the panel takes this day no more, whatever it says
+FINAL = frozenset({'conflict', 'day_too_old', 'too_many_revisions'})   # nothing more is sent of this day
 
 
 class BadRequest(ValueError):
@@ -86,7 +89,7 @@ def _count_state(row):
     """Counts the state of the day that has just closed and keeps it. A count that fails is tried again with the day's own
     document, and then the day goes without: the counts of the days do not wait for it."""
     from courses.question_types import speaking_enabled
-    if row.state is not None or row.state_done:
+    if row.state is not None or row.content is not None or not figures.has_state(row.day):   # with the first revision or never
         return
     try:
         speaking = speaking_enabled()
@@ -95,31 +98,71 @@ def _count_state(row):
     except Exception as exc:  # noqa: BLE001 - the text of a database error may hold a value: only its class is logged
         logger.error('event=learning_state_failed day=%s error=%s', row.day, type(exc).__name__)
         return
-    LearningDay.objects.filter(pk=row.pk, state__isnull=True, state_done=False).update(
+    LearningDay.objects.filter(pk=row.pk, state__isnull=True, content__isnull=True).update(
         state={'state': state, 'truncated': sorted(truncated)})
+
+
+def _days(closed):
+    joined = get_user_model().objects.filter(_students()).aggregate(first=Min('date_joined'))['first']
+    if joined is None:
+        return []
+    first = max(closed - timedelta(days=AGAIN_DAYS), joined.astimezone(figures.TZ).date(), FIRST_DAY)
+    return [first + timedelta(days=n) for n in range((closed - first).days + 1)]
 
 
 def start():
     """The days to go through tonight, oldest first (the last day of a month needs the ones before it). The state of the day
     that has just closed is counted and kept here, before anything is sent: no other night can count it."""
     closed = today() - timedelta(days=1)
-    joined = get_user_model().objects.filter(_students()).aggregate(first=Min('date_joined'))['first']
-    if joined is None:
-        return []
-    first = max(closed - timedelta(days=AGAIN_DAYS), joined.astimezone(figures.TZ).date(), FIRST_DAY)
-    if first > closed:
-        return []
-    _count_state(_row(closed, closed))
-    return [first + timedelta(days=n) for n in range((closed - first).days + 1)]
+    days = _days(closed)
+    if days:
+        _count_state(_row(closed, closed))
+    return days
 
 
 def _last_of_month(day):
     return (day + timedelta(days=1)).day == 1
 
 
+def _before(day, closed):
+    """{day: its exams sent as "<10"} of the month before `day`, its last day; None while one of them is still to be counted:
+    the rest is counted once, over days that are fixed. A day that cannot be counted falls out after its 30 nights."""
+    month = [d for d in _days(closed) if day.replace(day=1) <= d < day]
+    fixed = dict(LearningDay.objects.filter(day__gte=day.replace(day=1), day__lt=day, content__isnull=False)
+                 .values_list('day', 'small'))
+    return fixed if all(d in fixed for d in month) else None
+
+
+def _count(row, last, before):
+    """(the content of the day, its exams sent as "<10", whether it is done). What `row.content` has stays as it is."""
+    held = row.content
+
+    def left(ids, lists):   # of an exam that was sent nothing is open, whatever became of it
+        return bool(ids - {exam['id'] for exam in lists['exams']})
+    with _snapshot():
+        if held is None:
+            base, found = figures.day_counts(row.day, row.tracker, last)
+            small, cut = found.small, set()
+        else:
+            base, found = {key: held[key] for key in ('hours', 'devices')}, figures.day_exams(row.day, last)
+            small, cut = row.small, set(held['cut'])
+        lists, more = figures.add(held or {'exams': [], 'questions': []}, found)
+        later = False
+        content, waiting = {**base, **lists, 'rest': None}, left(found.waiting, lists)
+        cut |= more
+        if before is not None:
+            rest = figures.month_rest({**before, row.day: small}, last)
+            lists, more = figures.add((held or {}).get('rest') or {'exams': [], 'questions': []}, rest)
+            cut |= more | ({'rest'} if left(rest.missing, lists) else set())
+            later = left(rest.waiting, lists)
+            content['rest'] = {**lists, 'withheld': later or 'rest' in cut}
+    content['cut'] = sorted(cut)
+    content['waiting'] = waiting
+    return content, small, last or not (waiting or later)
+
+
 def prepare(day):
-    """The document of `day` without `server` (the agent knows it), or None when the panel has all that it says, or refused
-    exactly this."""
+    """The document of `day` without `server` (the agent knows it), or None when there is nothing to send of it now."""
     closed = today() - timedelta(days=1)
     if not max(closed - timedelta(days=AGAIN_DAYS), FIRST_DAY) <= day <= closed:
         raise BadRequest
@@ -128,50 +171,47 @@ def prepare(day):
         return None
     if day == closed:
         _count_state(row)
-    with _snapshot():
-        counts, truncated, withheld = figures.day_counts(day, row.tracker)
-        rest = None
-        if _last_of_month(day):
-            sent = dict(LearningDay.objects.filter(day__gte=day.replace(day=1), day__lt=day, revision__gt=0)
-                        .values_list('day', 'withheld'))
-            rest, more = figures.month_rest({**sent, day: withheld})
-            truncated |= more
-    said = {'measured_by': {'tracker': 'on' if row.tracker else 'off', 'watch': row.watch}, 'truncated': sorted(truncated),
-            'counts': counts, 'rest': rest}
-    digest = hashlib.sha256(canonical(said)).hexdigest()
-    now = timezone.now()
-    with transaction.atomic():
-        row = LearningDay.objects.select_for_update().get(pk=row.pk)
-        if digest != row.content_sha256 or (row.kept and row.state is not None):
-            row.revision, row.content_sha256, row.kept, row.refused_code = row.revision + 1, digest, False, ''
-        row.withheld, row.counted_at = withheld, now
-        row.save()
+    if not row.done:
+        before = _before(day, closed) if _last_of_month(day) else None
+        if before is None and _last_of_month(day):
+            return None
+        content, small, done = _count(row, day == closed - timedelta(days=AGAIN_DAYS), before)
+        with transaction.atomic():
+            seen, row = row.revision, LearningDay.objects.select_for_update().get(pk=row.pk)
+            if row.revision == seen:   # or another request was first: what it kept is sent
+                if content != row.content:
+                    row.revision, row.kept, row.refused_code = seen + 1, False, ''
+                row.content, row.small, row.done, row.counted_at = content, small, done, timezone.now()
+                row.save()
     if row.kept or row.refused_code:
         return None
-    state = row.state or {'state': None, 'truncated': []}
-    return {'schema': SCHEMA, 'client': settings.CLIENT['SLUG'], 'day': day.isoformat(), 'revision': row.revision,
-            'generated_at': now.astimezone(dt_timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'tz': TZ_NAME, **said,
-            'state': state['state'], 'truncated': sorted({*said['truncated'], *state['truncated']})}
+    return _document(row)
 
 
-def settle(day, revision, outcome, *, code='', highest=None):
-    """What the panel answered to that revision. `kept`: it has it. `conflict`: it has another document under the number (this
-    database was restored from a backup): the next one goes above `highest`, without a state. `state_twice`: it has a state
-    of the day already. `refused`: the same content is not sent again."""
+def _document(row):
+    content, state = row.content, row.state or {'state': None, 'truncated': []}
+    truncated = {*content['cut'], *state['truncated'], *(('exams', 'questions') if content['waiting'] else ())} - {'rest'}
+    return {'schema': SCHEMA, 'client': settings.CLIENT['SLUG'], 'day': row.day.isoformat(), 'revision': row.revision,
+            'generated_at': timezone.now().astimezone(dt_timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'tz': TZ_NAME,
+            'measured_by': {'tracker': 'on' if row.tracker else 'off', 'watch': row.watch}, 'truncated': sorted(truncated),
+            'state': state['state'], 'counts': {key: content[key] for key in ('hours', 'devices', 'exams', 'questions')},
+            'rest': content['rest']}
+
+
+def settle(day, revision, outcome, *, code=''):
+    """What the panel answered to that revision. `kept`: it has it. `conflict`: it has another document under the number, as
+    this database was restored from a backup. Its numbers were counted another time, so nothing more is sent of the day.
+    `state_twice`: it has a state of the day already. `refused`: the same content is not sent again."""
     with transaction.atomic():
-        row = LearningDay.objects.select_for_update().filter(day=day, revision=revision).first()
+        row = LearningDay.objects.select_for_update().filter(day=day, revision=revision, content__isnull=False).first()
         if row is None:
             raise BadRequest
         if outcome == 'kept':
-            row.kept, row.kept_at, row.refused_code = True, timezone.now(), ''
-            if row.state is not None:
-                row.state, row.state_done = None, True
-        elif outcome in ('conflict', 'state_twice'):
-            row.state, row.state_done = None, True
-            if outcome == 'conflict':
-                if type(highest) is not int or not 0 < highest < MAX_REVISION:
-                    raise BadRequest
-                row.revision = max(highest, revision) + 1
+            row.kept, row.kept_at, row.refused_code, row.state = True, timezone.now(), '', None
+        elif outcome == 'state_twice':
+            row.state = None
+        elif outcome == 'conflict':
+            row.refused_code, row.state = 'conflict', None
         elif outcome == 'refused':
             row.refused_code = code
         else:

@@ -99,11 +99,11 @@ class DayFigures(TestCase):
             attempt(user, self.exam, at(DAY, 20), pct=10.0, status='REVIEWED', final=55.5)
         attempt(self.users[0], self.exam, at(DAY - timedelta(days=1), 23, 59))   # another day: and so one retake more
         attempt(self.users[1], self.exam, at(DAY + timedelta(days=1), 0))
-        exams, questions, truncated, withheld = figures.day_exams(DAY)
-        self.assertEqual(exams, [{'id': self.exam.pk, 'title': None, 'attempts': 40, 'retakes': 11, 'ungraded': 0,
+        found = figures.day_exams(DAY)
+        self.assertEqual([exam.row for exam in found.exams], [{'id': self.exam.pk, 'title': None, 'attempts': 40, 'retakes': 11, 'ungraded': 0,
                                   'with_pass_mark': 40, 'passed': 28, 'failed': 12,
                                   'score_sum': 18 * 8000 + 12 * 3330 + 10 * 5550}])
-        self.assertEqual((questions, truncated, withheld), ([], set(), {'exams': [], 'questions': []}))
+        self.assertEqual((found.exams[0].questions, found.small, found.waiting), ([], [], set()))
 
     def test_staff_and_demo_accounts_are_in_no_figure(self):
         DemoRecord.objects.create(obj=self.users[0])
@@ -111,8 +111,8 @@ class DayFigures(TestCase):
         for user in self.users:
             attempt(user, self.exam, at(DAY))
             session(user, at(DAY), word='phone')
-        counts, *_ = figures.day_counts(DAY, True)
-        self.assertEqual(counts['exams'][0]['attempts'], 28)
+        counts, found = figures.day_counts(DAY, True)
+        self.assertEqual(found.exams[0].row['attempts'], 28)
         self.assertEqual(counts['devices']['phone'], 28)
         self.assertEqual(counts['hours'][12], 28)
         self.assertEqual(figures.day_state(DAY, False)[0]['activity']['active_30d'], 28)
@@ -123,44 +123,68 @@ class DayFigures(TestCase):
         self.exam.save()
         for user in self.users:
             attempt(user, self.exam, at(DAY), pct=70.0)
-        row = figures.day_exams(DAY)[0][0]
+        row = figures.day_exams(DAY).exams[0].row
         self.assertEqual([row[k] for k in ('with_pass_mark', 'passed', 'failed', 'score_sum')], [0, 0, 0, 30 * 7000])
 
     def test_few_students_with_many_attempts_are_few(self):
         for _ in range(5):
             for user in self.users[:9]:
                 attempt(user, self.exam, at(DAY), answers=[answer(1)])
-        exams, questions, _truncated, withheld = figures.day_exams(DAY)
-        self.assertEqual({v for k, v in exams[0].items() if k not in ('id', 'title')}, {SMALL})
-        self.assertEqual({v for k, v in questions[0].items() if k not in ('id', 'exam_id', 'small_side')}, {SMALL})
-        self.assertEqual(withheld, {'exams': [self.exam.pk], 'questions': [[self.exam.pk, 1]]})
+        found = figures.day_exams(DAY)
+        row, (question,) = found.exams[0].row, found.exams[0].questions
+        self.assertEqual({v for k, v in row.items() if k not in ('id', 'title')}, {SMALL})
+        self.assertEqual({v for k, v in question.items() if k not in ('id', 'exam_id', 'small_side')}, {SMALL})
+        self.assertEqual(found.small, [self.exam.pk])
 
-    def test_the_marks_of_a_question(self):
-        rows = []
+    def test_the_marks_of_an_exam(self):
         for n, user in enumerate(self.users):
-            rows.append(attempt(user, self.exam, at(DAY), answers=[
-                answer(5, 0.5 if n < 12 else 0, 1), answer(6, 1 if n else 0), answer(7, 2, 2), answer(8, manual=True, marks=3)]))
-        for row in rows[:15]:
-            AnswerReview.objects.create(attempt=row, question_id=8, marks_awarded=1.5)
-        _exams, questions, truncated, _withheld = figures.day_exams(DAY)
-        base = {'exam_id': self.exam.pk}
-        self.assertEqual(questions, [
-            {'id': 5, **base, 'answered': 30, 'marks_earned': 600, 'marks_possible': 3000, 'small_side': None},
-            {'id': 6, **base, 'answered': 30, 'marks_earned': HIDDEN, 'marks_possible': 3000, 'small_side': 'lost'},
-            {'id': 7, **base, 'answered': 30, 'marks_earned': 6000, 'marks_possible': 6000, 'small_side': None},
-            {'id': 8, **base, 'answered': 15, 'marks_earned': 2250, 'marks_possible': 4500, 'small_side': None}])
-        self.assertEqual(truncated, set())
+            attempt(user, self.exam, at(DAY), pct=75.0 if n < 12 else 50.0, answers=[
+                answer(5, 0.5 if n < 12 else 0, 1), answer(6, 1 if n < 15 else 0), answer(7, 2, 2)])
+        (exam,) = figures.day_exams(DAY).exams
+        base = {'exam_id': self.exam.pk, 'answered': 30, 'small_side': None}
+        self.assertEqual(exam.questions, [
+            {'id': 5, **base, 'marks_earned': 600, 'marks_possible': 3000},
+            {'id': 6, **base, 'marks_earned': 1500, 'marks_possible': 3000},
+            {'id': 7, **base, 'marks_earned': 6000, 'marks_possible': 6000}])
+        self.assertEqual(exam.row['score_sum'], 12 * 7500 + 18 * 5000)
 
-    def test_a_question_that_would_tell_how_many_wait_is_left_out(self):
+    def marks(self, exam):
+        return {exam.row['score_sum'], *(row['marks_earned'] for row in exam.questions)}
+
+    def test_one_question_with_a_small_side_withholds_every_mark(self):
         for n, user in enumerate(self.users):
-            attempt(user, self.exam, at(DAY), answers=[answer(5, manual=n < 2)])
-        _exams, questions, truncated, withheld = figures.day_exams(DAY)
-        self.assertEqual((questions, truncated, withheld['questions']), ([], {'questions'}, [[self.exam.pk, 5]]))
+            attempt(user, self.exam, at(DAY), pct=50.0, answers=[answer(5, n < 15), answer(6, 1 if n else 0)])
+        self.assertEqual(self.marks(figures.day_exams(DAY).exams[0]), {HIDDEN})
+
+    def test_a_withheld_number_of_passed_withholds_every_mark(self):
+        """QA's case: one question of 100 marks, pass mark 40. 28,999,000 of 30 students is one 0, and so one who failed."""
+        type(self.exam).objects.filter(pk=self.exam.pk).update(pass_mark_pct=40)
+        for n, user in enumerate(self.users):
+            mark = 0 if n == 0 else 99.99 if n < 11 else 100
+            attempt(user, self.exam, at(DAY), pct=mark, answers=[answer(1, mark, 100)])
+        (exam,) = figures.day_exams(DAY).exams
+        self.assertEqual((exam.row['failed'], self.marks(exam)), (SMALL, {HIDDEN}))
+
+    def test_a_question_that_some_attempts_miss_is_left_out(self):
+        for n, user in enumerate(self.users):
+            attempt(user, self.exam, at(DAY), answers=[answer(4), *([answer(5)] if n > 1 else [])])
+        found = figures.day_exams(DAY)
+        self.assertEqual(([row['id'] for row in found.exams[0].questions], found.exams[0].whole), ([4], False))
+        self.assertEqual(self.marks(found.exams[0]), {HIDDEN})
+        self.assertEqual(figures.add({'exams': [], 'questions': []}, found)[1], {'questions'})
+
+    def test_an_exam_that_waits_for_a_teacher_comes_later(self):
+        for n, user in enumerate(self.users):
+            attempt(user, self.exam, at(DAY), status='PENDING' if n < 12 else 'AUTO', answers=[answer(5, manual=n < 12)])
+        found = figures.day_exams(DAY)
+        self.assertEqual((found.exams, found.waiting), ([], {self.exam.pk}))
+        (exam,) = figures.day_exams(DAY, last=True).exams   # no later night: as it is
+        self.assertEqual((exam.row['ungraded'], exam.row['passed'], exam.questions, exam.row['score_sum']), (12, 18, [], HIDDEN))
 
     def test_broken_answers_do_no_harm(self):
         for user in self.users:
-            attempt(user, self.exam, at(DAY), answers=['x', None, {'marks': 1}, {'id': 'a'}, {'id': True}, answer(3)])
-        self.assertEqual([row['id'] for row in figures.day_exams(DAY)[1]], [3])
+            attempt(user, self.exam, at(DAY), answers=['x', None, {'marks': 1}, {'id': 'a'}, {'id': True}, answer(3), answer(3)])
+        self.assertEqual([(row['id'], row['answered']) for row in figures.day_exams(DAY).exams[0].questions], [(3, 30)])
 
     def test_the_hours(self):
         lecture, course = Factory.lecture(), Factory.course()
@@ -203,24 +227,23 @@ class DayFigures(TestCase):
         for n, day in enumerate(days):
             for user in self.users[n * 6:n * 6 + 6]:
                 attempt(user, self.exam, at(day), answers=[answer(5)])
-        held = {day: figures.day_exams(day)[3] for day in days}
-        rest, truncated = figures.month_rest(held)
-        self.assertEqual((rest['exams'][0]['attempts'], rest['questions'][0]['answered'], rest['withheld'], truncated),
-                         (18, 18, False, set()))
-        self.assertEqual(figures.month_rest({days[0]: held[days[0]]})[0], {'exams': [], 'questions': [], 'withheld': True})
-        self.assertEqual(figures.month_rest({days[0]: {}})[0], {'exams': [], 'questions': [], 'withheld': False})
+        held = {day: figures.day_exams(day).small for day in days}
+        rest = figures.month_rest(held)
+        self.assertEqual((rest.exams[0].row['attempts'], rest.exams[0].questions[0]['answered'], rest.missing), (18, 18, set()))
+        self.assertEqual(figures.month_rest({days[0]: held[days[0]]}), ([], [], set(), {self.exam.pk}))
+        self.assertEqual(figures.month_rest({days[0]: []}), ([], [], set(), set()))
 
     def test_a_rest_that_tells_its_days_is_left_out(self):
         for n in (0, 1):   # two days of under 10 with 18 together are 9 and 9
             for user in self.users[n * 9:n * 9 + 9]:
                 attempt(user, self.exam, at(DAY + timedelta(days=n)))
-        held = {day: figures.day_exams(day)[3] for day in (DAY, DAY + timedelta(days=1))}
-        self.assertEqual(figures.month_rest(held)[0], {'exams': [], 'questions': [], 'withheld': True})
+        held = {day: figures.day_exams(day).small for day in (DAY, DAY + timedelta(days=1))}
+        self.assertEqual(figures.month_rest(held), ([], [], set(), {self.exam.pk}))
         other = Factory.assessment()
         days = [DAY + timedelta(days=n) for n in range(11)]
         for day, user in zip(days, self.users):   # eleven days with one each
             attempt(user, other, at(day))
-        self.assertEqual(figures.month_rest({day: {'exams': [other.pk]} for day in days})[0]['withheld'], True)
+        self.assertEqual(figures.month_rest({day: [other.pk] for day in days}).missing, {other.pk})
 
     def test_the_caps(self):
         for user in self.users[:12]:
@@ -228,9 +251,10 @@ class DayFigures(TestCase):
         small = Factory.assessment()
         attempt(self.users[0], small, at(DAY))
         with mock.patch.object(figures, 'MAX_EXAMS', 1), mock.patch.object(figures, 'MAX_QUESTIONS', 5):
-            exams, questions, truncated, _withheld = figures.day_exams(DAY)
-        self.assertEqual(([e['id'] for e in exams], [q['id'] for q in questions]), ([self.exam.pk], [1, 2, 3, 4, 5]))
-        self.assertEqual(truncated, {'exams', 'questions'})
+            lists, cut = figures.add({'exams': [], 'questions': []}, figures.day_exams(DAY))
+        self.assertEqual(([e['id'] for e in lists['exams']], [q['id'] for q in lists['questions']]),
+                         ([self.exam.pk], [1, 2, 3, 4, 5]))
+        self.assertEqual(cut, {'exams', 'questions'})
 
 
 class StateFigures(TestCase):
@@ -329,9 +353,16 @@ class StateFigures(TestCase):
         got = figures.speaking(self.start, self.end, set(u.pk for u in self.users))
         self.assertEqual(got, {
             'with_recording': {'students': 25, 'exam_attempts': 24, 'score_sum': 24 * 5000},
-            'without_recording': {'students': 15, 'exam_attempts': 15, 'score_sum': 15 * 5000},
+            'without_recording': {'students': 15, 'exam_attempts': HIDDEN, 'score_sum': HIDDEN},
             'by_score': {'0_20': 10, '21_40': 0, '41_60': 0, '61_80': 0, '81_100': 15, 'not_scored': 0},
             'by_recordings': {'1': 13, '2_5': 12, '6_20': 0, 'over_20': 0}})
+        # a recording without any activity is in neither: the two sides are `active_30d`
+        fewer = figures.speaking(self.start, self.end, set(u.pk for u in self.users[2:]))
+        self.assertEqual((fewer['with_recording']['students'], fewer['without_recording']['students']), (23, 15))
+        # nobody else did an exam: the number would be that of all days together, and give away a withheld one
+        AssessmentAttempt.objects.filter(user__in=self.users[25:]).delete()
+        got = figures.speaking(self.start, self.end, set(u.pk for u in self.users))
+        self.assertEqual(got['with_recording'], {'students': 25, 'exam_attempts': HIDDEN, 'score_sum': HIDDEN})
         # few with one: nothing of them is said, and the others are hidden
         from speaking.models import SpeakingAttempt
         SpeakingAttempt.objects.filter(user__in=self.users[4:]).delete()
@@ -425,7 +456,9 @@ class Revisions(TestCase):
         with night(DAY):
             self.assertEqual(services.start(), [])
 
-    def test_sent_once_then_only_when_it_changes(self):
+    def test_counted_once_and_never_changed(self):
+        """QA's case: a mark changed after the day was sent, 240,000 to 241,125, is the mark of one student."""
+        everybody = [attempt(user, self.exam, at(DAY), pct=80.0) for user in self.users]
         with night(DAY):
             services.start()
             first = self.prepare()
@@ -433,17 +466,104 @@ class Revisions(TestCase):
             self.assertIsNotNone(first['state'])
             again = self.prepare()   # no answer came: the same number with the same content
             self.assertEqual({**again, 'generated_at': 0}, {**first, 'generated_at': 0})
-            services.settle(DAY, 1, 'kept')
-            self.assertIsNone(services.prepare(DAY))
-            services.start()   # the state is not counted a second time
-            self.assertIsNone(services.prepare(DAY))
+        AssessmentAttempt.objects.filter(pk=everybody[0].pk).update(final_pct=91.25, review_status='REVIEWED')
         attempt(self.users[0], self.exam, at(DAY))
+        session(self.users[0], at(DAY))
         with night(DAY + timedelta(days=1)):
             services.start()
+            again = self.prepare()
+            self.assertEqual({**again, 'generated_at': 0}, {**first, 'generated_at': 0})
+            services.settle(DAY, 1, 'kept')
+            self.assertIsNone(services.prepare(DAY))
+
+    def test_a_later_revision_only_adds_exams_that_are_marked_now(self):
+        written = Factory.assessment()
+        for user in self.users:
+            attempt(user, self.exam, at(DAY), pct=80.0)
+        rows = [attempt(user, written, at(DAY), status='PENDING') for user in self.users]
+        with night(DAY):
+            first = self.prepare()
+            self.assertEqual(([e['id'] for e in first['counts']['exams']], first['truncated']), ([self.exam.pk], ['exams', 'questions']))
+            services.settle(DAY, 1, 'kept')
+        mine = AssessmentAttempt.objects.filter(pk__in=[row.pk for row in rows])
+        mine.filter(pk__gt=rows[0].pk).update(review_status='REVIEWED', final_pct=60)
+        AssessmentAttempt.objects.filter(assessment=self.exam, user=self.users[0]).update(final_pct=10, review_status='REVIEWED')
+        with night(DAY + timedelta(days=1)):
+            self.assertIsNone(services.prepare(DAY))   # one still waits
+        mine.update(review_status='REVIEWED', final_pct=60)
+        with night(DAY + timedelta(days=2)):
             second = self.prepare()
-            self.assertEqual((second['revision'], second['state']), (2, None))
-            attempt(self.users[1], Factory.assessment(), at(DAY))   # changed again before an answer came
-            self.assertEqual(self.prepare()['revision'], 3)
+            self.assertEqual((second['revision'], second['state'], second['truncated']), (2, None, []))
+            self.assertEqual(second['counts']['exams'][0], first['counts']['exams'][0])
+            self.assertEqual(second['counts']['exams'][1]['score_sum'], 12 * 6000)
+            services.settle(DAY, 2, 'kept')
+        self.assertTrue(LearningDay.objects.get(day=DAY).done)
+
+    def test_an_exam_that_is_never_marked_goes_on_the_last_night(self):
+        for user in self.users:
+            attempt(user, self.exam, at(DAY), status='PENDING')
+        with night(DAY + timedelta(days=29)):
+            self.assertEqual(self.prepare()['counts']['exams'], [])
+        with night(DAY + timedelta(days=30)):
+            document = self.prepare()
+            self.assertEqual((document['revision'], document['counts']['exams'][0]['ungraded'], document['truncated']), (2, 12, []))
+            self.assertTrue(LearningDay.objects.get(day=DAY).done)
+
+    def test_whatever_changes_all_revisions_are_one_document(self):
+        """Random nights: marks, regrades, new attempts, deleted students, pass marks. What was said of an exam stays."""
+        end = date(2026, 11, 30)
+        for seed in range(8):
+            chance = random.Random(seed)
+            LearningDay.objects.all().delete()
+            AssessmentAttempt.objects.all().delete()
+            users = students(40, joined=at(date(2026, 11, 20)))
+            exams = [Factory.assessment() for _ in range(5)]
+            days = [end - timedelta(days=n) for n in range(5)]
+            for _ in range(200):
+                attempt(chance.choice(users), chance.choice(exams), at(chance.choice(days)), pct=chance.choice((20.0, 70.0)),
+                        status=chance.choice(('AUTO', 'AUTO', 'PENDING')), answers=[answer(1, chance.random() < .5)])
+            said = {}
+            for n in range(0, 34, chance.choice((1, 2, 5))):
+                with night(end + timedelta(days=n)), mock.patch.object(
+                        figures, 'day_counts', side_effect=figures.day_counts if chance.random() < .7 else RuntimeError):
+                    for day in days[::-1]:
+                        try:
+                            document = self.prepare(day)
+                        except (RuntimeError, services.BadRequest):
+                            continue
+                        if document is None:
+                            continue
+                        for block in ('counts', 'rest'):
+                            for name in ('exams', 'questions'):
+                                for row in (document[block] or {name: []})[name]:
+                                    key = day, block, name, row['id'], row.get('exam_id')
+                                    self.assertEqual(said.setdefault(key, row), row)
+                        self.assertEqual(said.setdefault((day, 'devices'), document['counts']['devices']), document['counts']['devices'])
+                        if chance.random() < .6:
+                            services.settle(day, document['revision'], 'kept')
+                for row in chance.sample(list(AssessmentAttempt.objects.all()), 30):
+                    AssessmentAttempt.objects.filter(pk=row.pk).update(review_status='REVIEWED', final_pct=chance.randint(0, 100))
+                attempt(chance.choice(users), chance.choice(exams), at(chance.choice(days)))
+                AssessmentAttempt.objects.filter(user=chance.choice(users)).delete()
+                type(exams[0]).objects.filter(pk=chance.choice(exams).pk).update(pass_mark_pct=chance.choice((None, 30, 60)))
+            self.assertTrue(said)
+
+    def test_the_state_goes_with_the_first_revision_or_never(self):
+        """QA's case: the state fails, the day goes without it, and a retry made another document with the same number."""
+        with night(DAY):
+            with mock.patch.object(figures, 'day_state', side_effect=RuntimeError), self.assertLogs('learning_report.services', 'ERROR'):
+                services.start()
+                first = self.prepare()
+            services.start()
+            again = self.prepare()
+        self.assertEqual((first['revision'], first['state']), (1, None))
+        self.assertEqual({**again, 'generated_at': 0}, {**first, 'generated_at': 0})
+
+    def test_a_state_that_fails_once_is_counted_with_the_day(self):
+        with night(DAY):
+            with mock.patch.object(figures, 'day_state', side_effect=RuntimeError), self.assertLogs('learning_report.services', 'ERROR'):
+                services.start()
+            self.assertIsNotNone(self.prepare()['state'])
 
     def test_the_state_waits_for_its_answer(self):
         with night(DAY):
@@ -453,50 +573,65 @@ class Revisions(TestCase):
             services.start()
             self.assertEqual(self.prepare()['state'], state)
 
+    def test_the_last_day_keeps_the_state_of_its_own_night_while_it_waits(self):
+        end = date(2026, 12, 31)
+        students(12, joined=at(end - timedelta(days=1)))
+        with night(end):
+            services.start()
+            self.assertIsNone(services.prepare(end))   # the day before is not counted yet
+        with night(end + timedelta(days=1)):
+            for day in services.start():
+                document = services.prepare(day)
+                if day == end:
+                    self.assertIsNotNone(checked(document)['state'])
+
+    def test_no_state_on_a_day_whose_30_days_are_one_month(self):
+        """`active_30d` would be the total of the month's column in the months of joining."""
+        days = [date(2027, 1, 1) + timedelta(days=n) for n in range(365)]
+        self.assertEqual([(d.month, d.day) for d in days if not figures.has_state(d)], [(4, 30), (6, 30), (9, 30), (11, 30)])
+        with night(date(2026, 11, 30)):
+            services.start()
+            self.assertIsNone(LearningDay.objects.get().state)
+
     def test_a_missed_night_has_counts_and_no_state(self):
         with night(DAY + timedelta(days=5)):
             services.start()
             document = self.prepare()
         self.assertEqual((document['revision'], document['state']), (1, None))
 
-    def test_conflict_and_a_second_state(self):
+    def test_after_a_conflict_the_day_is_closed(self):
+        """A restored database counts the day another time: sent above the other one, the two would tell what changed."""
         with night(DAY):
             services.start()
             self.prepare()
-            services.settle(DAY, 1, 'conflict', highest=7)
-            document = self.prepare()
-            self.assertEqual((document['revision'], document['state']), (8, None))
-            services.settle(DAY, 8, 'kept')
+            services.settle(DAY, 1, 'conflict')
+            attempt(self.users[0], self.exam, at(DAY))
             self.assertIsNone(services.prepare(DAY))
-            yesterday = DAY - timedelta(days=1)
-            self.prepare(yesterday)
-            LearningDay.objects.filter(day=yesterday).update(state={'state': self.state(), 'truncated': []})
-            self.assertIsNotNone(self.prepare(yesterday)['state'])
-            services.settle(yesterday, 1, 'state_twice')
-            document = self.prepare(yesterday)
-            self.assertEqual((document['revision'], document['state']), (1, None))
 
-    def state(self):
-        return figures.day_state(DAY - timedelta(days=1), False)[0]
-
-    def test_refused_content_is_not_sent_again_until_it_changes(self):
+    def test_a_second_state_is_left_out(self):
         with night(DAY):
             services.start()
+            first = self.prepare()
+            services.settle(DAY, 1, 'state_twice')
+            document = self.prepare()
+        self.assertEqual({**document, 'generated_at': 0}, {**first, 'generated_at': 0, 'state': None})
+
+    def test_refused_content_is_not_sent_again_until_something_is_added(self):
+        row = [attempt(user, self.exam, at(DAY), status='PENDING') for user in self.users][0]
+        with night(DAY):
             self.prepare()
             services.settle(DAY, 1, 'refused', code='bad_number')
             self.assertIsNone(services.prepare(DAY))
-            attempt(self.users[0], self.exam, at(DAY))
+            AssessmentAttempt.objects.filter(assessment=row.assessment).update(review_status='AUTO')
             self.assertEqual(self.prepare()['revision'], 2)
             services.settle(DAY, 2, 'refused', code='day_too_old')
-            attempt(self.users[1], Factory.assessment(), at(DAY))
-            self.assertIsNone(services.prepare(DAY))   # the day itself is closed for the panel
+            self.assertIsNone(services.prepare(DAY))
 
     def test_what_settle_does_not_take(self):
         with night(DAY):
             services.start()
             self.prepare()
-            for bad in (dict(revision=2, outcome='kept'), dict(revision=1, outcome='?'), dict(revision=1, outcome='conflict'),
-                        dict(revision=1, outcome='conflict', highest=10 ** 7)):
+            for bad in (dict(revision=2, outcome='kept'), dict(revision=1, outcome='?')):
                 with self.assertRaises(services.BadRequest):
                     services.settle(DAY, **bad)
             self.assertFalse(LearningDay.objects.get(day=DAY).kept)
@@ -536,6 +671,42 @@ class Revisions(TestCase):
                 document = self.prepare(day)
                 self.assertEqual(document['rest'] is not None, day == end)
         self.assertEqual(document['rest']['exams'][0]['attempts'], 12)
+
+    def test_the_rest_waits_for_every_day_of_its_month(self):
+        """QA's case: the count of 29 November fails once. A rest of 12 without it, then one of 15, would say 3."""
+        users = students(15, joined=at(date(2026, 11, 27)))
+        end = date(2026, 11, 30)
+        for day, some in ((27, users[:6]), (28, users[6:12]), (29, users[12:])):
+            for user in some:
+                attempt(user, self.exam, at(date(2026, 11, day)), pct=20.0 if day == 29 else 90.0)
+        real = figures.day_counts
+        sent = []
+        with night(end):
+            days = services.start()
+            with mock.patch.object(figures, 'day_counts', side_effect=lambda day, *more: real(day, *more)
+                                   if day.day != 29 else self.fail('the count fails')):
+                for day in days[:-1]:
+                    try:
+                        self.prepare(day)
+                    except AssertionError:
+                        pass
+                self.assertIsNone(services.prepare(end))   # not yet
+            self.prepare(date(2026, 11, 29))
+            sent.append(self.prepare(end))
+        for n in range(1, 32):
+            with night(end + timedelta(days=n)):
+                document = services.prepare(end) if n <= 30 else None
+                sent += [document] if document else []
+        self.assertEqual({(d['revision'], d['rest']['exams'][0]['attempts']) for d in sent}, {(1, 15)})
+
+    def test_a_day_that_never_counts_falls_out_of_the_rest(self):
+        end = date(2026, 11, 30)
+        with night(end + timedelta(days=28)):
+            self.assertIsNone(services.prepare(end))
+            services.prepare(date(2026, 11, 28))
+            self.assertIsNone(services.prepare(end))   # the 29th is missing
+        with night(end + timedelta(days=30)):   # the last night of the 30th: the 29th can go no more
+            self.assertIsNotNone(self.prepare(end)['rest'])
 
     def test_no_name_or_phone_leaves(self):
         course = Factory.course(title='A-title-to-find')
@@ -621,8 +792,11 @@ class Endpoint(TestCase):
                             break
                 documents = [json.loads(unb64(json.loads(gzip.decompress(b))['payload'])) for b in panel_end.bodies]
                 return [(d['day'], d['revision'], d['state'] is not None) for d in documents]
+            written = Factory.assessment()
+            for user in users:
+                attempt(user, written, at(DAY), status='PENDING')
             self.assertEqual(run(DAY), [('2026-11-16', 1, False), ('2026-11-17', 1, True)])
-            attempt(users[0], Factory.assessment(), at(DAY))   # seen later; the night after it is missed
+            AssessmentAttempt.objects.update(review_status='AUTO')   # marked the next day, and that night is missed
             self.assertEqual(run(DAY + timedelta(days=2)),
                              [('2026-11-17', 2, False), ('2026-11-18', 1, False), ('2026-11-19', 1, True)])
 

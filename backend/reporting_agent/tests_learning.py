@@ -52,9 +52,7 @@ class FakeBackend:
 
     def settle(self, day, revision, outcome, **more):
         self.settled.append((day, revision, outcome, *more.values()))
-        if outcome == 'conflict':
-            self.documents[day] = document(day, more['highest_revision'] + 1)
-        elif outcome != 'state_twice':
+        if outcome != 'state_twice':
             self.documents[day] = None
         return True
 
@@ -153,11 +151,13 @@ class SenderTests(unittest.TestCase):
         self.sender(FakeBackend(), FakePanel()).tick()
         self.assertEqual(ln.LearningState(self.dir).done, '2027-01-15')
 
-    def test_conflict_goes_again_at_once_above_the_highest(self):
-        backend, panel = FakeBackend('2027-01-14'), FakePanel((409, {'code': 'conflict', 'highest_revision': 7}))
-        self.sender(backend, panel).tick()
-        self.assertEqual([self.opened(b)[0]['revision'] for b in panel.bodies], [1, 8])
-        self.assertEqual(backend.settled, [('2027-01-14', 1, 'conflict', 7), ('2027-01-14', 8, 'kept')])
+    def test_a_conflict_closes_the_day(self):
+        for answer in ({'code': 'conflict', 'highest_revision': 7}, {}):
+            self.clock.t += 86400
+            backend, panel = FakeBackend('2027-01-13', '2027-01-14'), FakePanel((409, answer))
+            self.run_night(self.sender(backend, panel))
+            self.assertEqual([self.opened(b)[0]['day'] for b in panel.bodies], ['2027-01-13', '2027-01-14'])
+            self.assertEqual(backend.settled, [('2027-01-13', 1, 'conflict'), ('2027-01-14', 1, 'kept')])
 
     def test_state_twice_goes_again_at_once(self):
         backend, panel = FakeBackend('2027-01-14'), FakePanel((422, {'code': 'state_twice'}))
@@ -166,7 +166,7 @@ class SenderTests(unittest.TestCase):
 
     def test_a_day_that_never_settles_is_left(self):
         backend = FakeBackend('2027-01-14')
-        panel = FakePanel(*[(409, {'code': 'conflict', 'highest_revision': n}) for n in range(1, 50)])
+        panel = FakePanel(*[(422, {'code': 'state_twice'})] * 50)
         with self.assertLogs('reporting_agent.learning', 'ERROR'):
             self.run_night(self.sender(backend, panel))
         self.assertEqual(len(panel.bodies), ln.SENDS_PER_DAY)
@@ -199,7 +199,7 @@ class SenderTests(unittest.TestCase):
 
     def test_a_fault_in_the_set_up_stops_the_night(self):
         answers = [(422, {'code': c}) for c in sorted(ln.SET_UP)] + [
-            (422, {}), (400, {}), (411, {'code': 'length_required'}), (415, {'code': 'content_type'}), (302, {}), (409, {}), (200, {})]
+            (422, {}), (400, {}), (411, {'code': 'length_required'}), (415, {'code': 'content_type'}), (302, {}), (200, {})]
         for answer in answers:
             with self.subTest(answer=answer), self.assertLogs('reporting_agent.learning', 'ERROR'):
                 self.clock.t += 86400

@@ -1,7 +1,6 @@
 """The figures of the daily learning document (docs/LEARNING_DOCUMENT.md): one closed Cairo day, read only.
 
-Two kinds: the counts of the day (`day_counts`, counted again every night for 30 nights, as a late grade or an offline
-browser changes them) and the state at the end of the day (`day_state`, counted once, on its own night). Every number goes
+Two kinds: the counts of the day (`day_counts`) and the state at the end of the day (`day_state`, counted once, on its own night). Every number goes
 through withhold.py before it is put in the answer. A "student" is the one of the daily report
 (observability/stats.py `_students`): never staff, never an account made by `seed_demo`.
 
@@ -12,6 +11,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
@@ -111,77 +111,82 @@ def devices(day):
 
 
 # ── exams and questions ──────────────────────────────────────────────────────
+class Exam(NamedTuple):
+    """All that is sent of one exam on one day (or over its withheld days). It is made once and sent whole."""
+    row: dict
+    questions: list
+    whole: bool     # every question of it is in `questions`
+    small: bool     # fewer than 10 students
+    waiting: bool   # an attempt waits for a teacher
+
+
 class Tally:
     """Attempts at exams and the answers in them, added up over one day or over some withheld days."""
 
     def __init__(self):
-        self.attempts = defaultdict(list)    # exam -> [(student, a retake?, hundredths of a percent or None: waiting)]
-        self.answers = defaultdict(list)     # (exam, question) -> [(student, earned, possible)] in hundredths of a mark
+        self.attempts = defaultdict(list)   # exam -> [(student, a retake?, hundredths of a percent or None: waiting)]
+        self.answers = defaultdict(dict)    # exam -> question -> [(student, earned, possible)] in hundredths of a mark
 
-    def exam_row(self, exam, pass_mark):
-        rows = self.attempts[exam]
+    def exam(self, exam, pass_mark):
+        rows, answers = self.attempts[exam], self.answers[exam]
         everyone = group([user for user, _retake, _pct in rows])
-        if everyone.small:
-            return {'id': exam, 'title': None, **dict.fromkeys(
-                ('attempts', 'retakes', 'ungraded', 'with_pass_mark', 'passed', 'failed', 'score_sum'), SMALL)}
-        again, first = (group([u for u, retake, _pct in rows if retake is wanted]) for wanted in (True, False))
         waiting = [u for u, _retake, pct in rows if pct is None]
+        if everyone.small:
+            row = dict.fromkeys(('attempts', 'retakes', 'ungraded', 'with_pass_mark', 'passed', 'failed', 'score_sum'), SMALL)
+            few = {'answered': SMALL, 'marks_earned': SMALL, 'marks_possible': SMALL, 'small_side': None}
+            return Exam({'id': exam, 'title': None, **row}, [{'id': q, 'exam_id': exam, **few} for q in sorted(answers)],
+                        True, True, bool(waiting))
+        again, first = (group([u for u, retake, _pct in rows if retake is wanted]) for wanted in (True, False))
         graded = [(u, pct) for u, _retake, pct in rows if pct is not None]
         line = None if pass_mark is None else pass_mark * 100
-        sides = ([u for u, pct in graded if line is not None and pct >= line],
-                 [u for u, pct in graded if line is not None and pct < line], waiting)
-        out = wh.outcome(everyone, group(waiting), group([u for u, _pct in graded]), group(sides[0]), group(sides[1]),
-                         sum(pct for _u, pct in graded), pass_mark,
-                         union=lambda chosen: len(set().union(*(sides[i] for i in chosen))))
-        return {'id': exam, 'title': None, 'attempts': everyone.value, 'retakes': wh.beside(again, (everyone, first)),
-                **out._asdict()}
-
-    def question_row(self, key):
-        """The row, or None when its numbers cannot be sent."""
-        answers = self.answers[key]
-        answered = group([u for u, _earned, _possible in answers])
-        everyone = group([u for u, _retake, _pct in self.attempts[key[0]]])
-        if everyone.small:
-            out = wh.Answers(SMALL, SMALL, SMALL, None)
-        else:
-            out = wh.question(answered, self._missing(key), sum(e for _u, e, _p in answers), sum(p for _u, _e, p in answers),
-                              len({u for u, e, _p in answers if e > 0}), len({u for u, e, p in answers if e < p}))
-        return out and {'id': key[1], 'exam_id': key[0], **out._asdict()}
-
-    def _missing(self, key):
-        """The attempts at the exam without a marked answer to the question: waiting, or from before it was in the exam."""
-        rest = Counter(u for u, _retake, _pct in self.attempts[key[0]])
-        rest.subtract(u for u, _earned, _possible in self.answers[key])
-        return group([u for u, n in rest.items() for _ in range(max(n, 0))])
+        ends = ([u for u, pct in graded if line is not None and pct >= line],
+                [u for u, pct in graded if line is not None and pct < line], waiting)
+        out = wh.outcome(everyone, group(waiting), group([u for u, _pct in graded]), group(ends[0]), group(ends[1]), pass_mark,
+                         union=lambda chosen: len(set().union(*(ends[i] for i in chosen))))
+        # A question that is not in every attempt would tell by its `answered` how many miss it, and the schema has no word
+        # for that: it is left out, and the document says so.
+        everywhere = [q for q in sorted(answers) if len(answers[q]) == len(rows)]
+        whole = len(everywhere) == len(answers)
+        sides = [len({u for u, pct in graded if pct > 0}), len({u for u, pct in graded if pct < wh.FULL})]
+        for given in answers.values():
+            sides += [len({u for u, earned, _possible in given if earned > 0}),
+                      len({u for u, earned, possible in given if earned < possible})]
+        marks = whole and wh.marks_open(out, sides)
+        questions = [{'id': q, 'exam_id': exam, 'answered': everyone.value,
+                      'marks_earned': sum(earned for _u, earned, _possible in answers[q]) if marks else HIDDEN,
+                      'marks_possible': sum(possible for _u, _earned, possible in answers[q]), 'small_side': None}
+                     for q in everywhere]
+        row = {'id': exam, 'title': None, 'attempts': everyone.value, 'retakes': wh.beside(again, (everyone, first)),
+               **out._asdict(), 'score_sum': sum(pct for _u, pct in graded) if marks else HIDDEN}
+        return Exam(row, questions, whole, False, bool(waiting))
 
 
-def read(attempts, into, wants_exam=None, wants_question=None):
-    """Adds the queryset `attempts` up in the tally `into`: the attempts that `wants_exam(exam, when)` takes (None: all), and
-    of their answers those that `wants_question(question)` takes (None: none is read)."""
+def read(attempts, wanted=None):
+    """The queryset `attempts` added up; of them those that `wanted(exam, when)` takes (None: all)."""
     earlier = AssessmentAttempt.objects.filter(user=OuterRef('user'), assessment=OuterRef('assessment')).filter(
         Q(submitted_at__lt=OuterRef('submitted_at')) | Q(submitted_at=OuterRef('submitted_at'), id__lt=OuterRef('id')))
     rows = {row[0]: row[1:] for row in attempts.order_by().annotate(_retake=Exists(earlier)).values_list(
-        'id', 'user_id', 'assessment_id', 'submitted_at', '_retake', 'review_status', 'score_pct', 'final_pct')}
-    with_answers = []
-    for pk, (user, exam, when, retake, status, auto, final) in rows.items():
-        if wants_exam is None or wants_exam(exam, when):
-            into.attempts[exam].append((user, retake, grade(status, auto, final)))
-            if wants_question is not None:
-                with_answers.append(pk)
+        'id', 'user_id', 'assessment_id', 'submitted_at', '_retake', 'review_status', 'score_pct', 'final_pct')
+        if wanted is None or wanted(row[2], row[3])}
+    tally = Tally()
+    for user, exam, _when, retake, status, auto, final in rows.values():
+        tally.attempts[exam].append((user, retake, grade(status, auto, final)))
     from courses.grading import effective_records
-    for ids in _chunks(with_answers):   # the answers are by far the biggest part of a row: a few at a time
+    for ids in _chunks(rows):   # the answers are by far the biggest part of a row: a few at a time
         reviews = defaultdict(list)
         for review in AnswerReview.objects.filter(attempt__in=ids):
             reviews[review.attempt_id].append(review)
         for pk, answers in AssessmentAttempt.objects.filter(pk__in=ids).order_by().values_list('id', 'answers').iterator():
             user, exam = rows[pk][:2]
+            seen = set()
             for record in effective_records(SimpleNamespace(answers=answers if isinstance(answers, list) else []), reviews[pk]):
                 question, possible = record.get('id'), hundredths(record['marks'])
-                if type(question) is not int or question < 1 or possible <= 0 or not wants_question(question):
+                if type(question) is not int or question < 1 or possible <= 0 or question in seen or record['needs_review']:
                     continue
-                if not record['needs_review']:
-                    earned = max(0, min(hundredths(record['marks_awarded']), possible))
-                    into.answers[exam, question].append((user, earned, possible))
+                seen.add(question)
+                earned = max(0, min(hundredths(record['marks_awarded']), possible))
+                tally.answers[exam].setdefault(question, []).append((user, earned, possible))
+    return tally
 
 
 def grade(status, auto, final):
@@ -197,113 +202,85 @@ def _pass_marks(exams):
     return dict(Assessment.objects.filter(pk__in=exams).values_list('pk', 'pass_mark_pct'))
 
 
-def _capped(rows, cap, size):
-    """(the `cap` biggest rows, was anything cut?)"""
-    rows = sorted(rows, key=lambda row: (-size(row), row['exam_id'] if 'exam_id' in row else 0, row['id']))
-    return rows[:cap], len(rows) > cap
+class Found(NamedTuple):
+    """Exams that can be sent now, and what is known about the others."""
+    exams: list     # of Exam
+    small: list     # ids of the exams of fewer than 10 students
+    waiting: set    # ids of those that are not sent yet: a teacher has still to mark one
+    missing: set    # ids of those that are not sent at all (of a month's rest)
 
 
-def day_exams(day):
-    """(exam rows, question rows, the names of the lists that are not whole, what was withheld)"""
+def day_exams(day, last=False):
+    """An exam of 10 students or more goes when nobody waits for a mark any more, as what is sent is never changed. `last`:
+    there is no later night, so it goes as it is."""
     start, end = bounds(day)
-    tally = Tally()
-    read(AssessmentAttempt.objects.filter(_students('user__'), submitted_at__gte=start, submitted_at__lt=end), tally,
-         wants_question=lambda question: True)
+    tally = read(AssessmentAttempt.objects.filter(_students('user__'), submitted_at__gte=start, submitted_at__lt=end))
     marks = _pass_marks(tally.attempts)
-    exams = [tally.exam_row(exam, marks.get(exam)) for exam in tally.attempts]
-    questions, withheld = [], {'exams': sorted(row['id'] for row in exams if row['attempts'] in (SMALL,)), 'questions': []}
-    truncated = set()
-    for key in tally.answers:
-        row = tally.question_row(key)
-        if row is None:
-            truncated.add('questions')   # the schema has no word for it: the row is left out, and the document says so
+    exams = [tally.exam(exam, marks.get(exam)) for exam in sorted(tally.attempts)]
+    ready = [exam for exam in exams if last or exam.small or not exam.waiting]
+    return Found(ready, [exam.row['id'] for exam in exams if exam.small], {exam.row['id'] for exam in exams if exam not in ready}, set())
+
+
+def month_rest(withheld, last=False):
+    """The withheld days of a month added up, sent with its last day. `withheld`: {day: the exams of it that were sent as
+    `"<10"`}, of every day of the month that is sent: these days never change.
+
+    An exam comes back when at least two of its days were withheld and 10 different students stand behind them, and not when
+    the total tells the days (`_tells`). Its questions come over the same days, never over others: the difference would be
+    about the days between."""
+    days = defaultdict(set)
+    for day, exams in withheld.items():
+        for exam in exams:
+            days[exam].add(day)
+    several = {exam: found for exam, found in days.items() if len(found) > 1}
+    missing = set(days) - set(several)
+    if not several:
+        return Found([], [], set(), missing)
+    tally = read(AssessmentAttempt.objects.filter(
+        _students('user__'), assessment__in=several, submitted_at__gte=bounds(min(withheld))[0],
+        submitted_at__lt=bounds(max(withheld))[1]), lambda exam, when: when.astimezone(TZ).date() in several[exam])
+    marks = _pass_marks(several)
+    ready, waiting = [], set()
+    for exam, found in sorted(several.items()):
+        rows = tally.attempts[exam]
+        made = tally.exam(exam, marks.get(exam)) if rows else None
+        if made is None or made.small or _tells(found, len(rows), sum(not retake for _user, retake, _pct in rows)):
+            missing.add(exam)
+        elif made.waiting and not last:
+            waiting.add(exam)
         else:
-            questions.append(row)
-        if row is None or row['answered'] in (SMALL,):
-            withheld['questions'].append(list(key))
-    withheld['questions'].sort()
-    return _lists(tally, exams, questions, truncated) + (withheld,)
-
-
-def _lists(tally, exams, questions, truncated):
-    exams, cut = _capped(exams, MAX_EXAMS, lambda row: len(tally.attempts[row['id']]))
-    truncated |= {'exams'} if cut else set()
-    questions, cut = _capped(questions, MAX_QUESTIONS, lambda row: len(tally.answers[row['exam_id'], row['id']]))
-    truncated |= {'questions'} if cut else set()
-    return (sorted(exams, key=lambda row: row['id']), sorted(questions, key=lambda row: (row['exam_id'], row['id'])), truncated)
-
-
-def month_rest(withheld):
-    """The withheld days of a month added up, sent with its last day. `withheld`: {day: what day_exams withheld}, of every
-    day of the month that is sent. -> (the `rest` block, the names of the lists that are not whole)
-
-    An exam comes back when at least two of its days were withheld and 10 different students stand behind them, and not when the
-    total tells the days (`_tells`)."""
-    exam_days, question_days = defaultdict(set), defaultdict(set)
-    for day, names in withheld.items():
-        for exam in names.get('exams', ()):
-            exam_days[exam].add(day)
-        for exam, question in names.get('questions', ()):
-            question_days[exam, question].add(day)
-    missing = any(len(days) < 2 for days in (*exam_days.values(), *question_days.values()))
-    exam_days = {exam: days for exam, days in exam_days.items() if len(days) > 1}
-    question_days = {key: days for key, days in question_days.items() if len(days) > 1}
-    exams, questions = [], []
-    if not exam_days and not question_days:
-        return {'exams': [], 'questions': [], 'withheld': missing}, set()
-
-    def local(when):
-        return when.astimezone(TZ).date()
-    student = _students('user__')
-    first, last = min(withheld), max(withheld)
-    when = {'submitted_at__gte': bounds(first)[0], 'submitted_at__lt': bounds(last)[1]}
-    whole = Tally()
-    if exam_days:
-        read(AssessmentAttempt.objects.filter(student, assessment__in=exam_days, **when), whole,
-             lambda exam, at: local(at) in exam_days[exam])
-        marks = _pass_marks(exam_days)
-        for exam, days in exam_days.items():
-            rows = whole.attempts[exam]
-            firsts = sum(not retake for _user, retake, _pct in rows)
-            row = exam in whole.attempts and whole.exam_row(exam, marks.get(exam))
-            if not row or row['attempts'] in (SMALL,) or _tells(days, len(rows), firsts):
-                missing = True
-            else:
-                exams.append(row)
-    sizes = Tally()
-    # The days of a question are its own (one may wait for marks on a day when the exam has enough students), so each set of
-    # days is added up by itself.
-    by_days = defaultdict(set)
-    for (exam, question), days in question_days.items():
-        by_days[exam, frozenset(days)].add(question)
-    for (exam, days), wanted in by_days.items():
-        part = Tally()
-        read(AssessmentAttempt.objects.filter(student, assessment=exam, **when), part,
-             lambda _exam, at, days=days: local(at) in days, wanted.__contains__)
-        for question in wanted:
-            key = exam, question
-            row = part.question_row(key) if part.answers[key] else None
-            if row is None or row['answered'] in (SMALL,) or _tells(days, len(part.answers[key]), len(part.answers[key])):
-                missing = True
-            else:
-                questions.append(row)
-                sizes.answers[key] = part.answers[key]
-    sizes.attempts = whole.attempts
-    exams, questions, truncated = _lists(sizes, exams, questions, set())
-    return {'exams': exams, 'questions': questions, 'withheld': missing}, truncated
+            ready.append(made)
+    return Found(ready, [], waiting, missing)
 
 
 def _tells(days, total, firsts):
     """Two days of under 10 students with 18 first attempts are 9 and 9; twelve such days with 12 attempts are 1 each."""
-    return firsts == (wh.MINIMUM - 1) * len(days) or total <= len(days)
+    return firsts >= (wh.MINIMUM - 1) * len(days) or total <= len(days)
 
 
-def day_counts(day, tracker):
-    """(the `counts` block, the names of the lists that are not whole, what was withheld)"""
-    exams, questions, truncated, withheld = day_exams(day)
-    counts = {'hours': hours(day) if tracker else None, 'devices': devices(day) if tracker else None,
-              'exams': exams, 'questions': questions}
-    return counts, truncated, withheld
+def add(held, found):
+    """Puts the exams of `found` that are not in `held` ({'exams', 'questions'}, as sent) beside those that are; a row that
+    was sent is left as it is. -> (the two lists, the names of those that are not whole)"""
+    exams, questions = list(held['exams']), list(held['questions'])
+    have, cut = {row['id'] for row in exams}, set()
+    for exam in sorted(found.exams, key=lambda e: (e.small, -e.row['attempts'] if not e.small else 0, e.row['id'])):
+        if exam.row['id'] in have:
+            continue
+        if len(exams) >= MAX_EXAMS:
+            cut |= {'exams', 'questions'}
+            break
+        exams.append(exam.row)
+        room = MAX_QUESTIONS - len(questions)
+        questions += exam.questions[:room]
+        if not exam.whole or len(exam.questions) > room:
+            cut.add('questions')
+    return {'exams': sorted(exams, key=lambda row: row['id']),
+            'questions': sorted(questions, key=lambda row: (row['exam_id'], row['id']))}, cut
+
+
+def day_counts(day, tracker, last=False):
+    """(hours and devices, the exams of the day)"""
+    return {'hours': hours(day) if tracker else None, 'devices': devices(day) if tracker else None}, day_exams(day, last)
 
 
 # ── the state at the end of the day ──────────────────────────────────────────
@@ -430,6 +407,8 @@ def cohorts(day):
 SCORE_BANDS = ((20, '0_20'), (40, '21_40'), (60, '41_60'), (80, '61_80'), (100, '81_100'))
 RECORDING_BANDS = ((1, '1'), (5, '2_5'), (20, '6_20'), (10 ** 9, 'over_20'))
 
+GROUP = ('students', 'exam_attempts', 'score_sum')
+
 
 def speaking(start, end, active_users):
     """AI Speaking of the last 30 days: the students with a recording, beside the active ones without."""
@@ -449,18 +428,23 @@ def speaking(start, end, active_users):
         pct = grade(*result)
         if pct is not None:
             graded[user].append(pct)
+    taken = Counter({user: n for user, n in taken.items() if user in active_users})   # the two are `active_30d`, no one else
     sides = set(taken), active_users - set(taken)
     sizes = [of_students(len(side)) for side in sides]
-    total = sum(size.value for size in sizes)   # nearly `active_30d`, which is sent: two parts of a known whole
-    words = wh.split(sizes) if total >= wh.MINIMUM else [wh.alone(size) for size in sizes]
+    words = wh.split(sizes) if len(active_users) >= wh.MINIMUM else [wh.alone(size) for size in sizes]
 
-    def block(word, users):
-        made = [user for user in users for _pct in graded.get(user, ())]
-        if word in (SMALL,) or (word in (HIDDEN,) and total <= wh.TINY):
-            return dict.fromkeys(('students', 'exam_attempts', 'score_sum'), word)
-        attempts = wh.alone(group(made))
-        return {'students': word, 'exam_attempts': attempts,
-                'score_sum': SMALL if attempts in (SMALL,) else sum(pct for user in users for pct in graded.get(user, ()))}
+    # The attempts of both are those of the 30 days, and a page that has the days could take the ones it sees from them: what
+    # is left would be a withheld day. So the second number is never given, nor the first when it would be all of them.
+    made = [[user for user in side for _pct in graded.get(user, ())] for side in sides]
+    points = [(user, pct) for user in sides[0] for pct in graded.get(user, ())]
+    ends = len({u for u, pct in points if pct > 0}), len({u for u, pct in points if pct < wh.FULL})
+    enough = all(len(set(side)) >= wh.MINIMUM for side in made) and not any(of_students(n).small for n in ends)
+    result = {'with_recording': dict.fromkeys(GROUP, words[0]), 'without_recording': dict.fromkeys(GROUP, words[1])}
+    if type(words[0]) is int:
+        result['with_recording'] |= (
+            {'exam_attempts': len(points), 'score_sum': sum(pct for _user, pct in points)} if enough else {'exam_attempts': HIDDEN, 'score_sum': HIDDEN})
+    if words[1] not in (SMALL,):
+        result['without_recording'] |= {'exam_attempts': HIDDEN, 'score_sum': HIDDEN}
 
     def bands(names, found):
         """`found`: a band's name for each student with a recording."""
@@ -474,7 +458,7 @@ def speaking(start, end, active_users):
             return 'not_scored'
         average = (Decimal(str(sum(scores[user]) / len(scores[user]))) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)
         return _band(SCORE_BANDS, average)
-    return {'with_recording': block(words[0], sides[0]), 'without_recording': block(words[1], sides[1]),
+    return {**result,
             'by_score': bands([name for _top, name in SCORE_BANDS] + ['not_scored'], [score_band(user) for user in taken]),
             'by_recordings': bands([name for _top, name in RECORDING_BANDS],
                                    [_band(RECORDING_BANDS, n) for n in taken.values()])}
@@ -482,6 +466,12 @@ def speaking(start, end, active_users):
 
 def _band(bands, value):
     return next(name for top, name in bands if value <= top)
+
+
+def has_state(day):
+    """Not the 30th of a month of 30 days: `active_30d` would be the students of that month, and so the total of the month's
+    numbers by month of joining, which would give away a withheld one among them. The day before and the day after have one."""
+    return (day - timedelta(days=WINDOW_DAYS - 1)).day != 1 or (day + timedelta(days=1)).day != 1
 
 
 def day_state(day, speaking_on):

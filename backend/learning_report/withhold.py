@@ -7,7 +7,7 @@ says nothing about the size).
 
 The reader is taken to know these rules, so what is withheld has to stay open to one who does: whenever something is
 withheld, at least two different answers give the same document (tests_withhold.py tries every one). Three places are stricter
-than the panel asks, each because its rule alone could be solved: see `_open`, `score` and figures.month_rest.
+than the panel asks, each because its rule alone could be solved: see `_open`, `marks_open` and figures.month_rest.
 """
 from typing import NamedTuple
 
@@ -93,80 +93,36 @@ def _open(parts, withheld, smallest_shown, left):
 
 
 class Outcome(NamedTuple):
-    """What is sent of an exam's attempts."""
+    """What is sent of how an exam's attempts ended."""
     ungraded: int | str
     with_pass_mark: int | str
     passed: int | str
     failed: int | str
-    score_sum: int | str
 
 
-def outcome(attempts, ungraded, graded, passed, failed, score_sum, pass_mark, union=None):
+def outcome(attempts, ungraded, graded, passed, failed, pass_mark, union=None):
     """Attempts = ungraded + graded; with a pass mark graded = passed + failed. `attempts`, a group of 10 students or more,
     is sent. `union`: as in `split`, over (passed, failed, ungraded)."""
-    def hide(u, w, p, f):
-        known = all(type(x) is int for x in (u, w, p, f))
-        return Outcome(u, w, p, f, score_sum if known or score(attempts.value, u, p, f, score_sum, pass_mark) else HIDDEN)
-
     tiny = attempts.value <= TINY
     if pass_mark is None:   # nothing has one: that is no secret
-        return hide(split([ungraded, graded])[0], 0, 0, 0)   # where few are graded, `ungraded` is HIDDEN, so the sum too
+        return Outcome(split([ungraded, graded])[0], 0, 0, 0)
     if graded.small:   # nothing is said about the few that are graded
         word = HIDDEN if tiny else SMALL
-        return Outcome(HIDDEN, word, word, word, HIDDEN)
+        return Outcome(HIDDEN, word, word, word)
     if ungraded.small:
         if tiny:
-            return Outcome(HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN)
+            return Outcome(HIDDEN, HIDDEN, HIDDEN, HIDDEN)
         p, f, u = split([passed, failed, ungraded], union, known_small=True)   # a hidden `with_pass_mark` says so
-        return hide(u, HIDDEN, p, f)
+        return Outcome(u, HIDDEN, p, f)
     p, f = split([passed, failed], union)
-    return hide(ungraded.value, graded.value, p, f)
+    return Outcome(ungraded.value, graded.value, p, f)
 
 
-def score(attempts, ungraded, passed, failed, score_sum, pass_mark):
-    """Whether the sum of the scores may stand beside what is withheld: only when it fits every number that the words leave
-    open. 29,200 of 30,000 with a pass mark of 50 says that one failed."""
-    if ungraded in (HIDDEN,):
-        return False
-    few = range(1, MINIMUM)
+def marks_open(out, sides):
+    """Whether the marks of an exam are sent: all of them (the sum of the scores and what each question earned) or none.
 
-    def fits(p, f):
-        mark = pass_mark * 100
-        return mark * p <= score_sum <= FULL * p + (mark - 1) * f
-    if ungraded in (SMALL,):
-        if pass_mark is None:
-            return score_sum <= (attempts - MINIMUM + 1) * FULL
-        if type(passed) is int:
-            return all(fits(passed, attempts - passed - u) for u in few)
-        if type(failed) is int:
-            return all(fits(attempts - failed - u, failed) for u in few)
-        return False
-    whole = attempts - ungraded
-    if passed in (SMALL,):
-        return all(fits(p, whole - p) for p in few)
-    if failed in (SMALL,):
-        return all(fits(whole - f, f) for f in few)
-    return all(fits(p, whole - p) for p in range(1, whole))
-
-
-class Answers(NamedTuple):
-    answered: int | str
-    marks_earned: int | str
-    marks_possible: int | str
-    small_side: str | None
-
-
-def question(answered, missing, earned, possible, earners, losers):
-    """One question of an exam, or None when its row cannot be sent: `answered` is a part of the exam's attempts and has no
-    word for "withheld as 138 of 140 would say 2" (`missing`: the attempts where the question waits for a mark)."""
-    if not answered.value:
-        return None
-    if answered.small or missing.small:
-        if not missing.value or (answered.small and answered.value + missing.value > TINY):
-            return Answers(SMALL, SMALL, SMALL, None)
-        return None
-    if not 0 < earners < MINIMUM and not 0 < losers < MINIMUM:
-        return Answers(answered.value, earned, possible, None)
-    both = 0 < earners < MINIMUM and 0 < losers < MINIMUM
-    side = None if answered.value <= TINY or both else 'earned' if earners < MINIMUM else 'lost'
-    return Answers(answered.value, HIDDEN, possible, side)
+    They are one sum in two ways, and the pass mark ties them to passed and failed: one mark beside a withheld one, or
+    beside a withheld passed, can give it away, and so can the name of a question's small side. `sides`: of the exam and of
+    each of its questions, the students who earned something and those who lost something, in any order. When each is 0 or 10
+    and more, nobody waits for a mark and nothing of `out` is withheld, no number here is about a few."""
+    return out.ungraded == 0 and all(type(n) is int for n in out) and not any(0 < n < MINIMUM for n in sides)

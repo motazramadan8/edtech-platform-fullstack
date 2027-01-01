@@ -36,17 +36,37 @@ account that `seed_demo` made.
 | --- | --- |
 | `counts.hours` | different students active in each Cairo hour (events, watching beats, lecture openings, submissions) |
 | `counts.devices` | sessions by phone, tablet, computer, unknown |
-| `counts.exams` | of each exam with attempts that day: attempts, retakes, waiting for a mark, passed, failed, the sum of the scores |
+| `counts.exams` | of each exam with attempts that day: attempts, retakes, passed, failed, the sum of the scores. An exam goes when a teacher has marked all of it |
 | `counts.questions` | of each question: marked answers, marks earned, marks possible |
 | `rest` | on a month's last day: the exams and questions whose days were too small to send, added up over those days |
 | `state.activity` | the last 30 days: active, with paid access, who paid, and both |
 | `state.courses` | of each lecture: opened, completed, and how many of those who opened it had opened the first one |
 | `state.cohorts` | of each month of joining (24 at most): joined, and active in each month since |
-| `state.speaking` | students with and without AI Speaking recordings, and their exam scores; `null` where it is off |
+| `state.speaking` | the active students with and without AI Speaking recordings, and the exam scores of those with; `null` where it is off |
 
-The counts of a day are counted again on each of the next 30 nights, and sent again (one revision higher) only when they
-changed: a late mark, an offline phone. The state is counted once, on the night the day closes. So after missed nights the
-counts of up to 31 days are sent, and the state of those days is `null`.
+### What was sent is never changed
+
+**The rule:** each number is counted once and sent once. The server keeps what it sent (`LearningDay.content`) and sends the
+same again until the panel has it. A later revision may only **add** exams that waited for a teacher when the day was first
+counted; every row that was sent stays as it was. So all revisions of a day together say no more than one document, and the
+rule for small counts holds for them as for one.
+
+Why: two counts of the same day differ by what one student did. A sum of 240,000 and then 241,125 is the mark of one student,
+and no limit on the size of a change repairs that, as the small groups inside the change would have to be withheld again.
+
+What it means:
+
+- An exam with an answer that waits for a mark is left out (`truncated` then has `exams`) until the last one is marked, for 30
+  nights; on the last night it goes as it is, without marks.
+- A mark that is changed after the day was sent does not reach the panel, nor does an event that an offline phone sends later.
+- A month's `rest` is counted when every day of the month that can still be sent has been counted, and never again. A day
+  whose count fails therefore holds back the last day of its month, for 30 nights at most.
+- After a 409 (a restored database has counted the day another time) nothing more is sent of that day.
+- The state goes with the first revision, or never. It is counted on the night the day closes, so the state of a missed night is
+  `null`. There is none on the 30th of April, June, September and November: `active_30d` would be the total of that month's
+  numbers by month of joining and give away a withheld one.
+
+After missed nights the counts of up to 31 days are sent.
 
 What the platform does not know is said so, never guessed: no hours and no devices without student tracking; a Mac without
 the device word is `unknown` (an iPad calls itself one); `null` for the hour that the clock jumps over.
@@ -61,9 +81,24 @@ this rule, and its tests go through every possible case of a size: no document m
 Stricter than the panel asks, as its rule alone could be solved in rare cases:
 
 - the next smallest part would tell its size by being the next smallest: then all parts are hidden;
-- the sum of an exam's scores is withheld when it does not fit every number that the words leave open;
-- a question is left out when it would tell that 1 to 9 attempts wait for its mark (`truncated` then has `questions`);
-- a month's rest is left out when it would tell its days (9 students on each, or 1 attempt on each).
+- **the marks of an exam are sent all or not at all**: the sum of the scores and what each question earned. They are one sum in
+  two ways, and the pass mark ties them to passed and failed. They go only when of the exam and of each of its questions the
+  students who earned something and those who lost something are 0 or 10 and more, and nothing of passed and failed is
+  withheld. A small client will therefore often see passed and failed, and no average;
+- `small_side` is always `null`: the name would tell too much beside passed and failed;
+- a question is left out when it is not in every attempt of the exam that day (`truncated` then has `questions`);
+- a month's rest takes an exam and its questions over the same days, and leaves it out when it would tell its days (9 first
+  attempts on each, or 1 attempt on each);
+- the exam attempts of the students without a recording are never given: with those of the others they are the attempts of the
+  30 days, and a page that has the days could take away what it sees.
+
+### What can still be worked out
+
+- **The state of one day against the next.** How many opened a lecture, joined, or are active is a running number: 41 and then 42 is
+  one student. The contract asks for the state of every night; only fewer states, or rounded numbers, would end it.
+- **Beside the daily report**, which gives exact totals of the day without a limit (`exam_attempts_day`, `registrations_day`): when
+  one exam of the day is `"<10"`, the total less the others is its attempts.
+- That an exam still waited for a mark when its day was first sent, and the night on which its last answer was marked.
 
 Every document is checked again in the agent with a copy of the panel's own rules before it is signed. One that breaks them
 is not sent.
@@ -73,8 +108,8 @@ is not sent.
 The agent (`backend/reporting_agent/learning.py`) asks the backend over the internal network, `POST /internal/learning/`
 with the internal stats secret, for one day at a time with a pause between two days. The backend
 (`backend/learning_report/`) reads in one read-only transaction a day, without locks and with 20 seconds at most for a
-statement, and keeps one row a day (`LearningDay`): the revision, whether the panel has it, and the day's state until it
-has. It deletes nothing. Repeating a night is harmless.
+statement, and keeps one row a day (`LearningDay`): what is sent, its revision, and whether the panel
+has it. It deletes nothing. Repeating a night is harmless.
 
 ## Codes in the log
 
@@ -82,8 +117,8 @@ The log has codes, days and revisions only, never the document, the key or the t
 
 | Event | Meaning | What happens |
 | --- | --- | --- |
-| `learning_delivered` | the panel has it (204) | nothing more until it changes |
-| `learning_conflict` | 409: the panel has another document under that number (a restored database) | sent again at once above its highest number, without the state |
+| `learning_delivered` | the panel has it (204) | nothing more, unless an exam is added |
+| `learning_conflict` | 409: the panel has other numbers of that day (a restored database) | nothing more is sent of that day |
 | `learning_night_over why=off` | 410 or 404: off on the panel | the next night |
 | `learning_night_over why=given_up` | 7 waits in one night | the next night goes on |
 | `learning_not_delivered why=too_many`, `busy`, `blocked`, `http_5xx`, `unreachable` | the panel is busy or away | 1, 5, 15, 30, then 60 minutes |
@@ -91,7 +126,7 @@ The log has codes, days and revisions only, never the document, the key or the t
 | `learning_not_delivered why=key_pending`, `unknown_key` | the key waits for approval in the panel | every hour, with the public key |
 | `learning_key_refused code=key_…`, `test_key` | the key is refused: a person acts in the panel | every hour |
 | `learning_refused code=day_too_old` or `too_many_revisions` | the panel takes this day no more | never again |
-| `learning_refused code=…` | another 422, 413, or the agent's own check: that content is not accepted | not repeated until the day's counts change; report it |
+| `learning_refused code=…` | another 422, 413, or the agent's own check: that content is not accepted | not repeated until an exam is added; report it |
 | `learning_clock code=future_time`, `day_not_closed` | the server's clock is wrong | the next night |
 | `learning_set_up code=…` | 400, 411, 415, `wrong_server`, `wrong_client`, `bad_signature`, `bad_envelope`, `bad_encoding` | the next night; fix the set-up |
 | `learning_not_delivered why=backend_unreadable` | the backend did not answer; its log has `learning_count_failed` with the error's class | as for a busy panel; the other days go first |

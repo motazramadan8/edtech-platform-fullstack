@@ -26,7 +26,7 @@ def _answer(data, status=200):
 @csrf_exempt  # no session: the agent's shared secret is the only credential, as for the other /internal/ paths
 def internal_learning(request):
     """{"step": "start"} -> {"days": [...]}; {"step": "day", "day"} -> {"document": {...} | null};
-    {"step": "result", "day", "revision", "outcome", "code"?, "highest_revision"?} -> {}"""
+    {"step": "result", "day", "revision", "outcome", "code"?} -> {}"""
     if not authorized(request):
         raise Http404
     if request.method != 'POST':
@@ -46,7 +46,7 @@ def internal_learning(request):
         if step != 'result' or type(data.get('revision')) is not int or not isinstance(code, str) or (
                 code and not CODE_RE.fullmatch(code)):
             raise services.BadRequest
-        services.settle(day, data['revision'], data.get('outcome'), code=code, highest=data.get('highest_revision'))
+        services.settle(day, data['revision'], data.get('outcome'), code=code)
         return _answer({})
     except services.BadRequest:
         return _answer({'code': 'bad_request'}, 400)

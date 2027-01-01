@@ -9,8 +9,8 @@ day's document, one at a time. A document is checked with the panel's own rules 
 signed: one that breaks them, a small count above all, never leaves the server. Signed bytes: b"edtech-learning/1\\n" + the
 payload, in the sales envelope, sent as gzip.
 
-Answers: 204 kept; 409 and 422 state_twice: the backend changes the number or leaves the state out, and it goes again at
-once (SENDS_PER_DAY at most); 410 or 404: nothing more until the next night; another 422 about the content, or 413: that
+Answers: 204 kept; 422 state_twice: the backend leaves the state out and it goes again at once (SENDS_PER_DAY at most); 409:
+the panel has other numbers of that day (a restored database), nothing more is sent of it; 410 or 404: nothing more until the next night; another 422 about the content, or 413: that
 content is not sent again; 422 about the clock: the next night; 422 about the key, 401, 403: again in an hour; 429, 5xx,
 unreachable: again later, longer each time; anything else is a fault in the set-up: nothing more this night. TRIES waits a
 night, then the next night goes on: what was not sent is still known to the backend.
@@ -179,11 +179,9 @@ class LearningSender:
                 return self._wait('backend_unreadable')   # sent again later: the panel answers 204 to the same content
             log.info('event=learning_delivered day=%s revision=%s', day, revision)
             return self._next()
-        highest = answer.get('highest_revision')
-        if status in (409,) and type(highest) is int:
-            log.warning('event=learning_conflict day=%s revision=%s highest=%s', day, revision, highest)
-            return None if self.backend.settle(day, revision, 'conflict', highest_revision=highest) else self._wait(
-                'backend_unreadable')
+        if status in (409,):
+            log.warning('event=learning_conflict day=%s revision=%s', day, revision)
+            return None if self.backend.settle(day, revision, 'conflict') else self._wait('backend_unreadable')
         if status in (422,):
             return self._unprocessable(day, revision, code)
         if status in (413,):

@@ -2,21 +2,22 @@ from django.db import models
 
 
 class LearningDay(models.Model):
-    """What the control panel has of one closed Cairo day of the daily learning document (services.py). No figure of a
-    student: the state kept here is what is sent, with small counts already withheld. Rows are never deleted."""
+    """What is sent of one closed Cairo day of the daily learning document (services.py), small counts already withheld: no
+    figure of a student. Rows are never deleted."""
     day = models.DateField(unique=True)
     # What measured the day, decided when it is counted first: switching the tracker off later does not change it.
     tracker = models.BooleanField()
     watch = models.CharField(max_length=6)
-    revision = models.PositiveIntegerField(default=0)   # the last number used; 0: never sent
-    content_sha256 = models.CharField(max_length=64, blank=True, default='')   # of that revision, without the state
+    # What is sent: {'hours', 'devices', 'exams', 'questions', 'rest', 'cut'}, set when the day is counted first. From then on
+    # no number in it changes: exams that waited for a teacher are added (services.py). Null: not counted yet.
+    content = models.JSONField(null=True, blank=True)
+    small = models.JSONField(default=list, blank=True)  # ids of the exams sent as "<10": the month's rest adds them up
+    done = models.BooleanField(default=False)           # nothing can be added any more
+    revision = models.PositiveIntegerField(default=0)   # of `content`; 0: not counted yet
     kept = models.BooleanField(default=False)           # the panel has that revision
     kept_at = models.DateTimeField(null=True, blank=True)
     # {'state': ..., 'truncated': [...]}, counted once, on the day's own night, and kept until the panel has it
     state = models.JSONField(null=True, blank=True)
-    state_done = models.BooleanField(default=False)     # the panel has a state of the day, or can take none any more
-    # {'exams': [id, ...], 'questions': [[exam id, question id], ...]}: withheld that day, for the month's rest
-    withheld = models.JSONField(default=dict, blank=True)
     refused_code = models.CharField(max_length=40, blank=True, default='')   # that revision was refused: not sent again
     counted_at = models.DateTimeField(null=True, blank=True)
 
