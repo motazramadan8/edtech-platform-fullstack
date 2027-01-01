@@ -54,7 +54,10 @@ export function LoginV2() {
         <span aria-hidden="true" className="absolute -top-40 -end-40 size-[28rem] rounded-full border-[56px] border-ui-on-primary/5" />
         <span aria-hidden="true" className="absolute -bottom-48 -start-32 size-[32rem] rounded-full border-[56px] border-ui-on-primary/5" />
         <Mark className="relative size-28 rounded-3xl p-4" />
-        <p dir="auto" className="relative m-0 mt-7 font-ui-display text-4xl font-bold leading-tight">{name}</p>
+        {/* a long name wraps between its two parts, never at a hyphen inside one */}
+        <p dir="auto" className="relative m-0 mt-7 font-ui-display text-3xl font-bold leading-tight xl:text-4xl">
+          <span className="inline-block">{BRAND.name.primary}</span> <span className="inline-block">{BRAND.name.accent}</span>
+        </p>
         <span aria-hidden="true" className="relative my-5 h-1 w-14 rounded-full bg-ui-accent" />
         <p className="relative m-0 text-base">{t("login.internalManagementPlatform")}</p>
       </aside>
