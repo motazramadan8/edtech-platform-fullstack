@@ -441,8 +441,8 @@ describe("feature, flag and area checks, per file", () => {
     expect(v1.hooks).toEqual(["useBehavior"]);
     expect(v1.fields).toEqual(["ended_at", "event_type", "id", "page", "page_views", "started_at", "timestamp", "total_idle_seconds",
       "user", "user_name", "user_phone"]);
-    // the route keeps its flag and area (snapshot above); the event summary is the shared one
-    expect(stripComments(read("pages/behavior/v2/BehaviorV2.tsx"))).toMatch(/describe\(ev\)/);
+    // the route keeps its flag and area (snapshot above); the event summary is the shared one, with its time units in the page's language
+    expect(stripComments(read("pages/behavior/v2/BehaviorV2.tsx"))).toMatch(/describe\(ev, formatDurationV2\)/);
   });
 
   it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
