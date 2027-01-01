@@ -136,6 +136,11 @@ L=panel-access-0a1b2c3d-0000-4000-8000-00000000000f
 only "$A" "$(pub rsa) $L" "$(pub c) $L" "$(pub e256) panel-access-x"; rem "$(fp rsa)" | run remove
 is "remove: a key that the panel listed when it prepared the server, RSA" "$rc $(f status) $(cat $F | tr '\n' '|')" "0 removed $(pub c) $L|$(pub e256) panel-access-x|"
 is "show: such a key has its label and nobody's name" "$(f keys.0.label) $(f keys.0.added_by) $(f keys.0.added_on) $(f keys.0.managed) $(f keys.1.managed)" "$L null null true false"
+junk() { python3 -c "
+import base64,struct,sys
+print(sys.argv[1],base64.b64encode(b''.join(struct.pack('>I',len(p))+p for p in (sys.argv[1].encode(),b'junk'))).decode())" "$1"; }
+for k in ssh-rsa sk-ssh-ed25519@openssh.com; do only "$A" "$(junk $k)"; is "remove: what is left only looks like a key ($k)" "$(sum)" "6 refused last_key 6 same"; done
+only "$A" "$(pub rsa) me"; is "remove: a real RSA key is left" "$rc $(f status)" "0 removed"
 only "$A" "$A" "$(pub c)"; is "remove: twice in the file: both go" "$rc $(f status) $(cat $F)" "0 removed $(pub c)"
 
 # ── files that are not to be trusted ──

@@ -132,7 +132,14 @@ def good(kind, blob):
 
 
 def rsa(kind, blob):
-    return kind == b'ssh-rsa' and blob is not None and len(fields(blob)) == 3 and fields(blob)[0] == kind
+    got = fields(blob) if kind == b'ssh-rsa' and blob is not None else []
+    return len(got) == 3 and got[0] == kind and len(got[2]) >= 128
+
+
+def token(kind, blob):
+    """A key on a security key (sk-): its parts, enough to believe that it can sign in."""
+    got = fields(blob) if kind in (b'sk-ssh-ed25519@openssh.com', b'sk-ecdsa-sha2-nistp256@openssh.com') else []
+    return len(got) == (3 if kind[:6] == b'sk-ssh' else 4) and len(got[-2]) in (32, 65)
 
 
 def finger(blob):
@@ -161,7 +168,7 @@ def read_line(line):
         blob = blob_of(found[2])
         if blob and fields(blob)[:1] == [found[1]]:
             said.update(fingerprint=finger(blob), type=found[1].decode())
-            plain = found.start() == 0 and (good(found[1], blob) or found[1] in (b'ssh-rsa', b'sk-ssh-ed25519@openssh.com', b'sk-ecdsa-sha2-nistp256@openssh.com'))
+            plain = found.start() == 0 and any(check(found[1], blob) for check in (good, rsa, token))
             return said, plain
     return said, False
 

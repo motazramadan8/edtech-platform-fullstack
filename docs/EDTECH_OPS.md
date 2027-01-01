@@ -694,6 +694,8 @@ user. One JSON line on stdin, the keys in this order, at most 1024 bytes:
   be removed, and `<type> <base64> panel-access-<uuid>`: the keys that the panel listed when it prepared the server (RSA too;
   label `panel-access-<uuid>`, no name, no day). Every other line stays byte for byte and is listed with `"managed":false`.
 - `remove` goes by the fingerprint alone. It refuses the last key that can sign in, and a key that also stands in another line.
+- A key that stands there already, also behind options such as `from=`, is `unchanged`: the line is not touched. Another file that
+  sshd may read (`authorized_keys2`) is neither shown nor changed.
 - The file is changed by a process of `deploy`, not of root, in a new file that takes the old one's place. A run that was cut
   off leaves the old or the new file. A link, another owner or a file others can write is refused (`unsafe_file`).
 - **A removed key does not end a session that is open.** End it on the server: `pkill -KILL -u deploy sshd`.
