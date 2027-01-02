@@ -1016,6 +1016,7 @@
     "duplicateTitle": "Duplicate “{{title}}”?"
   },
   "login": {
+    "accountNotLoaded": "Couldn't load your account. Please try again.",
     "accessDeniedStaffAccountsOnly": "Access denied — staff accounts only.",
     "admin": "Admin",
     "authorizedPersonnelOnly": "Authorized personnel only",

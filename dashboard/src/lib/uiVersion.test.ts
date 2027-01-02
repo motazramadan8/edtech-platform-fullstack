@@ -22,6 +22,12 @@ describe("staff_ui_v2 switch", () => {
     expect(nextHeld("v1", "v2", "/library")).toBe("v2");
   });
 
+  it("holds on the sign-in page: the config fetched again during a sign-in never swaps the page", () => {
+    expect(isHoldRoute("/login")).toBe(true);
+    expect(nextHeld("loading", "v2", "/login")).toBe("v2");
+    expect(nextHeld("v2", "v1", "/login")).toBe("v2");
+  });
+
   it("no fallback while the studio or the builder is open; a settled value never goes back to loading", () => {
     // the config fails (after its timeout and one retry, services/configApi.ts): v1, except on a hold route
     expect(nextHeld("v2", "v1", "/studio/lectures/12")).toBe("v2");

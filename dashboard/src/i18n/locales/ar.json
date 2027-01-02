@@ -997,6 +997,7 @@
     "duplicateTitle": "نسخ «{{title}}»؟"
   },
   "login": {
+    "accountNotLoaded": "معرفناش نحمّل حسابك. جرّب تاني.",
     "accessDeniedStaffAccountsOnly": "تم رفض الوصول — لحسابات الموظفين فقط.",
     "admin": "الإدارة",
     "authorizedPersonnelOnly": "للمصرّح لهم فقط",

@@ -28,7 +28,8 @@ describe("staff routes and guards (router/index.tsx)", () => {
       return `${p ?? "(index)"}: ${tags.join(" > ")}`;
     });
     expect(rows).toEqual([
-      "/login: LoginPage",
+      // the staff_ui_v2 switch above the sign-in page too (no guard): it picks the current or the redesigned page
+      "/login: StaffUiVersionProvider > LoginPage",
       "(index): OverviewPage",
       'courses: RequireArea area="courses" > CoursesPage',
       'courses/:courseId: RequireArea area="courses" > CourseBuilderPage',

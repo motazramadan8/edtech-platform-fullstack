@@ -175,7 +175,7 @@ const SOURCES = Object.fromEntries(
 
 /** Files that call a mutation hook and have no button of their own; each says why. */
 const EXEMPT: Record<string, string> = {
-  "pages/auth/LoginPage.tsx": "sign in stays open while paused (backend ALWAYS)",
+  "pages/auth/useStaffLogin.ts": "a hook, its buttons are in LoginPage and LoginV2: sign in stays open while paused (backend ALWAYS)",
   "pages/courses/v2/useCourseDraft.ts": "a hook: its save buttons are in CourseBuilderV2 and CourseSettings",
   "pages/library/useLibraryActions.tsx": "a hook: its buttons are in LibraryPage and LibraryV2",
   "pages/settings/useLookupTable.ts": "a hook: its buttons are in SettingsPage and SettingsV2",

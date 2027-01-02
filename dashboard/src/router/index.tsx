@@ -39,7 +39,7 @@ const AssessmentEditorPage = page(() => import("@/pages/assessments/AssessmentEd
 export const router = createBrowserRouter([
   {
     path: "/login",
-    element: <LoginPage />,
+    element: <StaffUiVersionProvider><LoginPage /></StaffUiVersionProvider>,
   },
   {
     path: "/",
