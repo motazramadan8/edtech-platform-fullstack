@@ -1,14 +1,20 @@
 import { baseApi } from './baseApi'
+import { featuresApi } from './featuresApi'
+import { deviceFields, ensureDeviceId } from '@/lib/device'
+import { enabledFeatures } from '@/lib/features'
+import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react'
 import type { AccountProfile, AuthTokens, CurrentUser } from '@/types/api'
 
 export const authApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     login: builder.mutation<AuthTokens, { phone_number: string; password: string }>({
-      query: (credentials) => ({
-        url: '/api/auth/login/',
-        method: 'POST',
-        body: credentials,
-      }),
+      // With the feature `device_limit` on, the sign-in names this browser (docs/DEVICE_LIMIT.md); off, nothing is added.
+      queryFn: async (credentials, { dispatch }, _extra, send) => {
+        const features = await dispatch(featuresApi.endpoints.features.initiate(undefined, { subscribe: false }))
+        if (enabledFeatures(features.data).has('device_limit')) ensureDeviceId()
+        const answer = await send({ url: '/api/auth/login/', method: 'POST', body: { ...credentials, ...deviceFields() } })
+        return answer.error ? { error: answer.error as FetchBaseQueryError } : { data: answer.data as AuthTokens }
+      },
       invalidatesTags: ['Me'],
     }),
 

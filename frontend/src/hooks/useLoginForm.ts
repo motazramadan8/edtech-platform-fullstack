@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppDispatch } from '@/store/hooks'
 import { setCredentials, setUser } from '@/features/auth/authSlice'
@@ -10,6 +10,12 @@ import i18n from '@/i18n'
 import { normalizePhone } from '@/lib/registerValidation'
 import { retryAfterOf, useLoginLock } from '@/lib/loginLock'
 import { storeRefresh } from '@/lib/authSession'
+import { forgetSignedOut, signedOutNotice } from '@/lib/device'
+
+const DEVICE_REFUSALS: Record<string, string> = {
+  device_limit: 'auth.device.limit',
+  device_limit_exam: 'auth.device.limitExam',
+}
 
 export function useLoginForm() {
   const dispatch = useAppDispatch()
@@ -23,11 +29,14 @@ export function useLoginForm() {
   const normalizedPhone = normalizePhone(phone) || phone
   const { seconds: lockedFor, lock } = useLoginLock(normalizedPhone)
   const [fetchMe] = useLazyMeQuery()
+  const [signedOut, setSignedOut] = useState(signedOutNotice)
+  useEffect(forgetSignedOut, [])   // shown once
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (lockedFor > 0) return
     setFieldError('')
+    setSignedOut(null)
     try {
       const tokens = await login({ phone_number: normalizedPhone, password }).unwrap()
 
@@ -64,8 +73,9 @@ export function useLoginForm() {
         lock(retryAfter, normalizedPhone) // the form shows a live countdown instead of a fixed message
         return
       }
-      const data = (err as { data?: ApiValidationError & { detail?: string } })?.data
-      setFieldError(data?.detail ?? i18n.t('auth.invalidCredentials'))
+      const data = (err as { data?: ApiValidationError & { detail?: string; code?: string } })?.data
+      const refusal = DEVICE_REFUSALS[data?.code ?? '']
+      setFieldError(refusal ? i18n.t(refusal) : data?.detail ?? i18n.t('auth.invalidCredentials'))
     }
   }
 
@@ -79,6 +89,7 @@ export function useLoginForm() {
     isLoading,
     fieldError,
     lockedFor,
+    signedOut,
     handleSubmit,
   }
 }

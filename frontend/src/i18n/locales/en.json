@@ -68,7 +68,13 @@
     "parent": "Parent",
     "password": "Password",
     "phone": "Phone number",
-    "student": "Student"
+    "student": "Student",
+    "device": {
+      "limit": "This account is already open on the maximum number of devices. Ask your teacher to remove an old one.",
+      "limitExam": "This account is already open on the maximum number of devices, and an exam is running now. Try again when the exam is over.",
+      "replaced": "This device was signed out because the account was opened on a new device.",
+      "removed": "Your teacher removed this device from your account. Log in again to continue."
+    }
   },
   "cart": {
     "checkout": "Checkout",

@@ -116,6 +116,7 @@ describe("table: sticky header, busy state, search and pages (wave 4)", () => {
     const { container } = render(<Table caption="Fixture rows" columns={columns} rows={[{ id: 1 }]} rowKey={(r) => r.id} stickyHeader busy />);
     expect(screen.getByRole("columnheader").className).toMatch(/\bsticky\b.*\btop-0\b/);
     const box = container.firstElementChild as HTMLElement;
+    expect(box).toHaveClass("relative");   // holds the hidden caption and headings inside the scroll box
     expect(box.className).toMatch(/overflow-auto/);
     expect(box).toHaveAttribute("aria-busy", "true");
     cleanup();

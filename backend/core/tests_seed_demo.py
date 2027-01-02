@@ -266,7 +266,7 @@ class SeedDemoTests(TestCase):
     def test_seed_coverage_finds_no_empty_page(self):
         flags = {**settings.FLAGS, 'pronunciation_reference': True}
         speaking = {**settings.AI_SPEAKING, 'SHOW_PAUSES': True}
-        with override_settings(FLAGS=flags, AI_SPEAKING=speaking), features(*released_keys(), 'ai_speaking', 'vstream_video'):
+        with override_settings(FLAGS=flags, AI_SPEAKING=speaking), features(*released_keys(), 'ai_speaking', 'vstream_video', 'device_limit'):
             cov = Coverage().run()
             out = StringIO()
             call_command('seed_coverage', stdout=out)
@@ -317,6 +317,17 @@ class SeedDemoTests(TestCase):
         demo.Command.remove_vstream()
         lecture.refresh_from_db()
         self.assertEqual((lecture.video_source, lecture.vstream_video_id), ('NONE', None))
+
+    def test_a_rerun_keeps_a_device_that_really_signed_in_to_the_demo(self):
+        from devices.models import DeviceLimitSettings, StudentDevice
+        main = User.objects.get(phone_number=demo.MAIN_STUDENT)
+        before = StudentDevice.objects.count()
+        mine = StudentDevice.objects.create(user=main, device_id='a-real-browser-0001')
+        seed(stdout=StringIO())
+        self.assertTrue(StudentDevice.objects.filter(pk=mine.pk).exists())
+        self.assertEqual(StudentDevice.objects.count(), before + 1)
+        self.assertLess(StudentDevice.objects.filter(user=main, removed_at=None).exclude(pk=mine.pk).count(),
+                        DeviceLimitSettings.current().limit)   # the demo's own sign-in still fits
 
     def test_remove_clears_only_the_demo_vstream_library(self):
         from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
@@ -486,7 +497,7 @@ class SeedDemoJustAfterMidnightTests(TestCase):
         for history in (monday, monday - timedelta(minutes=62)):
             with mock.patch('django.utils.timezone.now', return_value=monday), \
                     mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}), \
-                    features(*released_keys(), 'ai_speaking', 'vstream_video'):
+                    features(*released_keys(), 'ai_speaking', 'vstream_video', 'device_limit'):
                 call_command('seed_demo', '--days', '14', '--now', history.isoformat(), stdout=StringIO())
                 cov = Coverage().run()
             self.assertEqual([p.page for p, _r, _d in cov.empties if 'week' in p.page], [], history)

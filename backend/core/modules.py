@@ -111,6 +111,14 @@ MODULES: dict[str, Module] = {
         per_view=True,
         note='rows are kept forever (docs/VSTREAM_VIDEO.md); the staff library list and upload arrive in later PRs',
     ),
+    # Gated per view with requires_feature (devices/views.py); sign-in, refresh and the access token check are core code
+    # that asks devices.services.enabled().
+    'device_limit': Module(
+        routes=('device-limit-settings', 'student-devices', 'student-device-limit', 'student-device-remove'),
+        models=('devices.StudentDevice', 'devices.StudentDeviceLimit', 'devices.DeviceLimitSettings', 'devices.ExamDevice'),
+        per_view=True,
+        note='removing a device keeps its row (docs/DEVICE_LIMIT.md)',
+    ),
     'lecture_studio': Module(
         routes=('studio-lecture-create', 'studio-lecture', 'studio-lecture-upload', 'studio-lecture-upload-file',
                 'studio-lecture-status', 'studio-lecture-duration', 'studio-lecture-publish'),

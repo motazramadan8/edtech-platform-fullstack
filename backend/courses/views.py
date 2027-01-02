@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from accounts.access import IsApprovedStudentOrStaff
 from core.feature_flags import is_enabled
 from core.permissions import is_content_staff
+from devices.services import note_exam
 from media_access.signing import signed_url
 from payments.access import HasCourseAccess, access_denied, has_course_access, valid_enrollments
 from . import tree
@@ -407,6 +408,7 @@ class StartAssessmentView(APIView):
             if denied is not None:   # the sitting ran out since the check above: the ordinary refusal applies again
                 raise denied
             return _refused(refused)
+        note_exam(request, start)
         return Response({
             'started_at': start.started_at,
             'deadline': deadline(start, assessment),

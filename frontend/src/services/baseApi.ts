@@ -10,6 +10,7 @@ import { setCredentials, clearCredentials } from '@/features/auth/authSlice'
 import { clearLocalSession, hardRedirectToLogin } from '@/lib/session'
 import { currentLanguage } from '@/i18n'
 import { isServiceSuspendedError, serviceSuspended } from '@/lib/suspension'
+import { deviceFields, rememberSignedOut, signedOutReason } from '@/lib/device'
 import { AUTH_APP, inCookieMode, oneTabAtATime, refreshRefused, storedRefresh, storeRefresh, wantsCookie } from '@/lib/authSession'
 
 const fetchQuery = fetchBaseQuery({
@@ -52,7 +53,7 @@ const baseQueryWithReauth: BaseQueryFn<
         }
         const renew = (token: string | null) => rawBaseQuery(
           // cookie mode: no body token, the browser sends the app's httpOnly cookie
-          { url: '/api/auth/token/refresh/', method: 'POST', body: token ? { refresh: token } : {} },
+          { url: '/api/auth/token/refresh/', method: 'POST', body: { ...(token ? { refresh: token } : {}), ...deviceFields() } },
           api,
           extraOptions,
         )
@@ -61,7 +62,7 @@ const baseQueryWithReauth: BaseQueryFn<
         const newer = storedRefresh()
         if (refreshRefused(refreshResult.error) && newer && newer !== refreshToken) refreshResult = await renew(newer)
         if (refreshResult.data) {
-          const data = refreshResult.data as { access: string; refresh?: string; refresh_in_cookie?: boolean }
+          const data = refreshResult.data as { access: string; refresh?: string; refresh_in_cookie?: boolean; device_id_wanted?: boolean }
           api.dispatch(setCredentials({ token: data.access }))
           storeRefresh(data)
         } else if (!refreshRefused(refreshResult.error)) {
@@ -71,6 +72,8 @@ const baseQueryWithReauth: BaseQueryFn<
           // clear everything and reload into /login rather than keep showing the old user's data.
           api.dispatch(clearCredentials())
           clearLocalSession()
+          const reason = signedOutReason(refreshResult.error)
+          if (reason) rememberSignedOut(reason)
           if (window.location.pathname !== '/login') hardRedirectToLogin()
         }
         return null
