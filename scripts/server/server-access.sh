@@ -104,6 +104,9 @@ LISTED = re.compile(rb'(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)) ([A
 ANY = re.compile(rb'(?:^|[ \t])((?:ssh|ecdsa|sk)-[A-Za-z0-9@.-]+|rsa-sha2-(?:256|512))[ \t]+([A-Za-z0-9+/]+={0,2})(?=[ \t]|$)')
 
 
+TOKEN = re.compile(rb'AAAA[A-Za-z0-9+/]+={0,2}')
+
+
 def blob_of(text):
     try:
         blob = base64.b64decode(text, validate=True)
@@ -165,7 +168,8 @@ def read_line(line):
     if not text or text.startswith(b'#'):
         return None
     said = {'fingerprint': None, 'type': None, 'label': None, 'added_by': None, 'added_on': None, 'managed': False}
-    bare = re.sub(rb'"(?:\\.|[^"\\])*"', b'""', text)   # the options may hold text that looks like a key
+    # the options may hold text that looks like a key; for sshd a \ counts only before a "
+    bare = re.sub(rb'"(?:\\"|\\(?!")|[^"\\])*"', b'""', text)
     for found in ANY.finditer(bare):
         blob = blob_of(found[2])
         kind = b'ssh-rsa' if found[1].startswith(b'rsa-sha2-') else found[1]   # sshd takes these names for an RSA key
@@ -174,6 +178,12 @@ def read_line(line):
             plain = found.start() == 0 and any(check(kind, blob) for check in (good, rsa, token))
             return said, plain
     return said, False
+
+
+def holds(line, who):
+    """The key stands anywhere in the line, also inside an option: no reading of quotes decides that it is off."""
+    return not line.strip(b' \t').startswith(b'#') and \
+        any(blob and finger(blob) == who for blob in map(blob_of, TOKEN.findall(line)))
 
 
 def end(status, reason, code, lines=None, who='-'):
@@ -259,8 +269,8 @@ if action == 'add':
 else:
     who = given
     hits = [i for i, one in enumerate(seen) if one and one[0]['fingerprint'] == who]
-    others = any(one and one[0]['fingerprint'] == who for one in map(read_line, second.split(b'\n')))
-    if others or not all(seen[i][0]['managed'] for i in hits):   # another line has the same key: it would go on working
+    others = [line for line, one in zip(lines, seen) if not (one and one[0]['managed'])] + second.split(b'\n')
+    if any(holds(line, who) for line in others):   # another line has the same key: it would go on working
         end('refused', 'not_managed', 6, lines)
     if not hits:
         end('unchanged', None, 0, lines, who)

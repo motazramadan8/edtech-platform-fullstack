@@ -136,6 +136,17 @@ reset; add "$(pub a)" | run add; echo "$(pub a) by hand" >> $F; cp $F /tmp/befor
 is "remove: the same key also by hand: it would go on working" "$(sum)" "6 refused not_managed 6 same"
 reset; add "$(pub a)" | run add; sed -i "s/edtech-access:laptop:owner:.*/edtech-access:laptop:owner/" $F; cp $F /tmp/before; rem "$(fp a)" | run remove
 is "remove: a line of ours that somebody changed is not ours" "$(sum)" "6 refused not_managed 6 same"
+while IFS= read -r o; do
+  reset; printf '\n%s\n%s %s c"\n' "$(pub a) edtech-access:laptop:owner:2027-01-01" "$o" "$(pub a)" >> $F; cp $F /tmp/before
+  rem "$(fp a)" | run remove; is "remove: the same key by hand behind $o" "$(sum)" "6 refused not_managed 6 same"
+done <<'O'
+command="echo a\\"z"
+command="echo \"a\""
+command="echo a\\\"z"
+command="a
+O
+reset; printf '\n%s\n# %s old\n' "$(pub a) edtech-access:laptop:owner:2027-01-01" "$(pub a)" >> $F; rem "$(fp a)" | run remove
+is "remove: the same key in a comment line does not hold it up" "$rc $(f status) $(grep -cF "$(pub a)" $F)" "0 removed 1"
 only() { reset; printf '%s\n' "$@" > $F; cp $F /tmp/before; rem "$(fp a)" | run remove; }
 A="$(pub a) edtech-access:laptop:owner:2027-01-01"
 only "$A"; is "remove: the last key" "$(sum)" "6 refused last_key 6 same"
