@@ -835,6 +835,8 @@ Off by default on every server; nothing changes until a human turns it on.
   unchanged) when compose cannot list the agent container.
 - The override file is installed once, from the checkout `on` runs in. When a release changes
   `docker-compose.agent.yml`, run `observability-setup.sh on` again from that release's checkout after deploying it.
+- Optional in `/etc/edtech/agent.env`: `EDTECH_LEARNING_SCHEMA=edtech-learning/1` also sends the daily learning document
+  (docs/LEARNING_DOCUMENT.md). Absent, the default: nothing is counted or sent.
 - Turn it `off` before deploying or rolling back to a release older than the agent (A3, v1.3.0): such an image has
   no `reporting_agent`, the agent would crash-loop and fail the deploy's verify.
 - The control plane never runs it (the `edtech-ops` dispatcher does not know it). Rollout (owner decision

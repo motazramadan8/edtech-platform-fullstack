@@ -9,7 +9,7 @@ new key reaches the panel only with the schema that has it (`backend/reporting_a
 - **Student**: a student account that is not staff and not made by `seed_demo`. A suspended student still counts. A deleted
   account keeps its figures without the person (`docs/ACCOUNT_ERASURE.md`); only `students_total` leaves it out. (`orders`, `watch_hours_day`, `interactive_answers_day` and
   `daily_actions` count staff and parents too, but no account made by `seed_demo`.)
-- **null**: not measured, or could not be read. Never 0 for that. One figure that cannot be read does not hide the others.
+- **null**: not measured, could not be read, or held back beside the learning document (docs/LEARNING_DOCUMENT.md). Never 0 for that. One figure that cannot be read does not hide the others.
 
 | Key | Meaning |
 |---|---|

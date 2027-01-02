@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     'tracking',
     'dashboard_api',
     'notifications',
+    'learning_report',
     # No models: never last here (accounts/apps.py applies roles on the LAST app's post_migrate, which an app
     # without models never sends).
     'observability',

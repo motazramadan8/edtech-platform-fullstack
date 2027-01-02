@@ -18,6 +18,9 @@ VENDORED_SHA256 = {  # VENDORED.md: control-plane a04eb33
     'schema/report-v2.json': 'cabc4500d5eab0059af26ead85a1ccdd600a13004fa7ec405e0569028b003031',
     'schema/report-v3.json': 'ca95ffe61ad0cf61fa6714962d223e02cfa3c10d3d1186ec32b0a7b4558de5fb',
     'schema/report-v4.json': 'bf7539b2478e61c3d10730cc57d7990f0e9be3317e200ccce0143bad5ca782c0',
+    # control-plane a39927dc, with other import lines
+    'learning_base.py': 'bdb8a942cfbf8544f496a3be68ce4d33252e11feb812e20906c96bbe7a0fc77f',
+    'learning_schema.py': '2d325fc5a61586d351ff2d4a1547548ae5a6f9a25ade67c969375af4d752a5db',
 }
 SERVER = '00000000-0000-4000-8000-000000000001'
 TOKEN = 'abcdefghijkl.' + 'A' * 43
@@ -231,6 +234,21 @@ class BuildReportTests(unittest.TestCase):
         full = dict(STATS['business'], **detail)
         self.assertEqual({k: v for k, v in ag.conform(rs.REPORT.fields['business'], full, ('business',)).items() if k in detail}, detail)
         self.assertEqual(ag.conform(rs.REPORT.fields['business'], dict(full, courses=[]), ('business',))['courses'], [])
+
+    def test_the_days_totals_are_unknown_on_a_server_that_sends_the_learning_document(self):
+        """25 attempts less the 21 of the other exams would say 4, which that document withholds: no size is safe."""
+        totals = ('registrations_day', 'exam_attempts_day', 'exam_submissions_day')
+        for schema in rs.SPECS:
+            for number in (0, 4, 85):
+                with self.subTest(schema=schema, number=number):
+                    stats = dict(STATS, business=dict(STATS['business'], **dict.fromkeys(totals, number)))
+                    off, on = self.build(schema=schema, stats=stats), self.build(schema=schema, stats=stats, learning=True)
+                    shown = [k for k in totals if k in off['business']]
+                    self.assertEqual({off['business'][k] for k in shown}, {number})
+                    self.assertEqual({on['business'][k] for k in shown}, {None})
+                    self.assertEqual({k: v for k, v in on['business'].items() if k not in totals},
+                                     {k: v for k, v in off['business'].items() if k not in totals})
+                    rs.parse(ag.to_wire(on, now=T0, captured=T0, late=False))
 
     def test_a_refused_value_is_logged_once_by_its_key_only(self):
         ag._dropped.clear()

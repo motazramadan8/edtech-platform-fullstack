@@ -253,6 +253,13 @@ def _orders_by(rows, currency):
             for k, (n, amount) in biggest]
 
 
+def recordings():
+    """The recordings of students that the service took (also read by learning_report/figures.py)."""
+    from speaking.models import SpeakingAttempt
+    return (SpeakingAttempt.objects.filter(_students('user__')).order_by()
+            .exclude(error='minutes_used_up').exclude(error__startswith='audio_rejected'))
+
+
 def speaking_stats(now, start_today):
     """AI Speaking use, None while the module is off. A recording the service refused (no minutes left, unusable audio) is
     not use; the refusals for minutes are counted on their own. `minutes_day` is what the service charged for a
@@ -260,11 +267,10 @@ def speaking_stats(now, start_today):
     from courses.question_types import speaking_enabled
     if not speaking_enabled():
         return None
-    from speaking.models import STATUS_READY, MinutesRefusal, SpeakingAttempt, SpeakingConfig
+    from speaking.models import STATUS_READY, MinutesRefusal, SpeakingConfig
     today, days30 = Q(created_at__gte=start_today), Q(created_at__gte=now - timedelta(days=30))
     month = Q(created_at__gte=start_today - timedelta(days=timezone.localdate(now).day - 1))
-    used = (SpeakingAttempt.objects.filter(_students('user__')).order_by()
-            .exclude(error='minutes_used_up').exclude(error__startswith='audio_rejected'))
+    used = recordings()
     n = used.aggregate(total=Count('user', distinct=True), day=Count('user', distinct=True, filter=today),
                        days30=Count('user', distinct=True, filter=days30), month=Count('user', distinct=True, filter=month),
                        attempts=Count('id', filter=today),

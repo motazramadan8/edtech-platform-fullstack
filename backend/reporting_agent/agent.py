@@ -6,6 +6,7 @@ panel with this server's token. The report is `edtech-report/2` unless the serve
 (DEFAULT_SCHEMA below). Standard library only (the sales sender, sales.py, also imports `cryptography`
 to sign, CP 13:40 (6)); no Django import; runs as a non-root user in its own container (docker-compose.agent.yml)
 with no Docker socket. When EDTECH_SALES_URL is set, sales.py sends the backend's sales events in a thread of its own.
+When EDTECH_LEARNING_SCHEMA is set, learning.py sends the daily learning document in another.
 
 - Aggregates only: the report is assembled field by field from the vendored schema (report_schema.py, a copy of
   the panel's; see VENDORED.md), so a key the schema does not have is never sent, and every value that does not
@@ -52,6 +53,9 @@ DEFAULT_SCHEMA = rs.SCHEMA_V2
 # The same for the day's courses and orders: [] would say "none" and erase what the panel has for that day.
 NULL_WHEN_UNKNOWN = {('security', 'public_ports'), ('business', 'orders'), ('business', 'courses'),
                      ('business', 'orders_by')}
+# Exact totals of the day that would give away a count the learning document withholds (the total less the other exams).
+# Unknown in every report of a server that sends that document, whatever their size (docs/LEARNING_DOCUMENT.md).
+TOTALS_OF_THE_DAY = ('registrations_day', 'exam_attempts_day', 'exam_submissions_day')
 _dropped = set()   # keys whose value was refused and logged, once each
 CODE_RE = re.compile(r'^[a-z_]{1,40}$')
 
@@ -129,7 +133,8 @@ def _ui(stats):
     return out if all(isinstance(v, bool) for v in out.values()) else None
 
 
-def build_report(*, server, stream, seq, captured, host, snapshot, stats, version, schema=DEFAULT_SCHEMA):
+def build_report(*, server, stream, seq, captured, host, snapshot, stats, version, schema=DEFAULT_SCHEMA,
+                 learning=False):
     """One report (without send-time fields, which `to_wire` sets)."""
     snap = snapshot or {}
     stats = stats or {}
@@ -156,6 +161,8 @@ def build_report(*, server, stream, seq, captured, host, snapshot, stats, versio
         'release': {'version': version, 'images': images, 'features': None, 'ui': _ui(stats)},
         'business': stats.get('business'),
     }
+    if learning and isinstance(raw['business'], dict):
+        raw['business'] = dict(raw['business'], **dict.fromkeys(TOTALS_OF_THE_DAY))
     spec = rs.SPECS[schema]   # what this version does not have is dropped: its panel would refuse the whole report
     report = conform(spec, raw)
     for section in ('app', 'jobs', 'security'):  # the schema has no null for these objects: all-null values
@@ -289,7 +296,8 @@ class Agent:
         report = build_report(server=self.cfg['server'], stream=self.state.stream, seq=self.state.next_seq(),
                               captured=now, host=self.sampler.sample(),
                               snapshot=read_snapshot(self.cfg['snapshot'], now), stats=stats,
-                              version=self.cfg['version'], schema=self.cfg['schema'])
+                              version=self.cfg['version'], schema=self.cfg['schema'],
+                              learning=bool(os.environ.get('EDTECH_LEARNING_SCHEMA')))
         return {'captured': now, 'report': report}
 
     def cycle(self):
@@ -398,4 +406,13 @@ def main():
         totals = None
     if totals is not None:
         threading.Thread(target=totals.run, name='sales-totals', daemon=True).start()
+    if os.environ.get('EDTECH_LEARNING_SCHEMA'):  # the daily learning document: off unless the server is told to
+        try:
+            from .learning import learning_from_env
+            learning = learning_from_env(cfg, sales)
+        except Exception as exc:  # noqa: BLE001 - never takes the reports or the sales down
+            log.warning('event=learning_not_configured why=%s', type(exc).__name__)
+            learning = None
+        if learning is not None:
+            threading.Thread(target=learning.run, name='learning', daemon=True).start()
     Agent(cfg).run()
