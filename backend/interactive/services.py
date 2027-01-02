@@ -68,6 +68,7 @@ def student_question_payload(question, request) -> dict:
         'question_type': qtype,
         'text': question.text,
         'image': signed_url(question.image, request) if question.image else None,
+        'image_alt': question.image_alt if question.image else '',
         'max_selections': (question.max_selections if qtype == 'MULTI_SELECT'
                            else (1 if rules.get('max_selected') == 1 else None)),
         'choices': ([{'id': c.id, 'text': c.text, 'order': c.order} for c in question.choices.all()]

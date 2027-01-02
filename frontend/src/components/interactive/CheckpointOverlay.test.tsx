@@ -67,6 +67,13 @@ describe("CheckpointOverlay photo", () => {
   const withPhoto = { ...checkpoint, question: { ...checkpoint.question, image: "/p?old" } }
   const photo = () => document.querySelector("img")
 
+  it("is named by its description, or by the neutral text when staff wrote none", () => {
+    const { rerender } = render(<CheckpointOverlay checkpoint={withPhoto} onSubmit={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByRole("img", { name: "quiz.questionImage" })).toBeInTheDocument()
+    rerender(<CheckpointOverlay checkpoint={{ ...withPhoto, question: { ...withPhoto.question, image_alt: "A red bus" } }} onSubmit={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByRole("img", { name: "A red bus" })).toBeInTheDocument()
+  })
+
   it("a link that ended is renewed; what was chosen stays", async () => {
     render(<CheckpointOverlay checkpoint={withPhoto} onSubmit={vi.fn()} onDone={vi.fn()} renewPhoto={async () => "/p?new"} />)
     fireEvent.click(screen.getByRole("radio", { name: "A" }))

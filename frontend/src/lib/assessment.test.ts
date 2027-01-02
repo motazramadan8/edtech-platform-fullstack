@@ -33,6 +33,13 @@ describe("assessment helpers (server is the only grader)", () => {
     expect(multi.marks_awarded).toBe("0.00");
   });
 
+  it("the review brings the picture's description with its link; an answer without the key keeps the one in hand", () => {
+    const row = { question_id: 1, is_correct: true, marks: "2.00", marks_awarded: "2.00", selected_ids: [], correct_choice_ids: null, image: "/p?new" };
+    const asked = [{ ...q(1, "MCQ"), image: "/p?old", image_alt: "A bus" }];
+    expect(withReview(asked, result([{ ...row, image_alt: "A red bus" }]))[0]).toMatchObject({ image: "/p?new", image_alt: "A red bus" });
+    expect(withReview(asked, result([row]))[0].image_alt).toBe("A bus");
+  });
+
   it("detects answered questions for every canonical type", () => {
     expect(isQuestionAnswered(q(1, "SHORT_ANSWER"), { selectedIds: [], text: "  " })).toBe(false);
     expect(isQuestionAnswered(q(1, "SHORT_ANSWER"), { selectedIds: [], text: "x" })).toBe(true);

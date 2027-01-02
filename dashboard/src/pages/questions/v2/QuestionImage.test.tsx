@@ -34,13 +34,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); h.saves = []; h.fail = null; h.failImage = null; h.reads = []; h.fresh = null; });
 
 const png = (name = "photo.png", type = "image/png", size = 10) => new File([new Uint8Array(size)], name, { type });
+const altBox = () => screen.queryByRole("textbox", { name: /Photo description/ }) as HTMLInputElement | null;
 const input = () => screen.getByTestId("question-image-input") as HTMLInputElement;
 
 function Harness({ url = null, error = null, paused = false }: { url?: string | null; error?: string | null; paused?: boolean }) {
   const [change, setChange] = useState<ImageChange>(NO_IMAGE_CHANGE);
+  const [alt, setAlt] = useState("");
   return (
     <ReadOnlyContext.Provider value={paused}>
-      <QuestionImageField url={url} change={change} onChange={setChange} error={error} />
+      <QuestionImageField url={url} change={change} onChange={setChange} alt={alt} onAlt={setAlt} error={error} />
     </ReadOnlyContext.Provider>
   );
 }
@@ -78,6 +80,19 @@ describe("QuestionImageField", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The file is not a valid image.");
   });
 
+  it("offers the description only with a photo, warns about the answer, and forgets it with the photo", () => {
+    render(<Harness />);
+    expect(altBox()).toBeNull();
+    fireEvent.change(input(), { target: { files: [png()] } });
+    expect(screen.getByText(/without giving the answer away/)).toBeInTheDocument();
+    expect(altBox()).toHaveAttribute("maxlength", "200");
+    fireEvent.change(altBox()!, { target: { value: "A red bus" } });
+    fireEvent.click(screen.getByRole("button", { name: /Remove photo/ }));
+    expect(altBox()).toBeNull();
+    fireEvent.change(input(), { target: { files: [png()] } });
+    expect(altBox()).toHaveValue("");
+  });
+
   it("is disabled while the service is paused", () => {
     render(<Harness url="https://fixture.test/q.png" paused />);
     for (const name of [/Replace photo/, /Remove photo/]) {
@@ -96,7 +111,7 @@ const bankQuestion = (extra: Partial<BankQuestion> = {}): BankQuestion => ({
 describe("QuestionForm photo", () => {
   const draw = (q: BankQuestion | null, onClose = vi.fn()) => render(<MemoryRouter><QuestionForm question={q} onClose={onClose} /></MemoryRouter>);
 
-  it("a new photo is sent after the question, as a multipart image alone", async () => {
+  it("a new photo is sent after the question, as a multipart request of its own", async () => {
     const onClose = vi.fn();
     draw(bankQuestion({ image_url: null }), onClose);
     const file = png();
@@ -120,6 +135,57 @@ describe("QuestionForm photo", () => {
     expect((h.saves[1].body as FormData).get("image")).toBe("");
   });
 
+  it("a new photo brings its description in the same request, trimmed; the question's call has none", async () => {
+    const onClose = vi.fn();
+    draw(bankQuestion({ image_url: null }), onClose);
+    fireEvent.change(input(), { target: { files: [png()] } });
+    fireEvent.change(altBox()!, { target: { value: " A red bus " } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(h.saves[0].body).not.toHaveProperty("image_alt");
+    expect([...(h.saves[1].body as FormData).keys()]).toEqual(["image", "image_alt"]);
+    expect((h.saves[1].body as FormData).get("image_alt")).toBe("A red bus");
+  });
+
+  it("a changed description of the saved photo goes with the question", async () => {
+    const onClose = vi.fn();
+    draw({ ...bankQuestion(), image_alt: "A bus" }, onClose);
+    fireEvent.change(altBox()!, { target: { value: " A red bus " } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(h.saves).toHaveLength(1);
+    expect(h.saves[0].body).toMatchObject({ image_alt: "A red bus" });
+  });
+
+  it("another photo does not keep the old one's description; choosing again before saving keeps what was typed", async () => {
+    const onClose = vi.fn();
+    draw({ ...bankQuestion(), image_alt: "The old answer" }, onClose);
+    expect(altBox()!).toHaveValue("The old answer");
+    fireEvent.change(input(), { target: { files: [png()] } });
+    expect(altBox()!).toHaveValue("");
+    fireEvent.change(altBox()!, { target: { value: "A red bus" } });
+    fireEvent.change(input(), { target: { files: [png()] } });
+    expect(altBox()!).toHaveValue("A red bus");
+    fireEvent.change(altBox()!, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((h.saves[1].body as FormData).get("image_alt")).toBe("");
+  });
+
+  it("a description emptied after a refused photo is sent again, not left as first saved", async () => {
+    h.failImage = { status: 400, data: { image: ["Refused."] } };
+    draw(bankQuestion({ image_url: null }));
+    fireEvent.change(input(), { target: { files: [png()] } });
+    fireEvent.change(altBox()!, { target: { value: "A red bus" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await screen.findByText("Refused.");
+    fireEvent.change(altBox()!, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(h.saves).toHaveLength(4));
+    expect(h.saves[0].body).not.toHaveProperty("image_alt");   // nothing of it was saved without the photo
+    expect((h.saves[3].body as FormData).get("image_alt")).toBe("");
+  });
+
   it("without a photo change the save is the one call it always was", async () => {
     const onClose = vi.fn();
     draw(bankQuestion(), onClose);
@@ -127,6 +193,7 @@ describe("QuestionForm photo", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(h.saves).toHaveLength(1);
     expect(h.saves[0].body).not.toBeInstanceOf(FormData);
+    expect(h.saves[0].body).not.toHaveProperty("image_alt");
   });
 
   it("keeps the editor open with the API's photo message, and a retry does not create the question twice", async () => {
@@ -170,6 +237,56 @@ describe("Studio question inspector photo", () => {
     expect(screen.getByDisplayValue("Not saved yet")).toBeTruthy();
   });
 
+  const drawPanel = (checkpoint: StudioCheckpoint, canEditQuestion = true) => render(<QuestionInspector checkpoint={checkpoint}
+    canEdit canEditQuestion={canEditQuestion} onEdit={vi.fn()} onRemove={vi.fn()} onJump={vi.fn()} onQuestionSaved={vi.fn()} />);
+  const described = (image_url: string | null, image_alt: string) => {
+    const c = cp(image_url);
+    return { ...c, question: { ...c.question, image_alt } };
+  };
+
+  it("a changed description alone is one JSON call without the text and the choices; Reset brings the saved one back", async () => {
+    drawPanel(described("https://fixture.test/q.png", "A bus"));
+    fireEvent.change(altBox()!, { target: { value: "Something else" } });
+    fireEvent.click(screen.getByRole("button", { name: "Undo changes" }));
+    expect(altBox()).toHaveValue("A bus");
+    fireEvent.change(altBox()!, { target: { value: "A red bus " } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(h.saves).toEqual([{ id: 7, body: { image_alt: "A red bus" } }]));
+  });
+
+  it("removing the photo is the photo call alone (the server clears the description)", async () => {
+    drawPanel(described("https://fixture.test/q.png", "A bus"));
+    fireEvent.click(screen.getByRole("button", { name: /Remove photo/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(h.saves).toHaveLength(1));
+    expect(h.saves[0].body).toBeInstanceOf(FormData);
+  });
+
+  it("a refused photo saves no description: emptied and sent again it is empty, and Undo shows what the server has", async () => {
+    h.failImage = { status: 400, data: { image: ["Refused."] } };
+    drawPanel(described("https://fixture.test/q.png", "A bus"));
+    fireEvent.change(input(), { target: { files: [png()] } });
+    fireEvent.change(altBox()!, { target: { value: "It is the answer" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await screen.findByText("Refused.");
+    fireEvent.change(altBox()!, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(h.saves).toHaveLength(2));
+    expect(h.saves.map((s) => (s.body as FormData).get("image_alt"))).toEqual(["It is the answer", ""]);
+    await screen.findByText("Refused.");
+    fireEvent.click(screen.getByRole("button", { name: "Undo changes" }));
+    expect(altBox()).toHaveValue("A bus");
+    expect(h.saves).toHaveLength(2);
+  });
+
+  it("the read-only panel names the photo by its description, or by the neutral text", () => {
+    drawPanel(described("https://fixture.test/q.png", "A bus"), false);
+    expect(screen.getByRole("img", { name: "A bus" })).toBeInTheDocument();
+    cleanup();
+    drawPanel(cp("https://fixture.test/q.png"), false);
+    expect(screen.getByRole("img", { name: "Question image" })).toBeInTheDocument();
+  });
+
   it("text changed + photo upload fails: the error and the chosen file stay visible, the lecture is not refetched", async () => {
     h.failImage = { status: 400, data: { image: ["الملف ليس صورة."] } };
     const onSaved = vi.fn();
@@ -185,7 +302,7 @@ describe("Studio question inspector photo", () => {
 });
 
 describe("a saved photo whose link has ended (bank form and studio panel)", () => {
-  const field = () => render(<QuestionImageField questionId={5} url="https://fixture.test/old.png" change={NO_IMAGE_CHANGE} onChange={() => {}} />);
+  const field = () => render(<QuestionImageField questionId={5} url="https://fixture.test/old.png" change={NO_IMAGE_CHANGE} onChange={() => {}} alt="" onAlt={() => {}} />);
   const fail = () => act(async () => { fireEvent.error(screen.getByRole("img")); });
 
   it("reads the question again for a fresh link", async () => {

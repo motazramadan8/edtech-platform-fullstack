@@ -142,6 +142,7 @@ Common rules for every student endpoint: `requires_feature(<flag>)` **first** (4
       "question_type": "MCQ",
       "text": "Which tense is used in …?",
       "image": "https://…/signed-short-lived-url",
+      "image_alt": "A boy catching a bus",   // the picture's description, staff-written; "" when there is none
       "max_selections": 1,
       "choices": [ {"id": 3301, "text": "Present perfect", "order": 0},
                    {"id": 3302, "text": "Past simple",     "order": 1} ]

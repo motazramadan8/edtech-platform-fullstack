@@ -155,6 +155,8 @@ export interface Question {
   question_type: QuestionType
   text: string
   image: string | null
+  /** the picture's description, "" when staff wrote none */
+  image_alt?: string
   order: number
   max_selections: number | null
   marks: string
@@ -559,6 +561,7 @@ export interface AttemptReviewItem {
   correct_choice_ids: number[] | null
   /** a fresh link to the question's photo, when it has one */
   image?: string
+  image_alt?: string
 }
 
 export interface AssessmentAttemptResult {

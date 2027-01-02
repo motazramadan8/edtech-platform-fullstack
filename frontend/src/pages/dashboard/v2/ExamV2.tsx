@@ -275,7 +275,7 @@ export function QuestionCardV2({ question, index, answer, submitted, sittingStar
 
       {question.image && (
         <div className="overflow-hidden rounded-2xl border border-ui-line bg-ui-sunken">
-          <QuestionPhoto src={mediaUrl(question.image)!} alt={t("quiz.questionImage")} className="max-h-96 w-full object-contain"
+          <QuestionPhoto src={mediaUrl(question.image)!} alt={question.image_alt || t("quiz.questionImage")} className="max-h-96 w-full object-contain"
             renew={renewPhoto && (() => renewPhoto(question.id))} />
         </div>
       )}

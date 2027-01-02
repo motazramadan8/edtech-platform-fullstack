@@ -39,6 +39,7 @@ class ExamReviewPhotoLinkTests(BaseAPITest):
         super().setUp()
         self.with_photo, self.without = Factory.question('MCQ', correct=(1,)), Factory.question('MCQ', correct=(1,))
         self.with_photo.image = image_upload('q.png')
+        self.with_photo.image_alt = 'A red bus'
         self.with_photo.save()
         self.exam = Factory.assessment([(self.with_photo, 1), (self.without, 1)])
         self.exam.time_limit = 60
@@ -57,4 +58,6 @@ class ExamReviewPhotoLinkTests(BaseAPITest):
             self.assertEqual(res.status_code, 201)
             rows = {row['question_id']: row for row in res.data['review']}
             self.assertEqual(self.client.get(rows[self.with_photo.pk]['image']).status_code, 200)
+            self.assertEqual(rows[self.with_photo.pk]['image_alt'], 'A red bus')
+        self.assertNotIn('image_alt', rows[self.without.pk])
         self.assertNotIn('image', rows[self.without.pk])   # additive: nothing new for a question without a photo

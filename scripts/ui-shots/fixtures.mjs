@@ -165,7 +165,10 @@ function silenceWav(seconds = 1080, rate = 8000) {
 }
 
 /** Non-API files the fixture server answers (path → [content type, () => Buffer]). */
+const PHOTO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="280" height="200"><rect width="280" height="200" fill="#cfd8e3"/><circle cx="90" cy="70" r="28" fill="#f2c94c"/><path d="M0 200 L110 90 L180 160 L220 120 L280 200 Z" fill="#6c8aa8"/></svg>'
 export const MEDIA = {
+  // a question's photo by its address: the student's exam puts the API's address before a link that is not http
+  '/fixture-media/question.svg': ['image/svg+xml', () => Buffer.from(PHOTO_SVG)],
   '/fixture-media/silence.wav': ['audio/wav', silenceWav],
   // a 14-second student recording (the Speaking review player must read 0:14, not the 18-minute lecture stand-in)
   '/fixture-media/speaking.wav': ['audio/wav', () => silenceWav(14)],
@@ -355,11 +358,12 @@ const studioLecture = {
   published: false, metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
 }
 // A made-up question photo (a plain drawn picture as a data: url, allowed by the apps' img-src; no network).
-const PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="280" height="200"><rect width="280" height="200" fill="#cfd8e3"/><circle cx="90" cy="70" r="28" fill="#f2c94c"/><path d="M0 200 L110 90 L180 160 L220 120 L280 200 Z" fill="#6c8aa8"/></svg>')}`
+const PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent(PHOTO_SVG)}`
+const PHOTO_ALT = 'A yellow sun above two grey mountains'
 const checkpoint = (id, at, text, choices, extra = {}) => ({
   id, at_seconds: at, on_wrong: 'retry', is_active: true, past_end: false, attempts: 3,
   feedback_correct: 'Fixture feedback when correct.', feedback_wrong: 'Fixture feedback when wrong.',
-  question: { id: 100 + id, question_type: 'MCQ', text, max_selections: null, image_url: id === 2 ? PHOTO : null,
+  question: { id: 100 + id, question_type: 'MCQ', text, max_selections: null, image_url: id === 2 ? PHOTO : null, image_alt: id === 2 ? PHOTO_ALT : '',
     choices: choices.map((c, i) => ({ id: id * 10 + i, text: c, order: i, is_correct: i === 2 })) },
   ...extra,
 })
@@ -721,7 +725,7 @@ const pickPhotoAndSave = (open, formSelector) => `async () => {
 }`
 
 const bankQuestions = [
-  bankQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { usage_count: 3, image_url: PHOTO }),
+  bankQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { usage_count: 3, image_url: PHOTO, image_alt: PHOTO_ALT }),
   bankQuestion(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', { difficulty: 'HARD', default_marks: '2.00', max_selections: 2 }),
   bankQuestion(3, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', { difficulty: 'EASY', topic: null, topic_name: null }),
   bankQuestion(4, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', { default_marks: '5.00', usage_count: 0 }),
@@ -1260,6 +1264,29 @@ export const SCREENS = {
       before: {
         script: `() => { const b = [...document.querySelectorAll('[data-ui="v2"] main button')].at(-1); b && b.click() }`,
         ready: '[data-ui="v2"] main [aria-current="step"]',
+      },
+    },
+    // a question with a photo (and its description as the alt text): in the exam, and asked inside the video
+    'exam-question-photo': {
+      path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1',
+      fixtures: [['GET', /^\/api\/courses\/1\/assessments\/9\/$/, { ...assessment(9),
+        questions: assessment(9).questions.map((q, i) => (i ? q : { ...q, image: '/fixture-media/question.svg', image_alt: PHOTO_ALT })) }]],
+      before: {
+        script: `() => { const b = [...document.querySelectorAll('[data-ui="v2"] main button')].at(-1); b && b.click() }`,
+        ready: `[data-ui="v2"] main img[alt="${PHOTO_ALT}"]`,
+      },
+    },
+    'lecture-question-photo': {
+      path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video',
+      fixtures: [['GET', /^\/api\/courses\/\d+\/lectures\/\d+\/checkpoints\/$/, [
+        { id: 1, at_seconds: 1, on_wrong: 'retry', completed: false, attempts: 0,
+          question: { id: 1, question_type: 'MCQ', text: 'Fixture in-video question', image: PHOTO, image_alt: PHOTO_ALT, max_selections: null,
+            choices: [choice(1, 'Fixture choice 1'), choice(2, 'Fixture choice 2')] } }]]],
+      before: {
+        script: `async () => { const v = document.querySelector('main video'); v.muted = true
+          for (let i = 0; i < 100 && v.readyState < 1; i++) await new Promise((r) => setTimeout(r, 50))
+          await v.play().catch(() => {}) }`,
+        ready: `[role="dialog"] img[alt="${PHOTO_ALT}"]`,
       },
     },
     // the window lost focus on course content: the cover's text must be readable in both themes

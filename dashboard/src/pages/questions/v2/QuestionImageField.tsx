@@ -1,17 +1,18 @@
 /**
  * The question's photo (staff_ui_v2): choose, preview, remove, with the type and size hint and the API's own message
- * when it refuses the file. Controlled and save-less: the editor sends the photo after the question is saved
- * (`useSetQuestionImageMutation`, multipart `image` alone), so a question without a photo is saved exactly as before.
+ * when it refuses the file, and the photo's description under it. Controlled and save-less: a new description
+ * of the saved photo goes with the question; a new photo goes after it with its description, in one multipart request
+ * (`imageBody`), so a question without a photo is saved exactly as before.
  */
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
 import { t } from "@/i18n";
-import { Btn } from "@/components/kit/ui";
+import { Btn, Field, Input } from "@/components/kit/ui";
 import { WriteAction } from "@/components/WriteAction";
 import { QuestionPhoto } from "@/components/lib/QuestionPhoto";
 import { useLazyGetQuestionQuery } from "@/services/libraryApi";
 
-import { IMAGE_MAX_MB, IMAGE_TYPES, type ImageChange } from "./imageChange";
+import { IMAGE_ALT_MAX, IMAGE_MAX_MB, IMAGE_TYPES, type ImageChange } from "./imageChange";
 
 const PHOTO = "h-20 w-28 shrink-0 rounded-lg border border-ui-line bg-ui-sunken object-contain";
 
@@ -24,13 +25,16 @@ function SavedPhoto({ questionId, url }: { questionId: number; url: string }) {
   );
 }
 
-export function QuestionImageField({ questionId, url, change, onChange, error, disabled = false }: {
+export function QuestionImageField({ questionId, url, change, onChange, alt, onAlt, error, disabled = false }: {
   /** the saved question, for a fresh link to its photo */
   questionId?: number;
   /** the question's current photo (signed url), if it has one */
   url: string | null | undefined;
   change: ImageChange;
   onChange: (next: ImageChange) => void;
+  /** the photo's description, for students who cannot see it */
+  alt: string;
+  onAlt: (next: string) => void;
   /** the API's message for the photo, shown under the field */
   error?: string | null;
   disabled?: boolean;
@@ -57,6 +61,7 @@ export function QuestionImageField({ questionId, url, change, onChange, error, d
     if (f.size > IMAGE_MAX_MB * 1024 * 1024) { setRejected(t("questionImage.tooLarge", { mb: IMAGE_MAX_MB })); return; }
     setRejected(null);
     setPreview(f);
+    if (!file) onAlt("");   // the description was of the photo that is being replaced
     onChange({ file: f, removed: false });
   }
 
@@ -85,7 +90,7 @@ export function QuestionImageField({ questionId, url, change, onChange, error, d
             </Btn></WriteAction>
             {shown && (
               <WriteAction><Btn size="sm" tone="danger" disabled={disabled}
-                onClick={() => { setRejected(null); setPreview(null); onChange({ file: null, removed: !!url }); }}>
+                onClick={() => { setRejected(null); setPreview(null); onChange({ file: null, removed: !!url }); onAlt(""); }}>
                 <Trash2 size={14} aria-hidden="true" /> {t("questionImage.remove")}
               </Btn></WriteAction>
             )}
@@ -97,6 +102,11 @@ export function QuestionImageField({ questionId, url, change, onChange, error, d
       <span dir="auto" className={message ? "text-xs text-ui-bad" : "text-xs text-ui-ink-muted"} role={message ? "alert" : undefined}>
         {message ?? t("questionImage.hint", { mb: IMAGE_MAX_MB })}
       </span>
+      {(file || (url && !change.removed)) && (
+        <Field label={t("questionImage.altLabel")} hint={t("questionImage.altHint")}>
+          <Input dir="auto" maxLength={IMAGE_ALT_MAX} value={alt} disabled={disabled} onChange={(e) => onAlt(e.target.value)} />
+        </Field>
+      )}
     </div>
   );
 }

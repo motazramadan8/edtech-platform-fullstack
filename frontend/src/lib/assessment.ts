@@ -61,7 +61,7 @@ export function withReview(questions: Question[], result: AssessmentAttemptResul
       ...q,
       result: r.is_correct,
       marks_awarded: r.marks_awarded,
-      ...(r.image ? { image: r.image } : {}),
+      ...(r.image ? { image: r.image, image_alt: r.image_alt ?? q.image_alt } : {}),
       choices: q.choices.map((c) => ({ ...c, is_correct: r.correct_choice_ids ? correct.has(c.id) : undefined })),
     };
   });

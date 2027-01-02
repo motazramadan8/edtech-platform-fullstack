@@ -2457,6 +2457,9 @@
   "questionImage": {
     "label": "Question photo (optional)",
     "alt": "Question photo preview",
+    "altFallback": "Question image",
+    "altLabel": "Photo description",
+    "altHint": "For students who can't see the photo. Say what it shows, without giving the answer away.",
     "none": "No photo yet",
     "current": "Current photo",
     "pending": "New photo, saved with the question: {{name}}",

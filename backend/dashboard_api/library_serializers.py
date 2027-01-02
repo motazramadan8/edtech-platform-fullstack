@@ -307,8 +307,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ('id', 'question_type', 'text', 'image', 'image_url', 'topic', 'topic_name', 'difficulty',
-                  'default_marks', 'expected_time_seconds', 'max_selections', 'is_active', 'choices', 'issues',
+        fields = ('id', 'question_type', 'text', 'image', 'image_url', 'image_alt', 'topic', 'topic_name',
+                  'difficulty', 'default_marks', 'expected_time_seconds', 'max_selections', 'is_active', 'choices', 'issues',
                   'usage_count', 'speaking', 'created_by', 'created_by_phone', 'can_edit', 'created_at', 'updated_at')
         read_only_fields = ('created_by', 'created_at', 'updated_at')
         extra_kwargs = {'image': {'write_only': True, 'required': False}}
@@ -363,6 +363,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
                 attrs['default_marks'] = sum((Decimal(v) for v in speaking['criteria_points'].values()), Decimal('0'))
         elif speaking is not None:
             raise serializers.ValidationError({'speaking': 'إعدادات النطق لسؤال من نوع نطق فقط.'})
+        if 'image' in attrs and not (attrs['image'] and 'image_alt' in attrs):
+            attrs['image_alt'] = ''   # a description belongs to one picture: it goes with it, and a new one brings its own
         choices = attrs.get('choices')
         if choices is not None:
             issues = question_issues(qtype, self._effective_choices(choices))

@@ -61,7 +61,7 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
       {cp.past_end && <p role="note" className="rounded-lg bg-ui-warn-bg px-3 py-2 text-xs text-ui-warn">{t("studio.pastEndHint")}</p>}
 
       {canEditQuestion ? (
-        <QuestionForm key={`${q.id}:${Boolean(q.image_url)}:${q.text}:${q.choices.map((c) => `${c.id}${c.text}${c.is_correct}`).join("|")}`}
+        <QuestionForm key={`${q.id}:${Boolean(q.image_url)}:${q.image_alt ?? ""}:${q.text}:${q.choices.map((c) => `${c.id}${c.text}${c.is_correct}`).join("|")}`}
           question={q} onSaved={onQuestionSaved} />
       ) : (
       <>
@@ -71,7 +71,7 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
       </div>
 
       {q.image_url && (
-        <QuestionPhoto key={q.id} src={q.image_url} alt={t("questionImage.alt")} className="max-h-40 w-full rounded-lg object-contain" renew={renewPhoto} />
+        <QuestionPhoto key={q.id} src={q.image_url} alt={q.image_alt || t("questionImage.altFallback")} className="max-h-40 w-full rounded-lg object-contain" renew={renewPhoto} />
       )}
 
       {q.choices.length > 0 && (
@@ -126,7 +126,7 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
 /**
  * The question's text and choices, edited in place. Saves with the question bank's own update (PATCH
  * dashboard/library/questions/<id>/, `saveQuestion`), sending only the text and the existing choices (ids kept, so
- * the bank updates them in place): the type, the number of choices and everything else stay as they are.
+ * the bank updates them in place) and the photo's description when it changed: the type, the number of choices and everything else stay as they are.
  */
 function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["question"]; onSaved?: () => void }) {
   const initial = [...question.choices].sort((a, b) => a.order - b.order);
@@ -134,13 +134,16 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
   const [choices, setChoices] = useState<StudioChoice[]>(initial);
   const [error, setError] = useState<string | null>(null);
   const [image, setImage] = useState<ImageChange>(NO_IMAGE_CHANGE);
+  const [alt, setAlt] = useState(question.image_alt ?? "");
   const [imageError, setImageError] = useState<string | null>(null);
   const [save, { isLoading }] = useSaveQuestionMutation();
   const multi = question.question_type === "MULTI_SELECT";
   const fixedText = question.question_type === "TRUE_FALSE";
   const imageChanged = image.file !== null || image.removed;
-  const changed = imageChanged || text !== question.text
+  const altChanged = !imageChanged && alt.trim() !== (question.image_alt ?? "");   // with another photo it goes in the photo's own request
+  const textChanged = text !== question.text
     || choices.some((c, i) => c.text !== initial[i].text || c.is_correct !== initial[i].is_correct);
+  const changed = imageChanged || altChanged || textChanged;
 
   const mark = (i: number) => setChoices(choices.map((c, j) =>
     multi ? (j === i ? { ...c, is_correct: !c.is_correct } : c) : { ...c, is_correct: j === i }));
@@ -149,16 +152,17 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
     setError(null);
     setImageError(null);
     try {
-      const textChanged = text !== question.text
-        || choices.some((c, i) => c.text !== initial[i].text || c.is_correct !== initial[i].is_correct);
-      if (textChanged) {
+      if (textChanged || altChanged) {
         await save({
           id: question.id,
-          body: { text, choices: choices.map((c, i) => ({ id: c.id, text: c.text, is_correct: c.is_correct, order: i })) },
+          body: {
+            ...(textChanged && { text, choices: choices.map((c, i) => ({ id: c.id, text: c.text, is_correct: c.is_correct, order: i })) }),
+            ...(altChanged && { image_alt: alt.trim() }),
+          },
         }).unwrap();
       }
       if (imageChanged) {
-        try { await save({ id: question.id, body: imageBody(image.file) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
+        try { await save({ id: question.id, body: imageBody(image.file, alt) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
         catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }   // no onSaved: the refetch would remount the form and drop the error and the chosen file
       }
       onSaved?.();
@@ -187,7 +191,8 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
           ))}
         </fieldset>
       )}
-      <QuestionImageField questionId={question.id} url={question.image_url} change={image} onChange={setImage} error={imageError} />
+      <QuestionImageField questionId={question.id} url={question.image_url} change={image} onChange={setImage}
+        alt={alt} onAlt={setAlt} error={imageError} />
       <p className="text-xs text-ui-ink-muted">{t("studio.v2.bankNote")}</p>
       <ErrorBox message={error} />
       <div className="flex items-center gap-2">
@@ -196,7 +201,7 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
         </button></WriteAction>
         {changed && (
           <button type="button" className="btn-secondary" disabled={isLoading}
-            onClick={() => { setText(question.text); setChoices(initial); setImage(NO_IMAGE_CHANGE); setImageError(null); setError(null); }}>
+            onClick={() => { setText(question.text); setChoices(initial); setImage(NO_IMAGE_CHANGE); setAlt(question.image_alt ?? ""); setImageError(null); setError(null); }}>
             {t("studio.v2.resetQuestion")}
           </button>
         )}

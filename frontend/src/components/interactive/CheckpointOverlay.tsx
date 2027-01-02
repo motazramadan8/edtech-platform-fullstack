@@ -69,7 +69,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone, renewPhoto }: 
     >
       <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gold">{t('interactive.questionLabel')}</p>
       <h2 id={`checkpoint-${checkpoint.id}`} dir="auto" className="mb-3 text-base font-bold leading-snug sm:text-lg">{q.text}</h2>
-      {q.image && <QuestionPhoto src={q.image} alt="" className="mb-3 max-h-40 w-full rounded-xl object-contain" renew={renewPhoto} />}
+      {q.image && <QuestionPhoto src={q.image} alt={q.image_alt || t('quiz.questionImage')} className="mb-3 max-h-40 w-full rounded-xl object-contain" renew={renewPhoto} />}
 
       {short ? (
         <textarea

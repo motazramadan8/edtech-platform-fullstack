@@ -41,6 +41,7 @@ def serialize_student_question(link, request):
         'question_type': qtype,
         'text': q.text,
         'image': signed_url(q.image, request),
+        'image_alt': q.image_alt if q.image else '',
         'order': link.order,
         'marks': f'{link.marks:.2f}',
         'max_selections': q.max_selections if qtype == 'MULTI_SELECT' else (1 if rules.get('max_selected') == 1

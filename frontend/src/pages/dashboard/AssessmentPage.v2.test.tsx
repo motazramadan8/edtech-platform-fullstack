@@ -988,6 +988,14 @@ describe.each(["v1", "v2"] as const)("question photo (%s)", (version) => {
   const renewal = (image: string) => ({ unwrap: async () => ({ questions: [question(image)] }) });
   beforeEach(() => { refetchAssessment.mockReset(); });
 
+  it("is named by the description staff wrote", () => {
+    rules = { questions: [{ ...question("http://m.test/p"), image_alt: "A red bus" }] };
+    render(quiz(version));
+    start();
+    expect(screen.getByRole("img", { name: "A red bus" })).toHaveAttribute("src", "http://m.test/p");
+    expect(photo()).toBeNull();
+  });
+
   it("a timed exam: the link of the sitting's start is renewed; the chosen answer stays and is sent", async () => {
     timeLimit = 60;
     startResult = { data: { started_at: "2026-12-24T10:00:00Z", deadline: null, time_limit: 60, questions: [question("http://m.test/p?old")] } };

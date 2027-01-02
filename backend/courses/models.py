@@ -329,6 +329,8 @@ class Question(LibraryEntityMixin):
     question_type = models.CharField(max_length=15, choices=QUESTION_TYPE_CHOICES, verbose_name='نوع السؤال')
     text = models.TextField(verbose_name='نص السؤال')
     image = models.ImageField(upload_to='courses/questions/', blank=True, null=True, verbose_name='صورة السؤال')
+    image_alt = models.CharField(max_length=200, blank=True, default='', db_default='', verbose_name='وصف صورة السؤال',
+                                 help_text='لمن لا يستطيع رؤية الصورة. لا تذكر الإجابة.')
     topic = models.ForeignKey(QuestionTopic, on_delete=models.SET_NULL, null=True, blank=True,
                               related_name='questions', verbose_name='الموضوع')
     difficulty = models.CharField(max_length=10, choices=DIFFICULTY_CHOICES, default='MEDIUM',

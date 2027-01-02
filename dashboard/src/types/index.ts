@@ -125,6 +125,7 @@ export interface Question {
   question_type: "MCQ" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER";
   text: string;
   image: string | null;
+  image_alt?: string;
   order: number;
   max_selections: number | null;
   choices?: QuestionChoice[];

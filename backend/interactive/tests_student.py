@@ -17,7 +17,7 @@ from .throttling import CheckpointAnswerThrottle
 CORRECT_FB = 'FEEDBACK-CORRECT-SENTINEL'
 WRONG_FB = 'FEEDBACK-WRONG-SENTINEL'
 CHECKPOINT_KEYS = {'id', 'at_seconds', 'on_wrong', 'completed', 'attempts', 'question'}
-QUESTION_KEYS = {'id', 'question_type', 'text', 'image', 'max_selections', 'choices'}
+QUESTION_KEYS = {'id', 'question_type', 'text', 'image', 'image_alt', 'max_selections', 'choices'}
 CHOICE_KEYS = {'id', 'text', 'order'}
 FORBIDDEN = ('correct', 'feedback', 'explanation', 'answer', 'snapshot', 'is_correct')
 
