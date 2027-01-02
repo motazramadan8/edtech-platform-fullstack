@@ -66,7 +66,7 @@ KNOWN_MODELS = frozenset({
     'courses.assessmentquestion', 'courses.assessmentattempt', 'courses.assessmentstart', 'courses.lectureprogress',
     'courses.studygoal', 'courses.studyday', 'interactive.lecturechapter', 'interactive.lecturecheckpoint',
     'payments.order', 'payments.orderitem', 'payments.enrollment', 'speaking.speakingsettings',
-    'tracking.behaviorsession', 'tracking.behaviorevent',
+    'tracking.behaviorsession', 'tracking.behaviorevent', 'devices.devicelimitsettings',
 })
 LABEL_RE = re.compile(r'^[a-z_]+\.[a-z_]+$')
 MAX_LABELS = 64

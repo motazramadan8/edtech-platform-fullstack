@@ -217,7 +217,8 @@ def _not_demo(path=''):
 
 def _students(path=''):
     """The one meaning of "student" in these figures: a student account that is not staff and not made by `seed_demo`.
-    A suspended student still counts (what they did happened); a deleted account is gone with its rows.
+    A suspended student still counts, and so does a deleted one (what they did happened; accounts/erasure.py keeps the
+    figures without the person). Only `students_total`, the accounts there are now, leaves the deleted ones out.
     `path`: the way to the user from the rows being counted, e.g. 'user__'."""
     return Q(**{f'{path}user_type': 'STUDENT', f'{path}is_staff': False}) & _not_demo(path)
 
@@ -342,7 +343,7 @@ def business_stats():
                                       order__status=ORDER_STATUS_PAID, order__total_amount__gt=0)
     submissions = _read(lambda: AssessmentAttempt.objects.filter(student, submitted_at__gte=start_today).count())
     figures = {
-        'students_total': lambda: User.objects.filter(_students()).count(),
+        'students_total': lambda: User.objects.filter(_students(), erased_at__isnull=True).count(),
         'active_1d': lambda: active_since(start_today),
         'active_7d': lambda: active_since(now - timedelta(days=7)),
         'active_30d': lambda: active_since(now - timedelta(days=30)),

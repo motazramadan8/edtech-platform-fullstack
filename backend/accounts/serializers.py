@@ -1,6 +1,7 @@
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 
 from core.phone import normalize_phone
 from .models import User
@@ -10,6 +11,17 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     username_field = 'phone_number'
 
     def validate(self, attrs):
+        from devices import services as devices
+        if not devices.enabled():
+            return self._sign_in(attrs)
+        with transaction.atomic():   # a sign-in refused for its device leaves nothing behind
+            data = self._sign_in(attrs)
+            if devices.applies_to(self.user):
+                refresh = devices.sign_in(self.user, data['refresh'], self.initial_data, self.context.get('request'))
+                data.update(refresh=str(refresh), access=str(refresh.access_token))
+            return data
+
+    def _sign_in(self, attrs):
         attrs['phone_number'] = normalize_phone(attrs.get('phone_number'))
         try:
             data = super().validate(attrs)
@@ -36,6 +48,18 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         token['user_type'] = user.user_type
         token['student_type'] = user.student_type
         return token
+
+
+class DeviceTokenRefreshSerializer(TokenRefreshSerializer):
+    """simplejwt's refresh; with the signed feature `device_limit` a signed-out device is refused (devices/services.py)."""
+
+    def validate(self, attrs):
+        from devices import services as devices
+        if not devices.enabled():
+            return super().validate(attrs)
+        with transaction.atomic():
+            attrs['refresh'], extra = devices.before_refresh(attrs['refresh'], self.initial_data)
+            return {**super().validate(attrs), **extra}
 
 
 class UserSerializer(serializers.ModelSerializer):

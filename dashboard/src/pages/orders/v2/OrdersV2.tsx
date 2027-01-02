@@ -5,6 +5,7 @@
  * - approve, cancel and reject-proof only with `payments.change_order`, approve / cancel only while the order is
  *   pending, reject only for a pending order whose proof is waiting, through the same mutations (cancel asks for
  *   confirmation first: owner decision, redesign §10);
+ * - a waiting order of a deleted student account: cancel only, with a note that says why;
  * - the proof block hidden for a cancelled order with no proof, as ProofPanel does.
  * Self-contained: no online-sales gating here (docs/design/all-modules-behind-flags.md §8.1 is a later change).
  */
@@ -27,9 +28,10 @@ import { useConfirm } from "@/lib/confirm";
 import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/academicApi";
-import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
+import { useRejectProofMutation } from "@/services/ordersApi";
 import type { Order, OrderStatus } from "@/types";
-import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "../useOrdersList";
+import { useOrderDecision } from "../useOrderDecision";
+import { buyerName, FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "../useOrdersList";
 import { WriteAction } from "@/components/WriteAction";
 
 const STATUS_TONE: Record<OrderStatus, { tone: ChipTone; icon: typeof Clock }> = {
@@ -76,8 +78,8 @@ export function OrdersV2() {
       key: "student", header: t("ordersV2.student"),
       cell: (o) => (
         <span className="flex flex-col">
-          <bdi className="font-medium">{o.user_name || "—"}</bdi>
-          <span className="text-xs text-ui-ink-muted" dir="ltr">{o.user_phone}</span>
+          <bdi className="font-medium">{buyerName(o)}</bdi>
+          <span className="whitespace-nowrap text-xs text-ui-ink-muted" dir="ltr">{o.user_phone}</span>
         </span>
       ),
     },
@@ -165,8 +167,7 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
     box.current?.scrollIntoView?.({ block: "nearest" });
     box.current?.focus({ preventScroll: true });
   }, []);
-  const [approve, { isLoading: approving }] = useApproveOrderMutation();
-  const [cancel, { isLoading: cancelling }] = useCancelOrderMutation();
+  const { approve, cancel, approving, cancelling, error } = useOrderDecision(order.id);
   const confirm = useConfirm();
   // Cancelling asks first (owner decision, redesign §10), then sends the same request; approving does not ask.
   async function onCancel() {
@@ -176,7 +177,7 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
       confirmLabel: t("ordersV2.cancelConfirm"),
       cancelLabel: t("ordersV2.cancelKeep"),
       tone: "danger",
-    })) cancel(order.id);
+    })) cancel();
   }
   const showProof = !(order.status === "CANCELLED" && order.proof_status === "NONE");
   return (
@@ -184,7 +185,7 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
       <div ref={box} tabIndex={-1} data-inspector={order.id} className="flex flex-col gap-4 outline-none">
         <div className="flex flex-wrap items-center gap-2"><StatusChip order={order} /></div>
         <div className="flex flex-col">
-          <bdi className="font-semibold">{order.user_name || "—"}</bdi>
+          <bdi className="font-semibold">{buyerName(order)}</bdi>
           <span className="text-xs text-ui-ink-muted" dir="ltr">{order.user_phone}</span>
         </div>
         <ul className="m-0 flex list-none flex-col gap-1.5 rounded-xl bg-ui-sunken p-3 text-[13px]">
@@ -209,10 +210,13 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
 
         {order.status === "PENDING" && canDecide && (
           <div className="flex flex-wrap gap-2 border-t border-ui-line pt-4">
-            <WriteAction><Btn tone="primary" disabled={approving || cancelling} onClick={() => approve(order.id)}>
-              {approving ? <Loader2 size={15} className="animate-spin" /> : <BadgeCheck size={15} />}{t("orders.approveGrantLicense")}
-            </Btn></WriteAction>
+            {order.user_erased ? <p className="m-0 w-full text-[13px] text-ui-ink-soft">{t("ordersV2.accountErased")}</p> : (
+              <WriteAction><Btn tone="primary" disabled={approving || cancelling} onClick={approve}>
+                {approving ? <Loader2 size={15} className="animate-spin" /> : <BadgeCheck size={15} />}{t("orders.approveGrantLicense")}
+              </Btn></WriteAction>
+            )}
             <WriteAction><Btn disabled={approving || cancelling} onClick={onCancel}><Ban size={15} /> {t("orders.cancel")}</Btn></WriteAction>
+            {error && !order.user_erased && <div className="w-full"><Alert message={error} /></div>}
           </div>
         )}
       </div>
@@ -263,7 +267,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
             onError={onImageError} />
           <span className="absolute bottom-1.5 end-1.5 flex rounded-md bg-ui-card p-1 text-ui-ink"><Maximize2 size={12} /></span>
         </button>
-      ) : order.proof_status !== "NONE" && <NoProofImage />}
+      ) : order.proof_status !== "NONE" && <NoProofImage erased={order.user_erased} />}
       <dl className="m-0 grid gap-1.5">
         {order.payment_reference && (
           <div className="flex gap-1.5"><dt className="text-ui-ink-muted">{t("orders.transactionNo")}:</dt><dd className="m-0 font-mono" dir="ltr">{order.payment_reference}</dd></div>
@@ -280,7 +284,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
         )}
       </dl>
 
-      {canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED" && !rejecting && (
+      {!order.user_erased && canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED" && !rejecting && (
         <WriteAction><Btn tone="danger" size="sm" className="w-fit" onClick={() => { setRejecting(true); setError(null); }}>
           <ShieldX size={14} /> {t("orders.rejectProof")}
         </Btn></WriteAction>
@@ -317,14 +321,14 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
 }
 
 /** A proof was sent but there is no image to show: no file on the order, or the file could not be loaded. */
-function NoProofImage() {
+function NoProofImage({ erased = false }: { erased?: boolean }) {
   return (
     <div role="img" aria-label={t("ordersV2.proofNoImage")} data-proof-missing
       className="flex w-full max-w-xs items-center gap-3 rounded-xl border border-dashed border-ui-line-strong bg-ui-sunken p-3">
       <ImageOff size={20} aria-hidden="true" className="shrink-0 text-ui-ink-muted" />
       <span className="flex flex-col">
         <b className="text-ui-ink">{t("ordersV2.proofNoImage")}</b>
-        <span className="text-xs text-ui-ink-muted">{t("ordersV2.proofNoImageHint")}</span>
+        <span className="text-xs text-ui-ink-muted">{erased ? t("ordersV2.proofErased") : t("ordersV2.proofNoImageHint")}</span>
       </span>
     </div>
   );

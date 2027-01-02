@@ -258,6 +258,11 @@ PROBES: tuple[Probe, ...] = (
           fields=('results',)),
     Probe('staff /studio/lectures/:id · video ready but not on the lecture', 'studio-lecture',
           '/api/dashboard/studio/lectures/{vstream_lecture}/', CONTENT, feature='vstream_video', fields=('vstream.attach',)),
+    # ── devices per student (signed feature device_limit) ──
+    Probe('staff /settings · tab Student devices', 'device-limit-settings', '/api/dashboard/student-devices/settings/',
+          ('Owner', 'Administrator'), feature='device_limit', fields=('limit', 'over_limit')),
+    Probe('staff /students/:id/profile · tab Overview (devices)', 'student-devices', '/api/dashboard/student-devices/{student}/',
+          STUDENTS_AREA, feature='device_limit', fields=('devices', 'academy_limit', 'automatic_sign_outs_30d')),
 )
 
 # GET routes that no page lists as a table, chart or card: identity, plumbing, single-object details, media, and

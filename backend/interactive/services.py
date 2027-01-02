@@ -6,6 +6,7 @@ Security rule: nothing built for a student before they submit may contain a corr
 from django.db import IntegrityError, transaction
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 
+from accounts.erasure import hold_account
 from courses.grading import grade_one
 from courses.models import Question
 from courses.question_types import SPEAKING, TYPE_RULES, normalize_question_type
@@ -139,6 +140,7 @@ def submit_answer(*, user, course, checkpoint, data) -> dict:
     for _ in range(5):   # attempt numbers are unique per (user, checkpoint): retry on a concurrent insert
         try:
             with transaction.atomic():
+                hold_account(user.pk)   # first, as everywhere; a typed answer is not stored for an erased account
                 # Lock the checkpoint and grade under the rule stored NOW (a staff edit in flight waits for us,
                 # and we never use a copy loaded before it): `on_wrong` decides whether the answer is revealed.
                 checkpoint = LectureCheckpoint.objects.select_for_update().get(pk=checkpoint.pk)

@@ -22,7 +22,7 @@ import {
   type AtRiskRow, type CourseRow, type ExamRow, type KpiKey, type LectureFunnelRow, type OffenderRow, type RiskReason,
 } from "@/services/analyticsApi";
 import {
-  biggestDrop, useAtRiskReport, useCoursesReport, useExamsReport, useIntegrityReport, useLectureFunnel, type Filters,
+  biggestDrop, offenderName, useAtRiskReport, useCoursesReport, useExamsReport, useIntegrityReport, useLectureFunnel, type Filters,
 } from "../useReports";
 
 const Loading = () => <EmptyChartV2>{t("analytics.loading")}</EmptyChartV2>;
@@ -362,7 +362,7 @@ export function IntegrityV2({ days }: { days: number }) {
   const profileLinks = canArea("studentProfile");
 
   const columns: Column<OffenderRow>[] = [
-    { key: "student", header: t("analytics.student"), cell: (r) => <StudentCell id={r.user_id} name={r.name} phone={r.phone} profileLinks={profileLinks} /> },
+    { key: "student", header: t("analytics.student"), cell: (r) => <StudentCell id={r.user_id} name={offenderName(r)} phone={r.phone} profileLinks={profileLinks && !r.user_erased} /> },
     {
       key: "types", header: t("analytics.tab_integrity"),
       cell: (r) => (

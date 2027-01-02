@@ -7,7 +7,7 @@ new key reaches the panel only with the schema that has it (`backend/reporting_a
 - **Day**: the server's local day (Africa/Cairo) so far, the same for every `*_day` key. The figures grow until midnight; the
   last report of a day holds the day's figures. A report sent late keeps the figures it was made with.
 - **Student**: a student account that is not staff and not made by `seed_demo`. A suspended student still counts. A deleted
-  account is gone from all figures, with its rows. (`orders`, `watch_hours_day`, `interactive_answers_day` and
+  account keeps its figures without the person (`docs/ACCOUNT_ERASURE.md`); only `students_total` leaves it out. (`orders`, `watch_hours_day`, `interactive_answers_day` and
   `daily_actions` count staff and parents too, but no account made by `seed_demo`.)
 - **null**: not measured, could not be read, or held back beside the learning document (docs/LEARNING_DOCUMENT.md). Never 0 for that. One figure that cannot be read does not hide the others.
 

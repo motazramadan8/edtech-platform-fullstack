@@ -6,8 +6,10 @@
  * names itself on /api/auth/* (X-Auth-App) with credentials, the server keeps the token in an httpOnly cookie that
  * no script can read, and the app only remembers the non-secret marker 'authSession' = 'cookie'.
  *
- * No imports: baseApi, the config query, the guards and session.ts all use it.
+ * No imports but lib/device.ts: baseApi, the config query, the guards and session.ts all use it.
  */
+import { ensureDeviceId } from './device'
+
 export const REFRESH_KEY = 'refreshToken'
 export const MARKER_KEY = 'authSession'
 export const AUTH_APP = 'student'
@@ -39,7 +41,8 @@ export function hasSession(): boolean {
 }
 
 /** Login, refresh and change-password answers: keep the token, or only the marker when the server kept it. */
-export function storeRefresh(data: { refresh?: string; refresh_in_cookie?: boolean } | undefined) {
+export function storeRefresh(data: { refresh?: string; refresh_in_cookie?: boolean; device_id_wanted?: boolean } | undefined) {
+  if (data?.device_id_wanted) ensureDeviceId()   // sent with the next refresh (docs/DEVICE_LIMIT.md)
   try {
     if (data?.refresh_in_cookie) {
       localStorage.removeItem(REFRESH_KEY)

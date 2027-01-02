@@ -292,11 +292,13 @@ class DashStudentSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         from django.db import transaction
+        from accounts.erasure import hold_account
         from accounts.security_log import log_event
         from students.services import sync_parent_links
 
         old = {f: getattr(instance, f) for f in ('personal_phone', 'father_phone', 'mother_phone')}
         with transaction.atomic():
+            hold_account(instance.user_id)   # erased since it was read: saving would bring the profile back
             instance = super().update(instance, validated_data)
             # The student's phone is also their login: keep the account in sync.
             if instance.personal_phone != old['personal_phone']:
@@ -348,12 +350,13 @@ class DashOrderSerializer(serializers.ModelSerializer):
     items = DashOrderItemSerializer(many=True, read_only=True)
     user_phone = serializers.CharField(source='user.phone_number', read_only=True)
     user_name = serializers.SerializerMethodField()
+    user_erased = serializers.SerializerMethodField()
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)
 
     class Meta:
         model = Order
-        fields = ['id', 'reference', 'user', 'user_phone', 'user_name', 'status', 'status_display',
+        fields = ['id', 'reference', 'user', 'user_phone', 'user_name', 'user_erased', 'status', 'status_display',
                   'payment_method', 'payment_method_display', 'total_amount', 'created_at', 'paid_at', 'items',
                   'proof_status', 'proof_url', 'proof_is_pdf', 'proof_uploaded_at', 'payment_reference', 'proof_note',
                   'proof_rejection_reason', 'reviewed_by_name', 'reviewed_at']
@@ -361,6 +364,9 @@ class DashOrderSerializer(serializers.ModelSerializer):
     proof_url = serializers.SerializerMethodField()
     proof_is_pdf = serializers.SerializerMethodField()
     reviewed_by_name = serializers.SerializerMethodField()
+
+    def get_user_erased(self, obj):
+        return obj.user.erased_at is not None
 
     def get_proof_url(self, obj):
         return signed_url(obj.payment_proof, self.context.get('request'))
@@ -376,7 +382,7 @@ class DashOrderSerializer(serializers.ModelSerializer):
         from accounts.access import student_profile
         profile = student_profile(obj.user)
         if profile is None:
-            return None
+            return obj.user.full_name if obj.user.erased_at else None   # 'deleted account'; its number is the phone
         return getattr(profile, 'full_name', None) or f'{profile.first_name} {profile.last_name}'
 
 

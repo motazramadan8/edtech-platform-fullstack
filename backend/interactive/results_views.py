@@ -5,6 +5,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.erasure import not_erased
 from core.feature_entitlements import requires_feature
 
 from .permissions import CanViewResults
@@ -34,5 +35,5 @@ class StudentInteractiveResultsView(APIView):
         return [requires_feature('interactive_questions')(), CanViewResults()]
 
     def get(self, request, user_id):
-        user = get_object_or_404(get_user_model(), pk=user_id, user_type='STUDENT')
+        user = get_object_or_404(get_user_model(), not_erased(), pk=user_id, user_type='STUDENT')
         return Response(results_for_user(user, staff_view=True))

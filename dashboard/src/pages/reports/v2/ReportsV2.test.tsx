@@ -248,6 +248,15 @@ describe("reports v2", () => {
     expect(screen.queryByRole("link", { name: "Fixture Offender" })).toBeNull();
   });
 
+  it.each(["v2", "v1"] as const)("integrity (%s): a deleted account keeps its figures, without a name or a link", (version) => {
+    h.answer.integrity = { count: 1, page: 1, days: 30, types: ["copy_text"], by_type: { copy_text: 3 }, daily: [],
+      results: [{ user_id: 23, user_erased: true, name: "حساب محذوف", phone: "erased-1234567890", total: 3, by_type: { copy_text: 3 }, last_at: NOW }] };
+    renderReports({ version });
+    tab(/integrity/i);
+    expect(screen.getByText("Deleted account")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /deleted account|محذوف/i })).toBeNull();
+  });
+
   it("courses: the lecture drop-off of the first course, then of the picked one", () => {
     renderReports();
     tab(/courses/i);

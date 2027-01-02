@@ -25,6 +25,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 
+from accounts.erasure import hold_account
+
 from .models import LectureProgress, StudyDay, WatchBeat
 
 MAX_RATE = 2
@@ -112,6 +114,7 @@ def heartbeat(user, course_id, lecture, position, segments=None, now=None):
     position = max(0, min(int(position), MAX_POSITION_SECONDS))
     duration = lecture.duration_seconds or None
     with transaction.atomic():
+        hold_account(user.pk)   # before the progress row: the order every path locks in
         row = _row(user, course_id, lecture.pk)
         WatchBeat.objects.create(user=user, course_id=course_id, lecture_id=lecture.pk, created_at=now,
                                  position=position, segments=segments)
@@ -163,6 +166,7 @@ def _add_study_seconds(user, day, seconds):
 def mark_complete(user, course_id, lecture_id, now=None):
     """The student marks the lesson done. Idempotent: an existing completion (any kind) is kept as it is."""
     with transaction.atomic():
+        hold_account(user.pk)
         row = _row(user, course_id, lecture_id)
         if row.completed_at is None:
             row.completed_at = now or timezone.now()

@@ -5,6 +5,7 @@ from django.db.models import Prefetch, prefetch_related_objects
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from accounts.access import IsApprovedStudentOrStaff
+from accounts.erasure import hold_account
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -114,6 +115,7 @@ class CheckoutView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        hold_account(request.user.pk)   # no order for an account erased meanwhile
         cart = get_or_create_cart(request.user)
         items = list(cart.items.select_related('course').all())
 
@@ -211,14 +213,16 @@ class OrderProofView(APIView):
             validate_image_upload(f)
         reference = (request.data.get('payment_reference') or '').strip()[:100]
         note = (request.data.get('note') or '').strip()[:1000]
-        old = order.payment_proof.name if order.payment_proof else None
-        order.payment_proof.save(f'{order.reference}_{f.name[-40:]}', f, save=False)
-        order.payment_reference, order.proof_note = reference, note
-        order.proof_status = Order.PROOF_SUBMITTED
-        order.proof_uploaded_at = timezone.now()
-        order.proof_rejection_reason = ''
-        order.save(update_fields=['payment_proof', 'payment_reference', 'proof_note', 'proof_status',
-                                  'proof_uploaded_at', 'proof_rejection_reason'])
+        with transaction.atomic():
+            hold_account(request.user.pk)   # before the file is stored: erased meanwhile, nothing of it stays
+            old = order.payment_proof.name if order.payment_proof else None
+            order.payment_proof.save(f'{order.reference}_{f.name[-40:]}', f, save=False)
+            order.payment_reference, order.proof_note = reference, note
+            order.proof_status = Order.PROOF_SUBMITTED
+            order.proof_uploaded_at = timezone.now()
+            order.proof_rejection_reason = ''
+            order.save(update_fields=['payment_proof', 'payment_reference', 'proof_note', 'proof_status',
+                                      'proof_uploaded_at', 'proof_rejection_reason'])
         if old and old != order.payment_proof.name:
             order.payment_proof.storage.delete(old)
         log_event('payment_proof_uploaded', request, user=request.user, order=order.reference)

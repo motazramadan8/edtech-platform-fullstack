@@ -1,10 +1,14 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.db import transaction
+
+from .erasure import not_erased
+from .erasure_admin import EraseOnDeleteMixin
 from .models import User
 
 
 @admin.register(User)
-class UserAdmin(BaseUserAdmin):
+class UserAdmin(EraseOnDeleteMixin, BaseUserAdmin):
     list_display = ['phone_number', 'user_type', 'student_type', 'is_active', 'is_suspended', 'is_staff', 'date_joined']
     list_filter = ['user_type', 'student_type', 'is_active', 'is_suspended', 'is_staff']
     search_fields = ['phone_number']
@@ -24,3 +28,10 @@ class UserAdmin(BaseUserAdmin):
     )
     # Suspension is changed only via the student admin actions / dashboard (they revoke tokens).
     readonly_fields = ['date_joined', 'last_login', 'is_suspended', 'suspended_at', 'suspended_by', 'suspension_reason', 'accepted_terms_at']
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(not_erased())
+
+    def user_change_password(self, request, *args, **kwargs):
+        with transaction.atomic():   # Django saves the whole account here, without a transaction of its own
+            return super().user_change_password(request, *args, **kwargs)

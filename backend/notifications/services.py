@@ -4,6 +4,8 @@ import logging
 
 from django.db import IntegrityError, transaction
 
+from accounts.erasure import AccountErased, hold_account
+
 from .models import Notification
 
 logger = logging.getLogger(__name__)
@@ -14,8 +16,11 @@ def notify(user_id, kind, title, *, body='', link='', source=''):
     def create():
         try:
             with transaction.atomic():
+                hold_account(user_id)
                 Notification.objects.create(user_id=user_id, kind=kind, title=title[:200], body=body[:500],
                                             link=link[:300], source=source[:100])
+        except AccountErased:
+            pass  # nobody is left to read it
         except IntegrityError:
             pass  # already notified for this source
         except Exception:  # noqa: BLE001 — a notification must never break the action that produced it

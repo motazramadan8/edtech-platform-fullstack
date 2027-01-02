@@ -10,6 +10,8 @@ export const FEATURE_KEYS = [
   'ai_speaking',
   /** Videos hosted on VStream: upload from the studio, protected per-student playback. */
   'vstream_video',
+  /** A limit on how many devices a student may use, with the student's device list for staff. */
+  'device_limit',
   /** Online card / wallet payment at checkout through a payment gateway. */
   'payment_gateway',
   /** The platform is suspended: students see a notice instead of their content. */

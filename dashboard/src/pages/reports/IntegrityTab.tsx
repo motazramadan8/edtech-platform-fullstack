@@ -6,7 +6,7 @@ import { Pager } from "@/components/lib/Pagination";
 import { ErrorBox } from "@/components/lib/ui";
 import { formatDate } from "@/lib/academic";
 import { usePermissions } from "@/lib/permissions";
-import { useIntegrityReport } from "./useReports";
+import { offenderName, useIntegrityReport } from "./useReports";
 import { t } from "@/i18n";
 
 export function IntegrityTab({ days }: { days: number }) {
@@ -38,9 +38,9 @@ export function IntegrityTab({ days }: { days: number }) {
         {!data.results.length ? <EmptyChart>{t("analytics.noViolations")}</EmptyChart> : data.results.map((r) => (
           <div key={r.user_id} className="ce-row" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <div style={{ minWidth: 180, flex: "1 1 180px" }}>
-              {canArea("studentProfile")
-                ? <Link to={`/students/${r.user_id}/profile`} style={{ fontSize: 13, fontWeight: 600, color: "var(--blue-400)", textDecoration: "none" }}><bdi>{r.name}</bdi></Link>
-                : <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-100)" }}><bdi>{r.name}</bdi></span>}
+              {canArea("studentProfile") && !r.user_erased
+                ? <Link to={`/students/${r.user_id}/profile`} style={{ fontSize: 13, fontWeight: 600, color: "var(--blue-400)", textDecoration: "none" }}><bdi>{offenderName(r)}</bdi></Link>
+                : <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-100)" }}><bdi>{offenderName(r)}</bdi></span>}
               {r.phone && <div style={{ fontSize: 11, color: "var(--text-500)", fontFamily: "monospace" }} dir="ltr">{r.phone}</div>}
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flex: "2 1 300px" }}>

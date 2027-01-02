@@ -176,6 +176,21 @@ class ParentStudentLink(models.Model):
         return f'{self.parent} → {self.student} ({self.relation})'
 
 
+class FormerParentLink(models.Model):
+    """A parent account that staff unlinked from this student by changing the father's or the mother's phone. The account
+    stays as it was; this row only says for certain whose it was, so that erasing the student also erases a parent account
+    left without any child (accounts/erasure.py). Nothing else reads it."""
+    parent = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='former_child_links')
+    student = models.ForeignKey(GeneralSecondaryStudent, on_delete=models.CASCADE, related_name='former_parent_links')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'ربط ولي أمر سابق'
+        verbose_name_plural = 'روابط أولياء الأمور السابقة'
+        constraints = [models.UniqueConstraint(fields=['parent', 'student'], name='uniq_former_parent_student')]
+
+
+
 class StudentNote(models.Model):
     """Staff note about a student. Shared with the student and parents unless visible_to_family is off."""
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
