@@ -138,6 +138,7 @@ ALWAYS = frozenset({
     'auth-login', 'auth-token-refresh', 'auth-logout',          # sign in and out (login writes last_login: allowed)
     'internal-stats',                                           # its own shared secret; the panel agent's numbers
     'internal-sales-events', 'internal-sales-events-ack', 'internal-sales-totals',      # the same secret; sales made before a pause still go out
+    'internal-learning',                                        # the same secret; the days before a pause still go out
 })
 # Unsafe methods allowed for staff with dashboard access only (safe methods are open to staff anyway).
 STAFF_UNSAFE = frozenset({

@@ -87,6 +87,7 @@ class GateRuleTableTests(BaseAPITest):
             'internal-stats': '/internal/stats/', 'internal-sales-events': '/internal/sales-events/',
             'internal-sales-events-ack': '/internal/sales-events/ack/',
             'internal-sales-totals': '/internal/sales-totals/',
+            'internal-learning': '/internal/learning/',
         })
         self.assertEqual({reverse(n) for n in STAFF_UNSAFE}, {'/api/auth/change-password/'})
         self.assertEqual(ADMIN_ALWAYS, {'admin:login', 'admin:logout'})
