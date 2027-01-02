@@ -47,7 +47,6 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
   const [error, setError] = useState<string | null>(null);
   const [image, setImage] = useState<ImageChange>(NO_IMAGE_CHANGE);
   const [alt, setAlt] = useState(question?.image_alt ?? "");
-  const [savedAlt, setSavedAlt] = useState(alt);
   const [imageError, setImageError] = useState<string | null>(null);
   // a new question that was saved while something after it failed: Save again changes it, never adds a second one
   const [savedId, setSavedId] = useState(question?.id);
@@ -92,15 +91,13 @@ export function QuestionForm({ question, onClose, onSaved, onSpeaking, speakingO
         body.expected_time_seconds = null;
         body.speaking = speakingBody(speaking);
       }
-      const nextAlt = alt.trim();
-      const altChanged = !image.removed && nextAlt !== savedAlt;   // removing the photo clears it on the server
-      if (altChanged) body.image_alt = nextAlt;
+      const imageChanged = image.file !== null || image.removed;
+      if (!imageChanged && alt.trim() !== (question?.image_alt ?? "")) body.image_alt = alt.trim();   // else it goes with the photo
       let saved = await save({ id: savedId, body }).unwrap();
       setSavedId(saved.id);
-      if (altChanged) setSavedAlt(nextAlt);
       // the photo goes in its own multipart request: a failure keeps the editor open and Save again changes this question
-      if (image.file || image.removed) {
-        try { saved = await save({ id: saved.id, body: imageBody(image.file) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
+      if (imageChanged) {
+        try { saved = await save({ id: saved.id, body: imageBody(image.file, alt) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
         catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }
       }
       await afterSave?.(saved);

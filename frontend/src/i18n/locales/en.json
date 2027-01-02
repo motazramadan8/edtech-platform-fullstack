@@ -621,7 +621,7 @@
     "next": "Next",
     "notFound": "Quiz not found",
     "prev": "Previous",
-    "questionImage": "Picture for this question",
+    "questionImage": "Question image",
     "photoFailed": "The picture couldn't be loaded. You can still answer the question.",
     "questionUnit": "questions",
     "questions": "Questions",

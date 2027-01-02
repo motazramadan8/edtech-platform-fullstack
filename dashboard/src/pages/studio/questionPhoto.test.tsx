@@ -30,7 +30,7 @@ describe.each([
   it("names the photo by its description, or by the neutral text when there is none", () => {
     const cp = checkpoint("https://fixture.test/q.png");
     const { rerender } = render(draw(cp, async () => ""));
-    expect(screen.getByRole("img", { name: "Picture for this question" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Question image" })).toBeInTheDocument();
     rerender(draw({ ...cp, question: { ...cp.question, image_alt: "A red bus" } }, async () => ""));
     expect(screen.getByRole("img", { name: "A red bus" })).toBeInTheDocument();
   });

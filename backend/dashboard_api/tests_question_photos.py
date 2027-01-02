@@ -1,4 +1,4 @@
-"""The question photo contract the staff editors rely on: a multipart PATCH of `image` alone sets it, an empty value
+"""The question photo contract the staff editors rely on: a multipart PATCH of `image` sets it, an empty value
 removes it, a file that is not a picture is refused with a message under `image`, and an edit that does not send an
 image leaves it as it is. The staff studio payload carries the photo, and the learner payload shows it."""
 from unittest import mock
@@ -80,7 +80,7 @@ class QuestionPhotoTests(BaseAPITest):
 
 
 class QuestionImageAltTests(BaseAPITest):
-    """The picture's description: written with the question's JSON, carried wherever the picture is, gone with it."""
+    """The picture's description: written with a new picture or later, carried wherever the picture is, gone with it."""
 
     def setUp(self):
         super().setUp()
@@ -89,18 +89,33 @@ class QuestionImageAltTests(BaseAPITest):
         self.url = f'{BANK}{self.q.id}/'
 
     def _with_picture(self, alt='A red bus'):
-        self.assertEqual(self.client.patch(self.url, {'image_alt': alt}, format='json').status_code, 200)
-        res = self.client.patch(self.url, {'image': image_upload()}, format='multipart')
+        res = self.client.patch(self.url, {'image': image_upload(), 'image_alt': alt}, format='multipart')
         self.assertEqual(res.status_code, 200, res.content)
         self.q.refresh_from_db()
         return res
 
-    def test_written_trimmed_and_kept_when_the_picture_follows(self):
+    def test_written_with_the_picture_trimmed_kept_and_changed(self):
         self.assertEqual(self.client.get(self.url).data['image_alt'], '')
         res = self._with_picture('  A red bus  ')
         self.assertEqual(res.data['image_alt'], 'A red bus')
         res = self.client.patch(self.url, {'text': 'Reworded'}, format='json')
         self.assertEqual(res.data['image_alt'], 'A red bus')
+        res = self.client.patch(self.url, {'image_alt': 'A bus'}, format='json')
+        self.assertEqual((res.data['image_alt'], bool(res.data['image_url'])), ('A bus', True))
+
+    def test_another_picture_does_not_keep_the_old_description(self):
+        for url in (self.url, f'/api/dashboard/questions/{self.q.id}/'):   # the second: the old course editor
+            self._with_picture()
+            res = self.client.patch(url, {'image': image_upload()}, format='multipart')
+            self.assertEqual((res.status_code, res.data['image_alt']), (200, ''), res.content)
+
+    def test_a_refused_picture_changes_nothing(self):
+        self._with_picture()
+        before = (self.q.image.name, self.q.image_alt)
+        res = self.client.patch(self.url, {'image': pdf_upload(), 'image_alt': 'A cat'}, format='multipart')
+        self.assertEqual(res.status_code, 400)
+        self.q.refresh_from_db()
+        self.assertEqual((self.q.image.name, self.q.image_alt), before)
 
     def test_limit_is_200_after_trimming(self):
         self.assertEqual(self.client.patch(self.url, {'image_alt': f' {"x" * 200} '}, format='json').status_code, 200)

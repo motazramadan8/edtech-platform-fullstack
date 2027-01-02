@@ -140,7 +140,7 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
   const multi = question.question_type === "MULTI_SELECT";
   const fixedText = question.question_type === "TRUE_FALSE";
   const imageChanged = image.file !== null || image.removed;
-  const altChanged = !image.removed && alt.trim() !== (question.image_alt ?? "");   // removing the photo clears it on the server
+  const altChanged = !imageChanged && alt.trim() !== (question.image_alt ?? "");   // with another photo it goes in the photo's own request
   const textChanged = text !== question.text
     || choices.some((c, i) => c.text !== initial[i].text || c.is_correct !== initial[i].is_correct);
   const changed = imageChanged || altChanged || textChanged;
@@ -162,7 +162,7 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
         }).unwrap();
       }
       if (imageChanged) {
-        try { await save({ id: question.id, body: imageBody(image.file) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
+        try { await save({ id: question.id, body: imageBody(image.file, alt) }).unwrap(); setImage(NO_IMAGE_CHANGE); }
         catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }   // no onSaved: the refetch would remount the form and drop the error and the chosen file
       }
       onSaved?.();

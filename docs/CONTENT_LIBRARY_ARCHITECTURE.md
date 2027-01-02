@@ -91,7 +91,8 @@ of courses) — never stored, so they cannot drift.
 * Marks live on `AssessmentQuestion.marks` (> 0, DB CHECK); `Question.default_marks` is only the default
   when adding to an assessment.
 * `Question.image_alt` (≤ 200) describes the question's picture for students who cannot see it. Staff APIs read and
-  write it, student payloads that carry `image` carry it too, and removing the picture clears it.
+  write it, student payloads that carry `image` carry it too, and removing the picture clears it. A new
+  picture sent without one clears it too.
 * Total = Σ marks; gradable = Σ marks of auto-graded questions.
 * Single grader: `courses/grading.py` (frontend no longer grades).
   * MCQ / TRUE_FALSE: exactly the correct choice; multiple selections ⇒ wrong.

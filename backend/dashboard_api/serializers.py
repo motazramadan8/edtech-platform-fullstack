@@ -159,8 +159,8 @@ class DashQuestionSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         if attrs.get('question_type') == 'SPEAKING':   # needs its config: made in the question bank only
             raise serializers.ValidationError({'question_type': 'أسئلة النطق تُنشأ من بنك الأسئلة.'})
-        if 'image' in attrs and not attrs['image']:
-            attrs['image_alt'] = ''   # the description goes with the picture
+        if 'image' in attrs and not (attrs['image'] and 'image_alt' in attrs):
+            attrs['image_alt'] = ''   # a description belongs to one picture: it goes with it, and a new one brings its own
         if self.instance is not None:
             ensure_shape_unchanged(self.instance, attrs)   # answered questions keep type + limit (400)
         return attrs

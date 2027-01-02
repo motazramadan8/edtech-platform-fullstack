@@ -1,8 +1,8 @@
 /**
  * The question's photo (staff_ui_v2): choose, preview, remove, with the type and size hint and the API's own message
- * when it refuses the file, and the photo's description under it. Controlled and save-less: the description goes with
- * the question, and the editor sends the photo after the question is saved (`useSetQuestionImageMutation`, multipart
- * `image` alone), so a question without a photo is saved exactly as before.
+ * when it refuses the file, and the photo's description under it. Controlled and save-less: a new description
+ * of the saved photo goes with the question; a new photo goes after it with its description, in one multipart request
+ * (`imageBody`), so a question without a photo is saved exactly as before.
  */
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
