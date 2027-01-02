@@ -12,7 +12,7 @@
 #    "floor":"created"|"present"|"failed"|"not_run","release_key":"pinned"|"not_pinned",
 #    "app_dir":"...","backup_dir":"...","reason":"..."|null,"report_key_fingerprint":"sha256:<64 hex>"|"" (CP 14:50),
 #    "sha256":{"setup":"<hex>","deploy":"<hex>"|null,"dispatch":...,"features_install":...,"report_token_install":...,
-#    "panel_endpoints":...,"purge_demo":...,"set_stage":...,"video_install":...,"env_seal":...,"client_config":...}}
+#    "panel_endpoints":...,"purge_demo":...,"set_stage":...,"video_install":...,"env_seal":...,"client_config":...,"server_access":...}}
 # exit_code is the script's own exit code (0 ok, 1 refused or failed, 2 a bad argument).
 #
 # Result:
@@ -34,6 +34,8 @@
 #                    the recipient fixed on this server; fixing it is root-shell-only, docs/EDTECH_OPS.md "Sealed env files")
 #   /usr/local/lib/edtech/client-config.sh        root:root 0755  (copied from this folder; show/set the payment and contact
 #                    details in client-config.json from the panel, docs/EDTECH_OPS.md)
+#   /usr/local/lib/edtech/server-access.sh        root:root 0755  (copied from this folder; show/add/remove people's SSH keys
+#                    for the user deploy from the panel, docs/EDTECH_OPS.md "access")
 #   /etc/edtech/features                          root:root 0755  the signed flags folder (mounted read-only into
 #                    django and worker); created when missing, never emptied
 #   /var/lib/edtech/features/floor                root:root 0600  written ONCE, by `features-install.sh --init-floor`,
@@ -69,10 +71,11 @@
 #                    /usr/local/lib/edtech/features-install.sh, /usr/local/lib/edtech/panel-endpoints.sh,
 #                    /usr/local/lib/edtech/purge-demo.sh, /usr/local/lib/edtech/set-stage.sh,
 #                    /usr/local/lib/edtech/video-install.sh, /usr/local/lib/edtech/env-seal.sh and
-#                    /usr/local/lib/edtech/client-config.sh, each pinned by its sha256, as root, without a password (the two
+#                    /usr/local/lib/edtech/client-config.sh and server-access.sh, each pinned by its sha256, as root, without a password (the two
 #                    installers with no argument; features-install.sh also with exactly `rotate`; panel-endpoints.sh
 #                    with exactly `show` or `set`; purge-demo.sh with exactly `dry-run` or `apply`; set-stage.sh with
-#                    exactly `check` or `live`; video-install.sh and client-config.sh with exactly `show` or `set`; env-seal.sh with exactly `seal`)
+#                    exactly `check` or `live`; video-install.sh and client-config.sh with exactly `show` or `set`; env-seal.sh with exactly `seal`;
+#                    server-access.sh with exactly `show`, `add` or `remove`)
 #   /etc/ssh/sshd_config.d/60-edtech-ops.conf     Match User edtech-ops: publickey only, no tty, no forwarding of
 #                    any kind, ForceCommand = the dispatcher. Checked with `sshd -t` and `sshd -T` (the
 #                    `deploy` user and root must be unaffected) before sshd is reloaded.
@@ -94,6 +97,7 @@ TRUST_RESET=$LIB/features-trust-reset.sh
 VIDEO_INSTALL=$LIB/video-install.sh
 ENV_SEAL=$LIB/env-seal.sh
 CLIENT_CONFIG=$LIB/client-config.sh
+SERVER_ACCESS=$LIB/server-access.sh
 HOME_DIR=/var/lib/edtech-ops
 SUDOERS=/etc/sudoers.d/60-edtech-ops
 SSHD_DROPIN=/etc/ssh/sshd_config.d/60-edtech-ops.conf
@@ -129,14 +133,14 @@ result_line() {
   local rc=$? status=ok key=not_pinned
   [ $rc -eq 0 ] || status=failed
   [ -s /etc/edtech/release_signers ] && key=pinned
-  printf '{"step":"result","tool":"edtech-ops-setup","status":"%s","exit_code":%d,"changed":%d,"floor":"%s","release_key":"%s","app_dir":%s,"backup_dir":%s,"reason":%s,"report_key_fingerprint":%s,"sha256":{"setup":%s,"deploy":%s,"dispatch":%s,"features_install":%s,"report_token_install":%s,"panel_endpoints":%s,"purge_demo":%s,"set_stage":%s,"video_install":%s,"env_seal":%s,"client_config":%s}}\n' \
+  printf '{"step":"result","tool":"edtech-ops-setup","status":"%s","exit_code":%d,"changed":%d,"floor":"%s","release_key":"%s","app_dir":%s,"backup_dir":%s,"reason":%s,"report_key_fingerprint":%s,"sha256":{"setup":%s,"deploy":%s,"dispatch":%s,"features_install":%s,"report_token_install":%s,"panel_endpoints":%s,"purge_demo":%s,"set_stage":%s,"video_install":%s,"env_seal":%s,"client_config":%s,"server_access":%s}}\n' \
     "$status" "$rc" "${#changed[@]}" "$FLOOR" "$key" "$(json_str "$APP_DIR")" "$(json_str "$BACKUP_DIR")" \
     "$(json_str "$REASON")" "$(printf '"%s"' "$REPORT_KEY_FP")" "$(file_sha "$0")" "$(file_sha /usr/local/lib/edtech/deploy.sh)" \
     "$(file_sha /usr/local/lib/edtech/edtech-ops-dispatch)" "$(file_sha /usr/local/lib/edtech/features-install.sh)" \
     "$(file_sha /usr/local/lib/edtech/report-token-install.sh)" "$(file_sha /usr/local/lib/edtech/panel-endpoints.sh)" \
     "$(file_sha /usr/local/lib/edtech/purge-demo.sh)" "$(file_sha /usr/local/lib/edtech/set-stage.sh)" \
     "$(file_sha /usr/local/lib/edtech/video-install.sh)" "$(file_sha /usr/local/lib/edtech/env-seal.sh)" \
-    "$(file_sha /usr/local/lib/edtech/client-config.sh)"
+    "$(file_sha /usr/local/lib/edtech/client-config.sh)" "$(file_sha /usr/local/lib/edtech/server-access.sh)"
   exit $rc
 }
 trap result_line EXIT
@@ -165,8 +169,8 @@ for tool in sshd sudo visudo ssh-keygen flock docker logger base64 getent groupa
 [ -f "$SRC/deploy.sh" ] && [ -f "$SRC/edtech-ops-dispatch" ] && [ -f "$SRC/report-token-install.sh" ] \
   && [ -f "$SRC/features-install.sh" ] && [ -f "$SRC/features-trust-reset.sh" ] && [ -f "$SRC/panel-endpoints.sh" ] && [ -f "$SRC/purge-demo.sh" ] \
   && [ -f "$SRC/set-stage.sh" ] && [ -f "$SRC/video-install.sh" ] && [ -f "$SRC/env-seal.sh" ] \
-  && [ -f "$SRC/client-config.sh" ] \
-  || die "deploy.sh, edtech-ops-dispatch, report-token-install.sh, features-install.sh, features-trust-reset.sh, panel-endpoints.sh, purge-demo.sh, set-stage.sh, video-install.sh, env-seal.sh and client-config.sh must be next to this script"
+  && [ -f "$SRC/client-config.sh" ] && [ -f "$SRC/server-access.sh" ] \
+  || die "deploy.sh, edtech-ops-dispatch, report-token-install.sh, features-install.sh, features-trust-reset.sh, panel-endpoints.sh, purge-demo.sh, set-stage.sh, video-install.sh, env-seal.sh, client-config.sh and server-access.sh must be next to this script"
 
 put() {  # put <dest> <mode> <owner:group> : stdin -> dest, only when the content or mode differs
   local dest=$1 mode=$2 owner=$3 tmp
@@ -193,6 +197,7 @@ put "$TRUST_RESET" 0700 root:root < "$SRC/features-trust-reset.sh"   # break-gla
 put "$VIDEO_INSTALL" 0755 root:root < "$SRC/video-install.sh"
 put "$ENV_SEAL" 0755 root:root < "$SRC/env-seal.sh"
 put "$CLIENT_CONFIG" 0755 root:root < "$SRC/client-config.sh"
+put "$SERVER_ACCESS" 0755 root:root < "$SRC/server-access.sh"
 [ -d /etc/edtech/features ] || { install -d -o root -g root -m 0755 /etc/edtech/features; changed+=("/etc/edtech/features"); }
 # deploy.conf: setup owns APP_DIR and BACKUP_DIR (its arguments) and only fills HEALTH_TIMEOUT; every other line is
 # kept as it is (REPORTING_AGENT belongs to observability-setup.sh). docs/SERVER_CONTRACT.md §4.3 has the rules.
@@ -332,7 +337,7 @@ opts="restrict,command=\"$DISPATCH\""
 install -d -o root -g root -m 0755 "$HOME_DIR" "$HOME_DIR/.ssh"
 put "$HOME_DIR/.ssh/authorized_keys" 0644 root:root < <(printf '%s %s\n' "$opts" "$key")   # (not a pipe: see deploy.conf)
 
-# 4. sudoers: exactly deploy.sh, the two installers, panel-endpoints.sh, purge-demo.sh, set-stage.sh, video-install.sh, env-seal.sh and client-config.sh, each pinned by digest, no password, no other command.
+# 4. sudoers: exactly deploy.sh, the two installers, panel-endpoints.sh, purge-demo.sh, set-stage.sh, video-install.sh, env-seal.sh, client-config.sh and server-access.sh, each pinned by digest, no password, no other command.
 #    features-install.sh: no argument (features install) or exactly `rotate` (features rotate); never
 #    --init-floor or `rotate --without-paired-file` (root shell only). features-trust-reset.sh is
 #    never listed.
@@ -342,6 +347,7 @@ put "$HOME_DIR/.ssh/authorized_keys" 0644 root:root < <(printf '%s %s\n' "$opts"
 #    video-install.sh: exactly `show` or `set` (the request, secrets included, comes on stdin); its other forms refuse edtech-ops.
 #    env-seal.sh: exactly `seal` (the request comes on stdin and cannot name a recipient); never --set-recipient.
 #    client-config.sh: exactly `show` or `set` (the request comes on stdin).
+#    server-access.sh: exactly `show`, `add` or `remove` (the request comes on stdin).
 digest=$(sha256sum "$DEPLOY" | cut -d' ' -f1)
 token_digest=$(sha256sum "$TOKEN_INSTALL" | cut -d' ' -f1)
 features_digest=$(sha256sum "$FEATURES_INSTALL" | cut -d' ' -f1)
@@ -351,16 +357,17 @@ stage_digest=$(sha256sum "$SET_STAGE" | cut -d' ' -f1)
 video_digest=$(sha256sum "$VIDEO_INSTALL" | cut -d' ' -f1)
 seal_digest=$(sha256sum "$ENV_SEAL" | cut -d' ' -f1)
 config_digest=$(sha256sum "$CLIENT_CONFIG" | cut -d' ' -f1)
+access_digest=$(sha256sum "$SERVER_ACCESS" | cut -d' ' -f1)
 sudo_tmp=$(mktemp)
 cat > "$sudo_tmp" <<EOF
 # Managed by scripts/server/edtech-ops-setup.sh (docs/EDTECH_OPS.md). Do not edit by hand.
 # edtech-ops may run exactly the root-owned deploy script, the reporting-token installer, the flags-file
 # installer, the panel-endpoints script, the purge-demo script, the set-stage script, the
-# video-install script, the env-seal script and the client-config script (this content, by sha256) and nothing else. deploy.sh accepts only "vX.Y.Z [--dry-run]"; the two
+# video-install script, the env-seal script, the client-config script and the server-access script (this content, by sha256) and nothing else. deploy.sh accepts only "vX.Y.Z [--dry-run]"; the two
 # installers take no arguments (the token or the signed file comes on stdin), except features-install.sh "rotate"
 # (a signed key rotation and its paired file on stdin), and panel-endpoints.sh exactly "show" or "set" (its values
 # on stdin), purge-demo.sh exactly "dry-run" or "apply", set-stage.sh exactly "check" or "live",
-# video-install.sh and client-config.sh exactly "show" or "set", and env-seal.sh exactly "seal" (their request on stdin). No password is involved anywhere.
+# video-install.sh and client-config.sh exactly "show" or "set", env-seal.sh exactly "seal", and server-access.sh exactly "show", "add" or "remove" (their request on stdin). No password is involved anywhere.
 Defaults:$USER_NAME !requiretty, env_reset, !lecture
 $USER_NAME ALL=(root) NOPASSWD: sha256:$digest $DEPLOY
 $USER_NAME ALL=(root) NOPASSWD: sha256:$token_digest $TOKEN_INSTALL ""
@@ -377,6 +384,9 @@ $USER_NAME ALL=(root) NOPASSWD: sha256:$video_digest $VIDEO_INSTALL set
 $USER_NAME ALL=(root) NOPASSWD: sha256:$seal_digest $ENV_SEAL seal
 $USER_NAME ALL=(root) NOPASSWD: sha256:$config_digest $CLIENT_CONFIG show
 $USER_NAME ALL=(root) NOPASSWD: sha256:$config_digest $CLIENT_CONFIG set
+$USER_NAME ALL=(root) NOPASSWD: sha256:$access_digest $SERVER_ACCESS show
+$USER_NAME ALL=(root) NOPASSWD: sha256:$access_digest $SERVER_ACCESS add
+$USER_NAME ALL=(root) NOPASSWD: sha256:$access_digest $SERVER_ACCESS remove
 EOF
 visudo -cqf "$sudo_tmp" || { rm -f "$sudo_tmp"; die "generated sudoers file is invalid"; }
 put "$SUDOERS" 0440 root:root < "$sudo_tmp"; rm -f "$sudo_tmp"
