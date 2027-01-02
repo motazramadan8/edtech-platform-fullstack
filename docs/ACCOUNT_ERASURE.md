@@ -107,6 +107,11 @@ it stays and the link is emptied.
 | `payments.Enrollment.order` | kept | the same |
 | `payments.Cart.user` | kept | courses only |
 | `payments.CartItem.cart` | kept | courses only |
+| `devices.StudentDevice.user` | kept | when and on what kind of device; signed out, and the browser's id goes (the same browser may sign in to another account) |
+| `devices.StudentDevice.removed_by` | detached | the row is not theirs, the name there becomes empty |
+| `devices.StudentDeviceLimit.user` | erased | the student's own number of devices |
+| `devices.ExamDevice.start` | kept | which device an exam was sat on |
+| `devices.ExamDevice.device` | kept | the same |
 | `tracking.BehaviorSession.user` | kept | times, pages and idle seconds stay; IP address and browser go |
 | `tracking.BehaviorEvent.user` | kept | kind and time stay, of the details only a fixed list: ids, seconds and positions (at most 7 digits), the kind of device, and the page when it is one of the student app's. Everything else goes, also texts made of digits only |
 | `tracking.BehaviorEvent.session` | kept | the same |

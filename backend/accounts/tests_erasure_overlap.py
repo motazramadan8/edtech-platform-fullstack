@@ -19,6 +19,7 @@ from accounts.tests_erasure import SECRET, ErasureFixture, holding
 from core.feature_flags import flags
 from core.testing import STRONG_PASSWORD, Factory, image_upload
 from courses.models import AssessmentAttempt
+from devices.models import StudentDevice
 from interactive.models import CheckpointAttempt
 from notifications.models import Notification
 from payments.models import Cart, CartItem, Enrollment, Order, OrderItem, SaleEvent
@@ -217,6 +218,20 @@ class InFlightTests(ErasureFixture):
                 call()
         self.assertNothingBack()
         self.assertFalse(self.user.is_active or self.user.has_usable_password())
+
+    def test_a_sign_in_or_refresh_stores_no_browser_id(self):
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        from accounts.serializers import CustomTokenObtainPairSerializer
+        from devices import services as devices
+        raw = str(CustomTokenObtainPairSerializer.get_token(self.user))
+        self.erase(self.user)
+        with mock.patch('devices.services.applies_to', return_value=True):
+            with self.assertRaises(AccountErased):
+                devices.sign_in(self.user, raw, {'device_id': 'a' * 32})
+            self.assertEqual(devices.before_refresh(raw, {'device_id': 'a' * 32}), (raw, {}))
+        self.assertIsNone(RefreshToken(raw, verify=False).get(devices.CLAIM))
+        self.assertFalse(StudentDevice.objects.filter(user=self.user).exists())
 
     def test_a_django_admin_form_opened_before(self):
         """An admin form is saved whole: also one whose page was opened before the account was erased."""

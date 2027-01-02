@@ -256,7 +256,16 @@ def _speaking_result(sa):
     return before != (sa.result, sa.status, sa.error)
 
 
-REWRITES = {'exam_answers': _exam_answers, 'behaviour_event': _behaviour_event, 'speaking_result': _speaking_result}
+def _device(device):
+    """Signed out first: only one signed-in row of an account may have a given id, the empty one too."""
+    before = (device.device_id, device.removed_at)
+    if device.removed_at is None:
+        device.removed_at, device.removed_reason = timezone.now(), device.STAFF
+    device.device_id = ''
+    return before != (device.device_id, device.removed_at)
+
+
+REWRITES = {'device': _device, 'exam_answers': _exam_answers, 'behaviour_event': _behaviour_event, 'speaking_result': _speaking_result}
 
 
 # ── Django admin's own log ───────────────────────────────────────────────────

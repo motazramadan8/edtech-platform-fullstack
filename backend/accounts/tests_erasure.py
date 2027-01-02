@@ -30,6 +30,7 @@ from courses.models import (
     AnswerReview, AssessmentAttempt, AssessmentStart, ContentLockOverride, ContentLockRule, LectureOpening,
     LectureProgress, StudyDay, StudyGoal, WatchBeat,
 )
+from devices.models import ExamDevice, StudentDevice, StudentDeviceLimit
 from interactive.models import CheckpointAttempt, LectureCheckpoint
 from notifications.models import Notification
 from payments.models import Cart, CartItem, Enrollment, Order, OrderItem, SaleEvent
@@ -97,7 +98,10 @@ class ErasureFixture(BaseAPITest):
                       'choices': [], 'an_old_key': SECRET}])
         AnswerReview.objects.create(attempt=attempt, question_id=self.question.pk, marks_awarded='1.50',
                                     feedback=f'{SECRET}, read again', reviewed_by=self.root)
-        AssessmentStart.objects.create(user=user, assessment=self.exam, course=self.course, attempt=attempt)
+        start = AssessmentStart.objects.create(user=user, assessment=self.exam, course=self.course, attempt=attempt)
+        device = StudentDevice.objects.create(user=user, device_id=f'{SECRET}{user.pk:016d}', kind='phone')
+        ExamDevice.objects.create(start=start, device=device)
+        StudentDeviceLimit.objects.create(user=user, limit=2)
         ContentLockOverride.objects.create(rule=self.rule, user=user, reason=f'{SECRET} was ill', created_by=self.root)
         LectureOpening.objects.create(user=user, course=self.course, lecture=self.lecture)
         LectureProgress.objects.create(user=user, course=self.course, lecture=self.lecture, watched_seconds=90, open_count=3)
@@ -407,6 +411,24 @@ class EraseStudentTests(ErasureFixture):
 
 
 class SignInAndComeBackTests(ErasureFixture):
+    def test_the_devices_are_signed_out_and_lose_the_browser_id(self):
+        user, other = self.student(), self.student()
+        two = [StudentDevice.objects.create(user=user, device_id=f'{SECRET}{n:016d}', kind='phone') for n in range(2)]
+        long_gone = timezone.now() - timedelta(days=9)
+        old = StudentDevice.objects.create(user=user, device_id=f'{SECRET}{9:016d}', removed_at=long_gone, removed_reason='REPLACED')
+        same_browser = StudentDevice.objects.create(user=other, device_id=two[0].device_id)
+        StudentDeviceLimit.objects.create(user=user, limit=2)
+        delete_account(user, by=self.root)
+        rows = StudentDevice.objects.filter(user=user)
+        self.assertEqual(set(rows.values_list('pk', flat=True)), {two[0].pk, two[1].pk, old.pk})   # the figures stay
+        self.assertEqual(set(rows.values_list('device_id', flat=True)), {''})
+        self.assertFalse(rows.filter(removed_at__isnull=True).exists())
+        old.refresh_from_db()
+        self.assertEqual((old.removed_at, old.removed_reason), (long_gone, 'REPLACED'))
+        self.assertFalse(StudentDeviceLimit.objects.filter(user=user).exists())
+        same_browser.refresh_from_db()
+        self.assertIsNone(same_browser.removed_at)
+
     def test_no_login_and_no_old_session(self):
         user = self.student()
         phone = user.phone_number

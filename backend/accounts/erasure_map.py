@@ -53,6 +53,14 @@ DECISIONS: dict[str, Decision] = {
         KEPT, clear={'text_answer': ''}, plain=('selected_choice_ids', 'question_snapshot')),
     'vstream.VStreamPlaybackGrant.user': Decision(KEPT, plain=('video_uuid',)),
 
+    # ── devices (the signed feature `device_limit`) ──────────────────────────
+    'devices.StudentDevice.user': Decision(   # the browser's id goes: the same browser may sign in to another account
+        KEPT, rewrite='device', rewrites=('device_id', 'removed_at', 'removed_reason')),
+    'devices.StudentDevice.removed_by': Decision(DETACHED),
+    'devices.StudentDeviceLimit.user': Decision(ERASED),
+    'devices.ExamDevice.start': Decision(KEPT, path='start__user'),
+    'devices.ExamDevice.device': Decision(KEPT, path='device__user'),
+
     # ── sales ────────────────────────────────────────────────────────────────
     'payments.Order.user': Decision(
         KEPT, clear={'payment_proof': '', 'payment_reference': '', 'proof_note': '', 'proof_rejection_reason': ''},

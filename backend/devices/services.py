@@ -15,6 +15,7 @@ from rest_framework_simplejwt.exceptions import TokenBackendError, TokenError
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from accounts.erasure import AccountErased
 from accounts.security_log import log_event
 from core.feature_entitlements import is_feature_enabled
 
@@ -130,7 +131,9 @@ def _make_room(user, limit, request):
 def sign_in(user, raw_refresh, data, request=None):
     """After the right password, inside the caller's transaction: the refresh token of a known device, or of a new one if
     there is room. Raises (and so rolls the whole sign-in back) when there is none."""
-    lock_student(user.pk)
+    locked = lock_student(user.pk)
+    if locked is None or locked.erased_at is not None:
+        raise AccountErased   # since the password was checked: no device, and no browser id
     now = timezone.now()
     device_id, kind = _sent(data)
     _free_idle(user, now)
@@ -155,8 +158,8 @@ def before_refresh(raw, data):
     if payload.get('token_type') != RefreshToken.token_type or payload.get('user_type') != 'STUDENT':
         return raw, {}
     user = lock_student(payload.get('user_id'))
-    if user is None or not applies_to(user):
-        return raw, {}
+    if user is None or user.erased_at is not None or not applies_to(user):
+        return raw, {}   # an erased account's tokens are blacklisted: simplejwt refuses it next
     now = timezone.now()
     if payload.get(CLAIM) is not None:
         check_active(user, payload[CLAIM])
