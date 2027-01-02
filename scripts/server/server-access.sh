@@ -11,6 +11,7 @@
 # A line of ours is `<type> <base64> edtech-access:<label>:<added_by>:<YYYY-MM-DD>`. Every other line stays byte for
 # byte and is only reported (`managed` false). `<type> <base64> panel-access-<uuid>` is ours as well:
 # the keys that the panel listed when it prepared the server (RSA too); they can be removed, never added here.
+# The panel's own key (user edtech-ops) is neither added nor removed. authorized_keys2 is read on a remove, never changed.
 # Keys that can be added: ed25519 and ecdsa, without options; the key's own bytes are checked.
 #
 # The file is read and written by a process of `deploy`, not of root: nothing in a folder that deploy can change makes root
@@ -94,12 +95,13 @@ import base64, datetime, hashlib, json, os, pwd, re, stat, subprocess, sys
 
 action, given, label, by, panel = sys.argv[1:6]
 TYPES = {b'ssh-ed25519': None, b'ecdsa-sha2-nistp256': 65, b'ecdsa-sha2-nistp384': 97, b'ecdsa-sha2-nistp521': 133}
-NAME, TEMP, LIMIT = 'authorized_keys', '.authorized_keys.edtech-access', 65536
+NAME, LEFT, LIMIT = 'authorized_keys', '.authorized_keys.edtech-access', 65536
+TEMP = '%s.%d' % (LEFT, os.getpid())   # its own name: a run whose root shell was killed may still be at work
 OURS = re.compile(rb'(ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+/]+={0,2}) '
                   rb'edtech-access:([A-Za-z0-9][A-Za-z0-9._@-]{0,39}):([A-Za-z0-9][A-Za-z0-9._@-]{0,39}):(\d{4}-\d\d-\d\d)')
 LISTED = re.compile(rb'(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+/]+={0,2}) '
                     rb'(panel-access-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})')
-ANY = re.compile(rb'(?:^|[ \t])((?:ssh|ecdsa|sk)-[A-Za-z0-9@.-]+)[ \t]+([A-Za-z0-9+/]+={0,2})(?=[ \t]|$)')
+ANY = re.compile(rb'(?:^|[ \t])((?:ssh|ecdsa|sk)-[A-Za-z0-9@.-]+|rsa-sha2-(?:256|512))[ \t]+([A-Za-z0-9+/]+={0,2})(?=[ \t]|$)')
 
 
 def blob_of(text):
@@ -166,9 +168,10 @@ def read_line(line):
     bare = re.sub(rb'"(?:\\.|[^"\\])*"', b'""', text)   # the options may hold text that looks like a key
     for found in ANY.finditer(bare):
         blob = blob_of(found[2])
-        if blob and fields(blob)[:1] == [found[1]]:
-            said.update(fingerprint=finger(blob), type=found[1].decode())
-            plain = found.start() == 0 and any(check(found[1], blob) for check in (good, rsa, token))
+        kind = b'ssh-rsa' if found[1].startswith(b'rsa-sha2-') else found[1]   # sshd takes these names for an RSA key
+        if blob and fields(blob)[:1] == [kind]:
+            said.update(fingerprint=finger(blob), type=kind.decode())
+            plain = found.start() == 0 and any(check(kind, blob) for check in (good, rsa, token))
             return said, plain
     return said, False
 
@@ -182,6 +185,18 @@ def end(status, reason, code, lines=None, who='-'):
 
 def safe(got, kind, me):
     return kind(got.st_mode) and got.st_uid == me and not got.st_mode & 0o022
+
+
+def load(name):
+    """The file's stat and bytes, never through a link; (None, b'') when there is none."""
+    try:
+        with open(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=ssh), 'rb') as file:
+            got = os.fstat(file.fileno())
+            if not safe(got, stat.S_ISREG, me) or got.st_nlink != 1 or got.st_size > LIMIT:
+                end('failed', 'unsafe_file', 4)
+            return got, file.read(LIMIT + 1)
+    except FileNotFoundError:
+        return None, b''
 
 
 me = os.getuid()
@@ -200,14 +215,16 @@ try:
         ssh = os.open('.ssh', folder, dir_fd=home)
     if not safe(os.fstat(ssh), stat.S_ISDIR, me):
         end('failed', 'unsafe_file', 4)
-    try:
-        with open(os.open(NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=ssh), 'rb') as file:
-            before = os.fstat(file.fileno())
-            if not safe(before, stat.S_ISREG, me) or before.st_nlink != 1 or before.st_size > LIMIT:
-                end('failed', 'unsafe_file', 4)
-            old = file.read(LIMIT + 1)
-    except FileNotFoundError:
-        before, old = None, b''
+    if action != 'show':
+        os.fchmod(ssh, 0o700)
+        for name in os.listdir(ssh):   # left by a run that was killed; one still at work can then not rename its file
+            if name.startswith(LEFT):
+                try:
+                    os.unlink(name, dir_fd=ssh)
+                except OSError:
+                    pass
+    before, old = load(NAME)
+    second = load('authorized_keys2')[1] if action == 'remove' else b''   # sshd reads it too, unless it is told not to
 except OSError:
     end('failed', 'unsafe_file', 4)
 lines = [part + b'\n' for part in old.split(b'\n')]   # only \n ends a line for sshd
@@ -227,8 +244,11 @@ if action == 'add':
     if text.decode() in panel.split():
         end('refused', 'panel_key', 6, lines)
     who = finger(blob)
-    if any(one and one[0]['fingerprint'] == who for one in seen):
+    there = [one for one in seen if one and one[0]['fingerprint'] == who]
+    if any(one[1] for one in there):
         end('unchanged', None, 0, lines, who)
+    if there:   # only behind options (command=, cert-authority, from=): it does not sign in as an added key does
+        end('refused', 'not_managed', 6, lines)
     if sum(1 for one in seen if one and one[0]['managed']) >= 50:
         end('refused', 'too_many', 6, lines)
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
@@ -239,10 +259,13 @@ if action == 'add':
 else:
     who = given
     hits = [i for i, one in enumerate(seen) if one and one[0]['fingerprint'] == who]
+    others = any(one and one[0]['fingerprint'] == who for one in map(read_line, second.split(b'\n')))
+    if others or not all(seen[i][0]['managed'] for i in hits):   # another line has the same key: it would go on working
+        end('refused', 'not_managed', 6, lines)
     if not hits:
         end('unchanged', None, 0, lines, who)
-    if not all(seen[i][0]['managed'] for i in hits):   # another line has the same key: it would go on working
-        end('refused', 'not_managed', 6, lines)
+    if any((m := ANY.search(lines[i].rstrip(b'\r\n'))) and m[2].decode() in panel.split() for i in hits):
+        end('refused', 'panel_key', 6, lines)
     if not any(one and one[1] for i, one in enumerate(seen) if i not in hits):
         end('refused', 'last_key', 6, lines)
     new = [line for i, line in enumerate(lines) if i not in hits]
@@ -251,10 +274,6 @@ if sum(map(len, new)) > LIMIT:
     end('refused', 'too_many', 6, lines)
 made = False
 try:
-    try:
-        os.unlink(TEMP, dir_fd=ssh)   # left by a run that was killed; whoever is alive holds the lock
-    except FileNotFoundError:
-        pass
     fd = os.open(TEMP, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=ssh)
     made = True
     with open(fd, 'wb') as file:
@@ -283,15 +302,42 @@ except OSError:
 end('added' if action == 'add' else 'removed', None, 0, new, who)
 PY
 
+# The answer comes from a process of `deploy`: root takes the keys only as a list of exactly the six fields, each of its form.
+read -r -d '' CHECK << 'PY' || :
+import json, re, sys
+
+NAME = r'[A-Za-z0-9][A-Za-z0-9._@-]{0,%d}'
+FORMS = {'fingerprint': r'SHA256:[A-Za-z0-9+/]{43}', 'type': r'[A-Za-z0-9@.-]+', 'label': NAME % 59, 'added_by': NAME % 39,
+         'added_on': r'[0-9]{4}-[0-9]{2}-[0-9]{2}'}
+
+
+def key(pairs):
+    one = dict(pairs)
+    if [name for name, _ in pairs] != [*FORMS, 'managed'] or type(one['managed']) is not bool:
+        raise ValueError
+    for name, form in FORMS.items():
+        if one[name] is not None and not (type(one[name]) is str and re.fullmatch(form, one[name])):
+            raise ValueError
+    return one
+
+
+try:
+    keys = json.loads(sys.stdin.buffer.read().decode('ascii'), object_pairs_hook=key)
+    if keys is not None and not (type(keys) is list and all(type(one) is dict for one in keys)):
+        raise ValueError
+except (ValueError, RecursionError):
+    sys.exit(1)
+print(json.dumps(keys, separators=(',', ':')))
+PY
+
 exec 9> "$LOCK" || out failed config 4 "$LOCK cannot be opened"
 flock -w 10 9 || out busy busy 3 "another change is at work"
 ANSWER=$(cd / && timeout -k 5 30 runuser -u "$PERSON" -- python3 -I -c "$WORK" "$ACTION" "$GIVEN" "$LABEL" "$BY" "$PANEL" 9>&- < /dev/null 2> /dev/null)
 SAID=${ANSWER%%$'\n'*}; GOT=${ANSWER#*$'\n'}
 SAID_RE='^(ok|added|removed|unchanged|refused|busy|failed) ([a-z_]+|-) ([0-6]) (SHA256:[A-Za-z0-9+/]{43}|-)$'
-GOT_RE='^(null|\[[]A-Za-z0-9{}:,"+/._@[-]*\])$'
 [[ $SAID =~ $SAID_RE ]] || out failed write_failed 5 "no answer that can be read: call show to see the file"
 status=${BASH_REMATCH[1]}; reason=${BASH_REMATCH[2]#-}; code=${BASH_REMATCH[3]}; who=${BASH_REMATCH[4]}
-[[ $GOT =~ $GOT_RE ]] || out failed write_failed 5 "no answer that can be read: call show to see the file"
+GOT=$(cd / && printf '%s' "$GOT" | python3 -I -c "$CHECK" 2> /dev/null) && [ -n "$GOT" ] || out failed write_failed 5 "no answer that can be read: call show to see the file"
 KEYS=$GOT
 case $status in added | removed) logger -t edtech-ops -p auth.notice -- "access: $status $who${LABEL:+ label $LABEL by $BY} for $PERSON" || : ;; esac
 out "$status" "$reason" "$code"

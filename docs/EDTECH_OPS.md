@@ -693,13 +693,19 @@ user. One JSON line on stdin, the keys in this order, at most 1024 bytes:
 - The line written is `<type> <base64> edtech-access:<label>:<added_by>:<YYYY-MM-DD>` (UTC). Only lines of exactly this form can
   be removed, and `<type> <base64> panel-access-<uuid>`: the keys that the panel listed when it prepared the server (RSA too;
   label `panel-access-<uuid>`, no name, no day). Every other line stays byte for byte and is listed with `"managed":false`.
-- `remove` goes by the fingerprint alone. It refuses the last key that can sign in, and a key that also stands in another line.
-- A key that stands there already, also behind options such as `from=`, is `unchanged`: the line is not touched. Another file that
-  sshd may read (`authorized_keys2`) is neither shown nor changed.
+- `remove` goes by the fingerprint alone. It refuses the last key that can sign in (`last_key`), the panel's own key
+  (`panel_key`), and a key that also stands in another line or in `authorized_keys2` (`not_managed`): it would go on working.
+- A key that stands there already on a line without options is `unchanged`. One that stands only behind options (`command=`,
+  `cert-authority`, `from=`) is refused (`not_managed`): it does not sign in as an added key does. The line is not touched.
+- **Other places that sshd may read are not shown.** `authorized_keys2` is read on a `remove` only, and never changed. What an
+  administrator set up with `AuthorizedKeysFile` (another path), `AuthorizedKeysCommand` or `TrustedUserCAKeys` is not looked at:
+  a key there goes on working after a `remove`. See what a server uses: `sshd -T -C user=deploy | grep -iE 'authorizedkeys|usercakeys'`.
+- `add` and `remove` set the folder `.ssh` to 0700.
 - The file is changed by a process of `deploy`, not of root, in a new file that takes the old one's place. A run that was cut
   off leaves the old or the new file. A link, another owner or a file others can write is refused (`unsafe_file`).
 - **A removed key does not end a session that is open.** End it on the server: `pkill -KILL -u deploy sshd`.
 - A key gives a shell as `deploy`; root still needs deploy's password. So whoever controls the panel can get that shell.
+  `id deploy` must not show the group `docker`: that group is root without a password.
 
 The last line on stdout:
 

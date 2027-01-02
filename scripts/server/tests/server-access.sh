@@ -26,6 +26,7 @@ for n in 256 384 521; do ssh-keygen -q -t ecdsa -b $n -N '' -C '' -f /k/e$n; don
 ssh-keygen -q -t rsa -b 2048 -N '' -C '' -f /k/rsa
 pub() { cut -d' ' -f1,2 /k/$1.pub; }; fp() { ssh-keygen -lf /k/$1.pub | cut -d' ' -f2; }
 printf 'restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch" %s\n' "$(pub panel)" > /var/lib/edtech-ops/.ssh/authorized_keys
+mkdir -p /root/.ssh; cp /k/rsa.pub /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; touch -d @1000000000 /root/.ssh/authorized_keys; cp /k/rsa.pub /k/root
 ID=00000000-0000-4000-8000-000000000001
 HEAD='{"schema":"edtech-access/1","request_id":"'$ID'","client":"demo"'
 add() { printf '%s,"key":"%s","label":"%s","added_by":"%s"}\n' "$HEAD" "$1" "${2-laptop}" "${3-owner}"; }
@@ -86,7 +87,12 @@ is "add: what the answer says of it" "$(f keys.4.fingerprint) $(f keys.4.label) 
 is "add: owner and mode, nothing left behind" "$(stat -c '%U:%G %a' $F) $(ls -A $H/.ssh)" "deploy:deploy 600 authorized_keys"
 is "add: syslog has the fingerprint, the label and who" "$(grep -cF "access: added $(fp a) label laptop by owner for deploy" /tmp/syslog)" "1"
 cp $F /tmp/before; add "$(pub a)" other x | run add; is "add: the same key again changes nothing" "$(sum) $(n)" "0 unchanged null 0 same 5"
-add "$(pub b)" | run add; is "add: a key that stands in a line with options already: nothing" "$(sum) $(n)" "0 unchanged null 0 same 5"
+for o in 'command="x"' cert-authority 'from="10.0.0.1"' 'environment="A=b c"' 'no-pty,command="echo \"x\""'; do
+  reset; printf '\n%s %s\n' "$o" "$(pub c)" >> $F; cp $F /tmp/before
+  add "$(pub c)" | run add; is "add: the key stands only behind $o: refused" "$(sum) $(n)" "6 refused not_managed 6 same 5"
+done
+echo "$(pub c) plain" >> $F; cp $F /tmp/before; add "$(pub c)" | run add
+is "add: behind options and on a plain line: nothing" "$(sum) $(n)" "0 unchanged null 0 same 6"
 for k in e384 e521; do reset; add "$(pub $k)" | run add; is "add: $k" "$rc $(f status) $(f keys.4.fingerprint)" "0 added $(fp $k)"; done
 reset; rm -r $H/.ssh; add "$(pub a)" | run add
 is "add: no folder yet: made for deploy" "$rc $(f status) $(stat -c '%U %a' $H/.ssh $F | tr '\n' ' ')" "0 added deploy 700 deploy 600 "
@@ -94,6 +100,8 @@ badkey() { reset; add "$1" | run add; is "add: refused: $2" "$(sum)" "2 refused 
 badkey "$(pub rsa)" "RSA"
 badkey "ssh-ed25519 $(pub a | cut -d' ' -f2) me" "a comment"
 badkey "command=/bin/sh $(pub a)" "an option"
+badkey "from=10.0.0.1 $(pub a)" "from="
+badkey "environment=A=b $(pub a)" "environment="
 badkey " $(pub a)" "a space before it"
 badkey "ssh-ed25519" "no key"
 badkey "ssh-ed25519 AAAA" "a few letters"
@@ -141,6 +149,17 @@ import base64,struct,sys
 print(sys.argv[1],base64.b64encode(b''.join(struct.pack('>I',len(p))+p for p in (sys.argv[1].encode(),b'junk'))).decode())" "$1"; }
 for k in ssh-rsa sk-ssh-ed25519@openssh.com; do only "$A" "$(junk $k)"; is "remove: what is left only looks like a key ($k)" "$(sum)" "6 refused last_key 6 same"; done
 only "$A" "$(pub rsa) me"; is "remove: a real RSA key is left" "$rc $(f status)" "0 removed"
+for k in rsa-sha2-256 rsa-sha2-512; do
+  only "$A" "$k $(pub rsa | cut -d' ' -f2) me"; is "remove: an RSA key under the name $k is left" "$rc $(f status) $(f keys.0.type)" "0 removed ssh-rsa"
+  only "$(pub rsa) $L" "$k $(pub rsa | cut -d' ' -f2) me" "$(pub c)"; rem "$(fp rsa)" | run remove
+  is "remove: the same RSA key also under the name $k" "$(sum)" "6 refused not_managed 6 same"
+done
+only "$A" "$(pub panel) $L" "$(pub c)"; rem "$(fp panel)" | run remove; is "remove: the panel's own key in this file" "$rc $(f status) $(f reason) $(n) $(grep -cF "$(pub panel)" $F)" "6 refused panel_key 2 1"
+second() { reset; printf '%s\n' "$A" "$(pub c)" > $F; cp $F /tmp/before; printf '%s\n' "$1" > ${F}2; chown deploy:deploy ${F}2; chmod 600 ${F}2; cp ${F}2 /tmp/second; rem "$(fp a)" | run remove; }
+second "$(pub a) x"; is "remove: the key also in authorized_keys2" "$(sum) $(cmp ${F}2 /tmp/second && echo whole)" "6 refused not_managed 6 same whole"
+second "no-pty $(pub a)"; is "remove: ... there behind an option" "$(sum)" "6 refused not_managed 6 same"
+sed -i 1d $F; cp $F /tmp/before; rem "$(fp a)" | run remove; is "remove: the key only in authorized_keys2" "$(sum)" "6 refused not_managed 6 same"
+second "$(pub b)"; is "remove: another key in authorized_keys2" "$rc $(f status) $(cmp ${F}2 /tmp/second && echo whole)" "0 removed whole"
 only "$A" "$A" "$(pub c)"; is "remove: twice in the file: both go" "$rc $(f status) $(cat $F)" "0 removed $(pub c)"
 
 # ── files that are not to be trusted ──
@@ -155,8 +174,30 @@ reset; chmod 770 $H/.ssh; unsafe "the group may write the folder"
 reset; chmod 777 $H; unsafe "everybody may write the home"
 reset; rm $F; runuser -u deploy -- mkfifo $F; unsafe "a pipe"
 reset; head -c 70000 /dev/zero | tr '\0' '#' > $F; unsafe "too large"
-reset; ln -s /etc/victim $H/.ssh/.authorized_keys.edtech-access; add "$(pub a)" | run add
-is "a link where the new file is made: taken away, not followed" "$rc $(f status) $(cat /etc/victim) $(ls -A $H/.ssh)" "0 added keep authorized_keys"
+for a in show remove; do
+  req() { if [ $a = show ]; then echo "$HEAD}"; else rem "$(fp a)"; fi; }
+  reset; ln -sf /etc/victim $F; req | run $a; is "unsafe: $a: the file is a link" "$rc $(f reason) $(n) $(cat /etc/victim)" "4 unsafe_file none keep"
+  reset; rm -r $H/.ssh; ln -s /tmp/elsewhere $H/.ssh; req | run $a; is "unsafe: $a: the folder is a link" "$rc $(f reason) $(n) $(ls -A /tmp/elsewhere)" "4 unsafe_file none "
+done
+reset; ln -s /etc/victim ${F}2; rem "$(fp a)" | run remove; is "unsafe: remove: authorized_keys2 is a link" "$(sum)" "4 failed unsafe_file 4 same"
+reset; ln -s /etc/victim $H/.ssh/.authorized_keys.edtech-access; echo x > $H/.ssh/.authorized_keys.edtech-access.77; add "$(pub a)" | run add
+is "links and files of runs that were killed: taken away, not followed" "$rc $(f status) $(cat /etc/victim) $(ls -A $H/.ssh)" "0 added keep authorized_keys"
+for a in add remove; do
+  reset; echo "$A" | sed '1s/^/\n/' >> $F; chmod 755 $H/.ssh; if [ $a = add ]; then add "$(pub c)"; else rem "$(fp a)"; fi | run $a
+  is "$a: the folder is closed to others again" "$rc $(stat -c %a $H/.ssh)" "0 700"
+done
+
+# ── the answer of deploy's process is not believed ──
+lie() {  # a runuser that gives this answer
+  printf '#!/bin/bash\nprintf "%%s\\n" "ok - 0 -" %q\n' "$1" > /usr/local/sbin/runuser; chmod 755 /usr/local/sbin/runuser
+  reset; echo "$HEAD}" | run show; rm /usr/local/sbin/runuser
+}
+K='"fingerprint":null,"type":"ssh-rsa","label":null,"added_by":null,"added_on":null,"managed":false'
+lie "[{$K}]"; is "an answer of the right form" "$rc $(f status) $(n)" "0 ok 1"
+for l in "[{$K,\"more\":1}]" "[{$K,\"managed\":true}]" '[{"managed":true}]' '[{}]' '[1]' '[[]]' '{}' "{$K}" 1 '' "[{$K}" "[{$K}] x" \
+  "[{${K/null/\"SHA256:x\"}}]" "[{${K/false/0}}]" "[{${K/ssh-rsa/a b}}]" "[{${K/ssh-rsa/a\\u0000}}]" "$(printf '[%.0s' {1..5000})"; do
+  lie "$l"; is "an answer of another form: ${l:0:60}" "$rc $(f status) $(f reason) $(n)" "5 failed write_failed none"
+done
 
 # ── cut off ──
 H=/full; F=$H/.ssh/authorized_keys; usermod -d /full deploy   # a file system of 256 KB (docker run --tmpfs)
@@ -178,8 +219,19 @@ done 2> /dev/null
 is "killed at 80 moments of a call of $took ms: the old or the new file, and the next call finishes" "$wrong" ""
 is "... and the kills did hit: both files were seen" "$([ $killed -ge 30 ] && [ $seen_old -ge 10 ] && [ $seen_new -ge 1 ] && echo yes || echo "killed $killed old $seen_old new $seen_new")" "yes"
 echo "      (killed $killed; the old file $seen_old times, the new one $seen_new times)"
+wrong=""; both=0; printf '%s\n' "$(cat /tmp/before)" "$(pub c) edtech-access:phone:owner:$TODAY" > /tmp/want_c; { cat /tmp/want; tail -1 /tmp/want_c; } > /tmp/want_ac
+for i in $(seq 0 39); do   # only the root shell dies; deploy's process goes on while the next call is at work
+  reset; add "$(pub a)" > /tmp/req; bash $S add < /tmp/req > /tmp/cut 2> /dev/null & p=$!
+  sleep "$(python3 -c "print($i * $took / 40000)")"; kill -KILL $p 2> /dev/null; { wait $p; } 2> /dev/null
+  add "$(pub c)" phone | run add; while pgrep -u deploy > /dev/null; do sleep 0.05; done
+  if cmp -s $F /tmp/want_ac; then both=$((both + 1)); elif ! cmp -s $F /tmp/want_c; then wrong+=" $i:$rc"; fi
+  [ "$rc $(ls -A $H/.ssh)" = "0 authorized_keys" ] || wrong+=" left:$i:$rc"
+done 2> /dev/null
+is "only the root shell killed at 40 moments, and the next call at once: its key is in, nothing is lost or left" "$wrong" ""
+is "... and the first call's key was in some of them, not in all" "$([ $both -ge 1 ] && [ $both -le 39 ] && echo yes || echo $both)" "yes"
 reset; for i in $(seq 1 8); do { add "$(pub m$i)" k$i | bash $S add > /tmp/par.$i 2> /dev/null; } & done; wait
 is "eight at the same time: all of them are in" "$(grep -c edtech-access: $F) $(cat /tmp/par.* | grep -c '"status":"added"')" "8 8"
+is "root's own file was never touched" "$(cmp /root/.ssh/authorized_keys /k/root && stat -c '%a %Y' /root/.ssh/authorized_keys)" "600 1000000000"
 echo "failures: $FAILS"
 [ $FAILS -eq 0 ]
 INNER
