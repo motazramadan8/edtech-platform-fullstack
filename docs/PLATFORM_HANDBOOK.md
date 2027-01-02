@@ -25,7 +25,7 @@
 
 ### 1.2 فولدر محمود السعيد (client folder) ✅ (⚠️ بيانات التواصل لسه placeholder)
 
-- **إيه:** `clients/mahmoud-elsaeed/` فيه `brand.ts` و `Landing.tsx` و `landing/`، وأصوله في `clients/mahmoud-elsaeed/public/student/` (الـ app) و `public/dashboard/` (الـ favicon بتاع الـ dashboard).
+- **إيه:** `clients/mahmoud-elsaeed/` فيه `brand.ts` و `Landing.tsx` و `landing.json` (محتوى الـ landing؛ المكونات في `clients/_editorial-landing/`)، وأصوله في `clients/mahmoud-elsaeed/public/student/` (الـ app) و `public/dashboard/` (الـ favicon بتاع الـ dashboard).
 - **ليه:** موديل الريبو: كل معلم فولدر على `main`، مش branch.
 - **إزاي:** commit `95fc6c8`، ودخل في PR #1 (`09928a9`). اتنقلت ملفات الـ client والأصول بس، مش الـ backend القديم
   (`docs/REPO_MIGRATION.md:100-106`).
@@ -94,7 +94,7 @@
 
 ### 1.7 إصلاح الـ scroll الأفقي في landing محمود ✅
 
-- **إيه:** `relative overflow-x-clip` على section الـ testimonials (`clients/mahmoud-elsaeed/landing/Sections.tsx:101`).
+- **إيه:** `relative overflow-x-clip` على section الـ testimonials (`clients/_editorial-landing/Sections.tsx`).
 - **ليه:** كان فيه 1px scroll أفقي في كل المقاسات (375 و 768 و 1440 و 1920). السبب `h2` واخد `sr-only` جوا section مش positioned.
 - **إزاي:** الإصلاح جوا فولدر الـ client، والـ core متلمسش. commit `afdfa79`.
 
@@ -204,7 +204,7 @@ flowchart TD
 |---|---|---|---|
 | `name.primary` / `name.accent` | `:9` | `frontend/src/constants/siteConfig.ts:13`، `frontend/src/components/auth/AuthLogo.tsx:13,17`، `frontend/src/components/dashboard/DashboardHeader.tsx:43`، `DashboardSidebar.tsx:66`؛ dashboard: `dashboard/src/components/layout/Sidebar.tsx:78`، `dashboard/src/pages/auth/LoginPage.tsx:120-121,157,308` | ✅ |
 | `legalName` / `legalNameEn` | `:11,13` | `frontend/src/constants/siteConfig.ts:10-12` (بيتغير مع اللغة) | ✅ |
-| `contact.phone` / `email` | `:14` | `siteConfig.ts:14-15`، `clients/mahmoud-elsaeed/landing/Footer.tsx:23-27` | ✅ |
+| `contact.phone` / `email` | `:14` | `siteConfig.ts:14-15`، `clients/_editorial-landing/Footer.tsx` | ✅ |
 | `contact.address` / `addressEn` | `:14` | `siteConfig.ts:16-18` | ✅ |
 | `contact.whatsapp` | `:14` | لينك واتساب في الصفحات القانونية وفوتر الـ template ومحمود، وبديل للدعم في سايدبار الطالب | ✅ |
 | `social` | `:16` | الروابط اللي متحددة بتظهر في الصفحات القانونية وفوتر الـ template ومحمود. فوتر Captain لسه فيه روابط ثابتة | ✅ |
@@ -222,7 +222,7 @@ flowchart TD
 | `fonts.googleFontsHref` | `:29` | الـ plugin بيضيف لينك Google Fonts في تطبيق الطالب لو متحدد. الـ dashboard ليه خطوطه (Alexandria وMarion)، فلينك خطوط الـ brand كان هيحمّل خطوط مش بيستخدمها | ✅ |
 | `currency.code` / `symbolAr` | `:31` | أسعار الطالب وتعليمات الدفع بتعرض الرمز بالعربي والكود بالإنجليزي، وصفحة طلبات الـ dashboard بتعرض الكود | ✅ |
 | `copy.teamName` | `:40` | `frontend/src/pages/dashboard/CheckoutPage.tsx:106`، `OrdersPage.tsx:70` | ✅ |
-| `copy.rightsYear` | `:41` | `DashboardSidebar.tsx:128`، `clients/mahmoud-elsaeed/landing/Footer.tsx:41` | ✅ |
+| `copy.rightsYear` | `:41` | `DashboardSidebar.tsx:128`، `clients/_editorial-landing/Footer.tsx` | ✅ |
 
 ### 2.4 الـ staff dashboard بيتبع إيه من الـ brand ⚠️
 

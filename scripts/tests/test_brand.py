@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / 'scripts' / 'tests' / 'brand' / 'example'
+EDITORIAL = json.loads((EXAMPLE.parent / 'editorial' / 'landing.json').read_text(encoding='utf-8'))
 
 
 def load(name, file):
@@ -276,6 +277,60 @@ class CheckBrandTests(unittest.TestCase):
                 change(landing)
                 self.assertNotEqual(Folder(self, landing=landing).problems(), [], name)
 
+    def test_the_editorial_example_passes(self):
+        self.assertEqual(Folder(self, landing=EDITORIAL).problems(), [])
+
+    def test_editorial_optional_parts_can_be_left_out(self):
+        for name in ('pillars', 'marquee', 'learn', 'testimonials', 'finale'):
+            with self.subTest(name):
+                landing = copy.deepcopy(EDITORIAL)
+                del landing[name]
+                self.assertEqual(Folder(self, landing=landing).problems(), [])
+        self.assertEqual(Folder(self, landing={**EDITORIAL, 'footer': {}}).problems(), [])
+
+    def test_editorial_rules(self):
+        cases = {
+            'missing hero': (setter(('hero',), KeyError), 'missing "hero"'),
+            'standard field': (setter(('sections',), []), 'unknown field "sections"'),
+            'missing language': (setter(('hero', 'lead'), {'en': 'x'}), 'hero.lead: has no "ar" text'),
+            'empty text': (setter(('hero', 'lead'), {}), 'hero.lead: has no "en" text'),
+            'plain string': (setter(('hero', 'lead'), 'x'), 'hero.lead: must be object'),
+            'html': (setter(('hero', 'lead', 'en'), '<b>x</b>'), 'hero.lead.en'),
+            'template expression': (setter(('hero', 'lead', 'en'), '${x}'), 'hero.lead.en'),
+            'too long': (setter(('cta', 'label', 'en'), 'x' * 41), 'longer than 40'),
+            'phone': (setter(('hero', 'lead', 'en'), 'Call +20 100 000 0000'), 'contact details'),
+            'wallet, Arabic digits': (setter(('hero', 'lead', 'ar'), 'حول على ٠١٠٠٠٠٠٠٠٠٠'), 'contact details'),
+            'e-mail': (setter(('hero', 'lead', 'en'), 'me@school.test'), 'contact details'),
+            'missing portrait': (setter(('hero', 'portrait', 'src'), '/nope.png'), 'does not exist'),
+            'outside picture': (setter(('hero', 'portrait', 'src'), 'https://x.example/a.png'), 'hero.portrait.src'),
+            'outside link': (setter(('cta', 'href'), '//x.example'), 'cta.href'),
+            'pale brand': (setter(('palette', 'light', 'brand'), '#9fc5e8'), 'has contrast'),
+            'pale footer': (setter(('palette', 'light', 'footer'), '#9fc5e8'), 'has contrast'),
+            'bad mark': (setter(('mark',), {'width': 1, 'height': 1, 'base': 'url(#x)'}), 'mark.base'),
+        }
+        for name, (change, expected) in cases.items():
+            with self.subTest(name):
+                landing = copy.deepcopy(EDITORIAL)
+                change(landing)
+                self.assertIn(expected, '\n'.join(Folder(self, landing=landing).problems()))
+
+    def test_one_language_needs_only_its_texts(self):
+        landing = copy.deepcopy(EDITORIAL)
+        landing['language'] = 'en'
+        landing['hero']['lead'] = {'en': 'x'}
+        self.assertEqual(Folder(self, landing=landing).problems(), [])
+
+    def test_a_hand_made_client_has_its_landing_checked(self):
+        folder = Folder(self, landing=EDITORIAL)
+        (folder.path / 'brand.json').unlink()
+        self.assertIn('brand.json: missing', '\n'.join(folder.problems()))  # neither file: not a client folder
+        (folder.path / 'brand.ts').write_text('export const BRAND = {};')
+        self.assertEqual(folder.problems(), [])
+        (folder.path / 'public' / 'student' / 'portrait.png').unlink()
+        self.assertIn('portrait.png does not exist', '\n'.join(folder.problems()))
+        (folder.path / 'GENERATED').write_text('{}')
+        self.assertIn('brand.json: missing', '\n'.join(folder.problems()))  # the generator always writes one
+
 
 class NewClientTests(unittest.TestCase):
     def setUp(self):
@@ -318,6 +373,18 @@ class NewClientTests(unittest.TestCase):
         self.assertIn('StandardLanding content={content}', (made / 'Landing.tsx').read_text())
         self.assertIn('../_standard-landing/StandardLanding', (made / 'Landing.tsx').read_text())
         self.assertEqual(json.loads((made / 'GENERATED').read_text())['landing'], 'edtech-landing/1')
+
+    def test_an_editorial_landing_json_gives_the_editorial_landing(self):
+        (self.src / 'landing.json').write_text(json.dumps(EDITORIAL, ensure_ascii=False))
+        args = ('example-academy', '--from', str(self.src))
+        self.assertEqual(self.run_tool(*args)[0], 2)  # this checkout has no such template
+        (self.clients / '_editorial-landing').mkdir()
+        (self.clients / '_editorial-landing' / 'EditorialLanding.tsx').write_text('export {};')
+        self.assertEqual(self.run_tool(*args)[0], 0)
+        made = self.clients / 'example-academy'
+        self.assertIn('../_editorial-landing/EditorialLanding', (made / 'Landing.tsx').read_text())
+        self.assertEqual(json.loads((made / 'GENERATED').read_text())['landing'], 'edtech-landing-editorial/1')
+        self.assertEqual(check_brand.check_client(made), [])
 
     def test_without_the_template_a_landing_json_is_refused(self):
         (self.clients / '_standard-landing' / 'StandardLanding.tsx').unlink()

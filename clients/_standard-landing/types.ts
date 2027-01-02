@@ -102,16 +102,16 @@ export interface LandingContent {
   footer?: { tagline?: string; bigName?: string };
 }
 
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
-const fail = (path: string, what: string): never => {
+export const fail = (path: string, what: string): never => {
   throw new Error(`landing.json: ${path} ${what}`);
 };
-const obj = (v: unknown, path: string): Obj =>
+export const obj = (v: unknown, path: string): Obj =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : fail(path, "must be an object");
-const str = (v: unknown, path: string): string =>
+export const str = (v: unknown, path: string): string =>
   typeof v === "string" && v.length > 0 ? v : fail(path, "must be a non-empty string");
-function text(v: unknown, path: string, max: number): string {
+export function text(v: unknown, path: string, max: number): string {
   const value = str(v, path);
   const chars = Array.from(value);
   if (chars.length > max) fail(path, `must be at most ${max} characters`);
@@ -122,7 +122,7 @@ function text(v: unknown, path: string, max: number): string {
 }
 const optStr = (o: Obj, key: string, path: string): string | undefined =>
   o[key] === undefined ? undefined : str(o[key], `${path}.${key}`);
-const list = <T,>(v: unknown, path: string, each: (item: unknown, at: string) => T, min = 0, max = Infinity): T[] => {
+export const list = <T,>(v: unknown, path: string, each: (item: unknown, at: string) => T, min = 0, max = Infinity): T[] => {
   if (!Array.isArray(v)) return fail(path, "must be an array");
   if (v.length < min) fail(path, `needs at least ${min} item(s)`);
   if (v.length > max) fail(path, `needs at most ${max} item(s)`);

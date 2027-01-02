@@ -2,7 +2,7 @@
  * Vite plugin: injects brand metadata, favicon, fonts and colour tokens into index.html at build time,
  * so index.html never hardcodes a client. Used by frontend/ and dashboard/ vite configs.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { BrandConfig } from "./brand.types";
 import { buildBrandCss } from "./brand-css";
@@ -35,6 +35,19 @@ export function clientPublicDir(clientDir: string, brand: BrandConfig, variant: 
     );
   }
   return dir;
+}
+
+/** The shared landing templates, by the `template` a landing.json names. */
+const LANDING_TEMPLATES: Record<string, string> = { "standard/1": "_standard-landing", "editorial/1": "_editorial-landing" };
+
+/** The folder of the shared template the client's landing.json renders with, or null for a client without one. */
+export function landingTemplateDir(clientDir: string): string | null {
+  const file = path.join(clientDir, "landing.json");
+  if (!existsSync(file)) return null;
+  const { template } = JSON.parse(readFileSync(file, "utf8")) as { template?: string };
+  const folder = template && Object.hasOwn(LANDING_TEMPLATES, template) ? LANDING_TEMPLATES[template] : undefined;
+  if (!folder) throw new Error(`clients/${path.basename(clientDir)}/landing.json: unknown template ${JSON.stringify(template)}`);
+  return path.resolve(clientDir, "..", folder);
 }
 
 /**

@@ -1,0 +1,119 @@
+/* The editorial landing, scoped to .ed-landing so it never leaks into the LMS app.
+   Every colour is a --ed-* variable set on the page's root from landing.json (colours.ts): none is written here. */
+
+.ed-landing {
+  --ed-serif: "Source Serif 4", "Times New Roman", serif;
+  --ed-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ed-pixel: "Silkscreen", "Courier New", monospace;
+
+  font-family: var(--ed-sans);
+  color: var(--ed-ink);
+  background: var(--ed-surface);
+  overflow-x: clip; /* off-screen animation start states must not widen the page */
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.ed-landing .ed-serif { font-family: var(--ed-serif); font-optical-sizing: auto; }
+.ed-landing .ed-pixel { font-family: var(--ed-pixel); }
+
+/* Accent pill CTA with a hard drop-shadow */
+.ed-landing .ed-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 999px;
+  background: var(--ed-accent);
+  color: var(--ed-ink);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 4px 0 0 var(--ed-brand-deep), 0 12px 28px -10px var(--ed-brand-deep-55);
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+}
+.ed-landing .ed-cta:hover {
+  background: var(--ed-accent-hover);
+  box-shadow: 0 6px 0 0 var(--ed-brand-deep), 0 18px 34px -12px var(--ed-brand-deep-60);
+}
+.ed-landing .ed-cta:active { box-shadow: 0 2px 0 0 var(--ed-brand-deep); }
+.ed-landing .ed-cta svg { transition: transform 0.2s ease; }
+.ed-landing .ed-cta:hover svg { transform: translateX(3px); }
+
+.ed-landing :focus-visible {
+  outline: 2px solid var(--ed-accent-deep);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
+/* Pixel headline: soft, slightly see-through letters */
+.ed-landing .ed-pixel-headline {
+  font-family: var(--ed-pixel);
+  font-weight: 700;
+  color: var(--ed-headline-94);
+  line-height: 0.92;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 var(--ed-brand-deep-25);
+}
+
+/* Fine dotted texture */
+.ed-landing .ed-grain {
+  background-image: radial-gradient(var(--ed-brand-5) 1px, transparent 1px);
+  background-size: 4px 4px;
+}
+
+/* ── FX ── */
+.ed-landing .ed-nav-bar { transition: background 0.4s, box-shadow 0.4s, padding 0.4s, margin 0.4s, border-radius 0.4s, max-width 0.5s; }
+.ed-landing [data-nav][data-scrolled="true"] .ed-nav-bar {
+  max-width: min(1120px, calc(100% - 24px));
+  margin-top: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-radius: 999px;
+  background: var(--ed-surface-78);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 10px 40px -20px var(--ed-brand-deep-45), inset 0 0 0 1px var(--ed-brand-8);
+}
+@media (prefers-reduced-motion: reduce) { .ed-landing .ed-nav-bar { transition: none; } }
+.ed-landing .ed-cursor-ring { mix-blend-mode: multiply; transition: scale 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s; }
+.ed-landing .ed-cursor-ring.is-hot { scale: 1.9; background: var(--ed-accent-18); }
+.ed-landing .ed-tilt { transform-style: preserve-3d; }
+.ed-landing .ed-tilt::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), var(--ed-accent-20), transparent 65%);
+  transition: opacity 0.35s;
+}
+.ed-landing .ed-tilt:hover::before { opacity: 1; }
+.ed-landing .ed-spotlight::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(520px circle at var(--sx, 50%) var(--sy, 40%), var(--ed-accent-14), transparent 70%);
+}
+.ed-landing .ed-shimmer { color: var(--ed-accent); animation: ed-glow 3.2s ease-in-out infinite; }
+@keyframes ed-glow {
+  0%, 100% { text-shadow: 0 0 0 var(--ed-accent-0); }
+  50% { text-shadow: 0 0 28px var(--ed-accent-55); }
+}
+.ed-landing .ed-orb { animation: ed-float 9s ease-in-out infinite; }
+@keyframes ed-float { 50% { translate: -30px 40px; scale: 1.15; } }
+.ed-landing .ed-badge-pulse { animation: ed-pulse 2.4s ease-out infinite; }
+@keyframes ed-pulse {
+  0% { box-shadow: 0 0 0 0 var(--ed-accent-55); }
+  100% { box-shadow: 0 0 0 16px var(--ed-accent-0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-landing *, .ed-landing *::before, .ed-landing *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important; /* else infinite loops keep cycling every 0.01 ms */
+  }
+}
+
+/* Arabic letters join: spacing them out would break the words apart. */
+.ed-landing[lang="ar"] * { letter-spacing: 0 !important; }
+/* Dots and tails reach further above and below the line than Latin letters: the line masks of the intro would cut them off. */
+.ed-landing[lang="ar"] .ed-serif:is(h1, h2, h3) { line-height: 1.5; }
+.ed-landing[lang="ar"] .ed-pixel-headline { line-height: 1.2; }
+.ed-landing[lang="ar"] .ed-pixel-headline[data-footer-word] { line-height: 1.7; }
+/* The arrow points the other way */
+.ed-landing[lang="ar"] .ed-cta:hover svg { transform: translateX(-3px); }

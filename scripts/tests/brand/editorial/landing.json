@@ -1,0 +1,156 @@
+{
+  "schema": "edtech-landing-editorial/1",
+  "template": "editorial/1",
+  "language": "follow",
+  "palette": {
+    "light": {
+      "brand": "#194e6b",
+      "brandDeep": "#0d2d40",
+      "brandBright": "#1f6f96",
+      "highlight": "#b4472f",
+      "accent": "#e0a93b",
+      "accentDeep": "#b9821b",
+      "surface": "#f4f8fb",
+      "surfaceAlt": "#e6eff5",
+      "ink": "#0b1e2b",
+      "body": "#3b566b"
+    }
+  },
+  "cta": {
+    "label": {
+      "en": "Start learning",
+      "ar": "ابدأ التعلم"
+    },
+    "href": "/register"
+  },
+  "hero": {
+    "title": {
+      "line1": {
+        "en": "Maths that",
+        "ar": "رياضيات"
+      },
+      "highlight": {
+        "en": "makes sense",
+        "ar": "مفهومة وبسيطة"
+      }
+    },
+    "lead": {
+      "en": "Clear lessons, weekly practice and honest feedback for every grade.",
+      "ar": "شرح واضح وتدريب كل أسبوع ومتابعة حقيقية لكل الصفوف."
+    },
+    "words": [
+      {
+        "en": "Understand",
+        "ar": "افهم"
+      },
+      {
+        "en": "Solve",
+        "ar": "حل"
+      }
+    ],
+    "headline": {
+      "line1": {
+        "en": "Numbers, Solved",
+        "ar": "الأرقام بقت أسهل"
+      },
+      "line2": {
+        "en": "Step by Step",
+        "ar": "خطوة بخطوة"
+      }
+    },
+    "portrait": {
+      "src": "/portrait.png",
+      "alt": {
+        "en": "The teacher at a whiteboard",
+        "ar": "المدرس قدام السبورة"
+      },
+      "width": 400,
+      "height": 500
+    }
+  },
+  "pillars": [
+    {
+      "title": {
+        "en": "Algebra",
+        "ar": "الجبر"
+      },
+      "body": {
+        "en": "From the first equation to the last.",
+        "ar": "من أول معادلة لآخر معادلة."
+      }
+    },
+    {
+      "title": {
+        "en": "Geometry",
+        "ar": "الهندسة"
+      },
+      "body": {
+        "en": "Draw it, see it, prove it.",
+        "ar": "ارسمها وشوفها وأثبتها."
+      }
+    }
+  ],
+  "marquee": {
+    "words": [
+      {
+        "en": "Algebra",
+        "ar": "الجبر"
+      },
+      {
+        "en": "Geometry",
+        "ar": "الهندسة"
+      },
+      {
+        "en": "Calculus",
+        "ar": "التفاضل"
+      }
+    ]
+  },
+  "learn": {
+    "nav": {
+      "en": "What you learn",
+      "ar": "هتتعلم إيه"
+    },
+    "title": {
+      "en": "One idea at a time.",
+      "ar": "فكرة واحدة في المرة."
+    }
+  },
+  "testimonials": {
+    "nav": {
+      "en": "Reviews",
+      "ar": "آراء الطلاب"
+    },
+    "title": {
+      "en": "What students say",
+      "ar": "الطلاب قالوا إيه"
+    },
+    "featured": {
+      "quote": {
+        "en": "I stopped guessing.",
+        "ar": "بطلت أخمن."
+      },
+      "name": {
+        "en": "Example Student",
+        "ar": "طالب مثال"
+      },
+      "role": {
+        "en": "Grade 11",
+        "ar": "الصف الثاني الثانوي"
+      }
+    },
+    "rating": {
+      "value": "4.5",
+      "label": {
+        "en": "Course survey",
+        "ar": "استبيان الكورس"
+      }
+    }
+  },
+  "finale": {
+    "line1": {
+      "en": "Ready to begin?",
+      "ar": "جاهز تبدأ؟"
+    }
+  }
+}

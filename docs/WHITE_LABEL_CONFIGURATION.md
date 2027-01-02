@@ -112,16 +112,19 @@ The control plane's onboarding wizard fills in the brand instead of a person han
   hex too; shadows keep their defaults), assets under `public/student/`.
 - **`clients/landing.schema.json`** (`edtech-landing/1`): the standard landing's text, photo, colour roles and
   sections (pillars, checklist, cards, testimonials). Rendered by `clients/_standard-landing/`. `hero.layout` is `classic` (default; `words` + `pillars`) or `showcase` (bright hero: `overlayWord`, `chips[]` and `features[]` with an `icon` from the fixed set play/bolt/chart/target/layers/steps/book/check, optional `underline`, `pixelAccents`; `cta.navLabel` for the navbar button). The footer with the giant client name is part of the template for every client.
-- **`scripts/check-brand.py`** checks a folder against both schemas (it reads the schema files themselves, standard
+- **`clients/landing.editorial.schema.json`** (`edtech-landing-editorial/1`): the second shared landing. See "The
+  editorial landing" below. The `template` field in `landing.json` picks the schema and the design.
+- **`scripts/check-brand.py`** checks a folder against the schemas (it reads the schema files themselves, standard
   library only) and what a schema cannot: slug = folder, assets exist, `build.json` and the generated `brand.ts` agree
   with `brand.json`, unique section ids, at most 4 navbar links, and the landing palette's contrast (ink 7:1; body,
-  brand text and text on the accent 4.5:1). CI runs it on every `clients/*/brand.json`.
+  brand text and text on the accent 4.5:1). CI runs it on every `clients/*/brand.json` and `clients/*/landing.json`.
 - **`scripts/new_client.py <slug> --from <dir>`** writes `clients/<slug>/` from the wizard's `brand.json`,
-  optional `landing.json` and `public/` files: `brand.ts` (the values written out: `vite.config.ts` loads it with
+  optional `landing.json` (either template) and `public/` files: `brand.ts` (the values written out: `vite.config.ts` loads it with
   Node's own loader, so it imports nothing at run time), `build.json`, `Landing.tsx`, the assets, `i18n/` from
   `_template` and a `GENERATED` marker. It checks everything before touching the folder and creates it by one rename.
   `--update` rewrites only a folder it made, keeping `i18n/` and `build.json`'s `errorReportingDsn`.
-- Hand-made clients (`brand.ts` written by a person) keep building exactly as before until they are moved.
+- Hand-made clients (`brand.ts` written by a person) keep building exactly as before until they are moved. Such a client
+  may still use a shared landing: its `landing.json` is checked without a `brand.json`.
 
 A wizard-made client's `public/` holds **only** the files `brand.json` and `landing.json` name (no robots.txt, web
 manifest or extra images): everything there is served from the app's own origin, so an upload must never be a page
@@ -136,6 +139,29 @@ The files `landing.json` names are:
 A levels card without `image` shows the brand-colour placeholder, so the wizard can add the photos later with an
 edit (`--update`). Two cards may name the same file. Each photo is checked like any other upload: it must exist
 and be what its name says.
+
+### The editorial landing (`template: "editorial/1"`)
+
+`clients/_editorial-landing/` is a portrait-led page with a pixel headline, a crossing marquee and scroll-driven motion.
+A client uses it with a `landing.json` and a one-line `Landing.tsx` that renders `EditorialLanding`. It holds no client's
+name, text or colour. The made-up client in `scripts/tests/brand/editorial/landing.json` is a working example.
+
+| In `landing.json` | What it does |
+|---|---|
+| `language` | `en` or `ar`: the page is always in that language. `follow`: the language the visitor uses in the app. |
+| every text | `{ "en": "...", "ar": "..." }`. The languages the page can show are required. Plain text, never HTML. |
+| `palette.light` | Ten required colours. The other shades are optional; one that is left out is mixed from the ten. The page is light in both app themes. |
+| `mark` | The letter mark as SVG path data, drawn in the intro. Left out: the brand's `iconmark` is used and the intro shows the name only. |
+| `art` | `london`: line art behind two sections. Left out: none. |
+| `cta`, `hero` | Required: the main button; title, lead, photo and optional words and headline. |
+| `pillars`, `marquee`, `learn`, `chapter`, `testimonials`, `finale`, `footer` | Optional. A part that is left out is not shown, and neither is its menu link (`nav`). |
+
+- **Not in the file:** names, fonts, contact details (they come from the brand) and payment numbers. The checker and the
+  page's parser refuse an e-mail, a web address or a long number in any text.
+- **Fixed words** such as "Log in" and the names of the legal pages belong to the template, in both languages.
+- **Fonts:** the design uses Inter, Source Serif 4 and Silkscreen, so name them in the brand's `googleFontsHref`. An Arabic
+  page is set in the brand's own fonts.
+- **Reviews** must be real and consented, and a rating must be a measured figure. Without them, leave `testimonials` out.
 
 To change a generated client, edit its `brand.json` (or the wizard's copy) and run `--update`; never edit its
 `brand.ts` (CI refuses one that differs from `brand.json`).
@@ -170,7 +196,7 @@ The build stops when body text would fall under 4.5:1 on one of them.
 | Configurable now | Still code (documented limitation) |
 |---|---|
 | Brand name/wordmark, legal name, contact, logos, favicon, title/description, colours, `lang` | ~130 hard-coded hex colours inside components (mostly landing + dashboard inline styles) — consolidate into tokens gradually |
-| Landing page selection (`Landing.tsx` per client; generic template provided) | Captain English landing components remain under `frontend/src/components/landing/` (client-specific by nature) |
+| Landing page selection (`Landing.tsx` per client; a generic template and two shared landings provided) | Captain English landing components remain under `frontend/src/components/landing/` (client-specific by nature) |
 | Backend: currency, phone country (EG normalization/validation), features, upload limits | Egypt-specific registration fields (3 student tracks, national ID/birth certificate, nationality string `'مصرية'` via `LOCAL_NATIONALITY_NAME`) |
 | Registration tracks: flags `registration_track_school/_ig/_adult` (backend 404 + register UI), see `docs/FEATURE_FLAGS.md` | |
 | Lookups & grades labels in DB | Academic grade *values* `1/2/3` are model choices (adding e.g. "graduate" is a code + migration change) |

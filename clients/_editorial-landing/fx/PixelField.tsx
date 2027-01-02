@@ -1,18 +1,25 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Interactive pixel grid behind the hero headline: sparse pixels twinkle in the red wash
+ * Interactive pixel grid behind the hero headline: sparse pixels twinkle in the brand wash
  * (denser toward the bottom) and light up around the pointer — echoing the pixel type.
- * Pauses when off-screen; renders nothing for reduced-motion users.
+ * Pauses when off-screen; renders nothing for reduced-motion users or when no 2D canvas context exists
+ * (the caller also wraps it in an error boundary: a failed effect never blanks the page).
  */
-export function PixelField({ className = "" }: { className?: string }) {
+export function PixelField({ className = "", top, bottom }: { className?: string; top: string; bottom: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = ref.current;
-    const ctx = canvas?.getContext("2d");
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas?.getContext("2d") ?? null;
+    } catch {
+      ctx = null;
+    }
     if (!canvas || !ctx || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
+    const draw2d = ctx;
     const CELL = 14;
     const GAP = 3;
     const RADIUS = 150;
@@ -30,7 +37,7 @@ export function PixelField({ className = "" }: { className?: string }) {
       w = r.width; h = r.height;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw2d.setTransform(dpr, 0, 0, dpr, 0, 0);
       cols = Math.ceil(w / CELL);
       rows = Math.ceil(h / CELL);
       level = new Float32Array(cols * rows);
@@ -41,11 +48,11 @@ export function PixelField({ className = "" }: { className?: string }) {
       raf = requestAnimationFrame(draw);
       if (!visible) return;
       const t = (now - t0) / 1000;
-      ctx.clearRect(0, 0, w, h);
+      draw2d.clearRect(0, 0, w, h);
       for (let j = 0; j < rows; j++) {
         const yn = j / rows;
         const base = Math.max(0, (yn - 0.45) / 0.55);
-        ctx.fillStyle = yn < 0.55 ? "rgb(163,22,43)" : "rgb(255,228,234)";
+        draw2d.fillStyle = yn < 0.55 ? top : bottom;
         for (let i = 0; i < cols; i++) {
           const k = j * cols + i;
           const s = seed[k];
@@ -55,12 +62,12 @@ export function PixelField({ className = "" }: { className?: string }) {
           if (d < RADIUS) target = Math.max(target, (1 - d / RADIUS) * (0.25 + 0.45 * s));
           level[k] += (target - level[k]) * 0.1;
           if (level[k] > 0.015) {
-            ctx.globalAlpha = level[k];
-            ctx.fillRect(i * CELL, j * CELL, CELL - GAP, CELL - GAP);
+            draw2d.globalAlpha = level[k];
+            draw2d.fillRect(i * CELL, j * CELL, CELL - GAP, CELL - GAP);
           }
         }
       }
-      ctx.globalAlpha = 1;
+      draw2d.globalAlpha = 1;
     };
 
     const onMove = (e: PointerEvent) => {
@@ -86,7 +93,7 @@ export function PixelField({ className = "" }: { className?: string }) {
       window.removeEventListener("pointermove", onMove);
       document.documentElement.removeEventListener("pointerleave", onLeave);
     };
-  }, []);
+  }, [top, bottom]);
 
   return <canvas ref={ref} data-pixel-field aria-hidden="true" className={className} />;
 }

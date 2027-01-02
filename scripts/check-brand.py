@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check a client's brand.json and landing.json (clients/brand.schema.json, clients/landing.schema.json).
+"""Check a client's brand.json and landing.json (clients/brand.schema.json; clients/landing.schema.json or, for
+`"template": "editorial/1"`, clients/landing.editorial.schema.json).
 
-  python3 scripts/check-brand.py                 every clients/<slug>/ that has a brand.json
+  python3 scripts/check-brand.py                 every clients/<slug>/ that has a brand.json or a landing.json
   python3 scripts/check-brand.py <client dir>... those folders (also a folder outside clients/, e.g. the wizard's)
 
-Standard library only (CI and the generator run it without installing anything). It interprets the two schema files
+Standard library only (CI and the generator run it without installing anything). It interprets the schema files
 themselves, so they stay the only definition the control plane copies; the keywords used there are the ones
 supported here (a keyword this checker does not know is an error, so the schemas cannot drift past it). Then what a
 schema cannot say:
@@ -14,7 +15,10 @@ schema cannot say:
     no script, handler, external reference or entity, a raster file's bytes match its extension, and a generated
     client's public/ holds nothing else (it is served from the app's own origin);
   - landing: section ids unique, at most 4 navbar links, `follow` theme needs a dark palette, `#id` links point at
-    a section, and the colour contrast of each palette (ink 7:1, body, brandText, onAccent 4.5:1).
+    a section, and the colour contrast of each palette (ink 7:1, body, brandText, onAccent 4.5:1);
+  - editorial landing: every text is there in the language(s) the page shows, holds no e-mail, web address, phone or
+    account number (contact details belong to the brand and the server's settings), and the palette's contrast.
+A hand-made client (its brand.ts written by a person, no brand.json) has only its landing.json checked.
 Exit 0 = all good; 1 = problems, one line each ("<file>: <where>: <what>").
 """
 import json
@@ -25,6 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CLIENTS = ROOT / 'clients'
 SCHEMAS = {'brand.json': CLIENTS / 'brand.schema.json', 'landing.json': CLIENTS / 'landing.schema.json'}
+EDITORIAL = 'editorial/1'  # landing.json's template
+EDITORIAL_SCHEMA = CLIENTS / 'landing.editorial.schema.json'
 KNOWN = {'$schema', '$id', 'title', 'description', 'type', 'const', 'enum', 'pattern', 'minLength', 'maxLength',
          'minimum', 'maximum', 'required', 'properties', 'additionalProperties', 'propertyNames', 'items',
          'minItems', 'maxItems', 'oneOf', 'not', '$ref', '$defs'}
@@ -238,12 +244,56 @@ WHITE = '#ffffff'  # the standard landing writes white text on the brand and dee
 CONTRAST_RULES = (('ink', 'surface', 7.0), ('body', 'surface', 4.5), ('brandText', 'surface', 4.5),
                   ('onAccent', 'accent', 4.5), ('ink', 'surfaceAlt', 4.5), (WHITE, 'brand', 4.5), (WHITE, 'deep', 4.5))
 SHOWCASE_RULES = (('brandText', 'surfaceAlt', 4.5), ('body', 'surfaceAlt', 4.5))  # text sits on the sky gradient
+EDITORIAL_RULES = (('ink', 'surface', 7.0), ('ink', 'surfaceAlt', 7.0), ('body', 'surface', 4.5), ('brand', 'surface', 4.5),
+                   ('ink', 'accent', 4.5), (WHITE, 'brand', 4.5), (WHITE, 'brandDeep', 4.5), (WHITE, 'footer', 4.5),
+                   (WHITE, 'finaleTop', 4.5), (WHITE, 'washBase', 4.5))
+# an e-mail or handle, a web address, or digits enough for a phone, account or wallet number (the page's parser: types.ts)
+CONTACT = re.compile(r'@\S|https?:|www\.|(?:\d[\s().+-]*){9,}', re.IGNORECASE)
+
+
+def is_editorial(landing):
+    return isinstance(landing, dict) and landing.get('template') == EDITORIAL
+
+
+def editorial_texts(node, where='$'):
+    """(where, {language: text}) for every text of an editorial landing."""
+    if isinstance(node, dict):
+        if set(node) <= {'en', 'ar'} and where != '$.footer':  # the one section whose fields are all optional
+            yield where, node
+        else:
+            for key, value in node.items():
+                yield from editorial_texts(value, f'{where}.{key}')
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from editorial_texts(value, f'{where}[{i}]')
+
+
+def editorial_problems(landing):
+    shown = ('en', 'ar') if landing['language'] == 'follow' else (landing['language'],)
+    for where, text in editorial_texts(landing):
+        for language in shown:
+            if language not in text:
+                yield f'{where}: has no "{language}" text'
+        for language, value in text.items():
+            if CONTACT.search(value):
+                yield f'{where}.{language}: must not hold contact details or payment numbers'
+    roles = landing['palette']['light']
+    for fg, bg, need in EDITORIAL_RULES:
+        if bg in roles:  # an optional shade that is left out is mixed from the roles
+            ratio = contrast(roles.get(fg, fg), roles[bg])
+            if ratio < need:
+                yield f'palette.light: {fg} on {bg} has contrast {ratio:.2f}:1, needs {need}:1'
 
 
 def listed_files(brand, landing=None):
     """public/-relative path -> (file, field) for every file brand.json and landing.json name."""
-    files = {f'student{asset}': ('brand.json', f'assets.{key}') for key, asset in brand['assets'].items()}
-    files[f'dashboard{brand["assets"]["favicon"]}'] = ('brand.json', 'assets.favicon')
+    files = {}
+    if brand:
+        files = {f'student{asset}': ('brand.json', f'assets.{key}') for key, asset in brand['assets'].items()}
+        files[f'dashboard{brand["assets"]["favicon"]}'] = ('brand.json', 'assets.favicon')
+    if is_editorial(landing):
+        files[f'student{landing["hero"]["portrait"]["src"]}'] = ('landing.json', 'hero.portrait.src')
+        return files
     if landing:
         for key in ('src', 'fallback'):
             if key in landing['hero']['portrait']:
@@ -257,31 +307,8 @@ def listed_files(brand, landing=None):
     return files
 
 
-def check_client(folder: Path):
-    problems = []
-
-    def problem(name, text):
-        problems.append(f'{folder.name}/{name}: {text}')
-
-    data = {}
-    for name, schema_path in SCHEMAS.items():
-        path = folder / name
-        if not path.is_file():
-            if name == 'brand.json':
-                problem(name, 'missing')
-            continue
-        try:
-            data[name] = json.loads(path.read_text(encoding='utf-8'))
-        except (ValueError, UnicodeDecodeError) as exc:
-            problem(name, f'not valid JSON ({exc.__class__.__name__})')
-            continue
-        checker = Checker(json.loads(schema_path.read_text(encoding='utf-8')))
-        problems += [f'{folder.name}/{name}: {e}' for e in checker.errors(checker.root, data[name])]
-    if problems or 'brand.json' not in data:
-        return problems
-
-    brand = data['brand.json']
-    public = folder / 'public'
+def check_generated(folder: Path, brand, problem):
+    """What ties brand.json to the folder: its slug, the generated brand.ts, build.json's apiOrigin."""
     if folder.parent.resolve() == CLIENTS.resolve() and brand['slug'] != folder.name:
         problem('brand.json', f'slug "{brand["slug"]}" is not the folder name "{folder.name}"')
     brand_ts = folder / 'brand.ts'
@@ -301,6 +328,40 @@ def check_client(folder: Path):
         else:
             if origin != brand['apiOrigin']:
                 problem('build.json', 'apiOrigin differs from brand.json (the generator writes both; regenerate)')
+
+
+def check_client(folder: Path):
+    problems = []
+
+    def problem(name, text):
+        problems.append(f'{folder.name}/{name}: {text}')
+
+    data = {}
+    # brand.ts written by a person: there is no brand.json to check, only the landing
+    hand_made = ((folder / 'brand.ts').is_file() and (folder / 'landing.json').is_file()
+                 and not (folder / 'brand.json').exists() and not (folder / 'GENERATED').exists())
+    for name, schema_path in SCHEMAS.items():
+        path = folder / name
+        if not path.is_file():
+            if name == 'brand.json' and not hand_made:
+                problem(name, 'missing')
+            continue
+        try:
+            data[name] = json.loads(path.read_text(encoding='utf-8'))
+        except (ValueError, UnicodeDecodeError) as exc:
+            problem(name, f'not valid JSON ({exc.__class__.__name__})')
+            continue
+        if name == 'landing.json' and is_editorial(data[name]):
+            schema_path = EDITORIAL_SCHEMA
+        checker = Checker(json.loads(schema_path.read_text(encoding='utf-8')))
+        problems += [f'{folder.name}/{name}: {e}' for e in checker.errors(checker.root, data[name])]
+    if problems or not ('brand.json' in data or hand_made):
+        return problems
+
+    brand = data.get('brand.json')
+    public = folder / 'public'
+    if brand:
+        check_generated(folder, brand, problem)
     for rel, where in listed_files(brand, data.get('landing.json')).items():
         path = public / rel
         if not path.is_file() or path.is_symlink():
@@ -317,7 +378,10 @@ def check_client(folder: Path):
                 problem('public', f'{path.relative_to(public)} is not named by brand.json or landing.json')
 
     landing = data.get('landing.json')
-    if landing:
+    if is_editorial(landing):
+        for text in editorial_problems(landing):
+            problem('landing.json', text)
+    elif landing:
         ids = [s['id'] for s in landing['sections']]
         if len(ids) != len(set(ids)):
             problem('landing.json', 'sections: two sections have the same id')
@@ -353,14 +417,14 @@ def check_client(folder: Path):
 
 
 def main(argv):
-    folders = [Path(a) for a in argv] if argv else sorted(p.parent for p in CLIENTS.glob('*/brand.json'))
+    folders = [Path(a) for a in argv] if argv else sorted({p.parent for name in SCHEMAS for p in CLIENTS.glob(f'*/{name}')})
     problems = []
     for folder in folders:
         problems += check_client(folder)
     for line in problems:
         print(line)
     if not problems:
-        print(f'check-brand: ok ({len(folders)} client folder(s) with brand.json)')
+        print(f'check-brand: ok ({len(folders)} client folder(s) with brand.json or landing.json)')
     return 1 if problems else 0
 
 
